@@ -176,7 +176,7 @@ Transfer method key: 🔑 = credential itself must be handed over · 👥 = add 
 | Z-AI / space-z.ai platform support | platform panel | panel tickets | Sandbox, scheduler, secrets panel |
 | Google Cloud support | console | support console | Free tier = docs/community |
 | Stripe / Razorpay support | dashboards | chat / tickets | On activation |
-| Design/brand assets owner | *(fill in)* | — | Footer shows "QuantumFusion Solutions" |
+| Design/brand assets owner | *(fill in)* | — | Footer shows "Paragonel Technologies Pvt. Ltd." |
 
 ---
 

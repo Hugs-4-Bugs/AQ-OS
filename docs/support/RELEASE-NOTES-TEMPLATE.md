@@ -310,4 +310,4 @@ Run this checklist for every release. All items must be checked before the banne
 
 ---
 
-*Template owner: QuantumFusion Solutions documentation team. Propose changes via Feedback or support@acquisitionos.com.*
+*Template owner: Paragonel Technologies Pvt. Ltd. documentation team. Propose changes via Feedback or support@acquisitionos.com.*

@@ -1,7 +1,7 @@
 # Privacy Policy — AcquisitionOS
 
 > **Last updated:** 2026-09-09
-> **Data Controller:** QuantumFusion Solutions ("QuantumFusion," "we," "us," "our") — operator of AcquisitionOS
+> **Data Controller:** Paragonel Technologies Pvt. Ltd. ("Paragonel," "we," "us," "our") — operator of AcquisitionOS
 > **Service:** https://acquisition.space-z.ai (also referred to as "AcquisitionOS" or the "Service")
 > **Contact:** legal@acquisitionos.com · **Data Protection Officer (DPO):** dpo@acquisitionos.com · **Privacy rights (India):** privacy@acquisitionos.com
 
@@ -33,7 +33,7 @@
 
 ## 1. Who We Are
 
-1.1. **QuantumFusion Solutions** operates AcquisitionOS, an AI-powered B2B client acquisition platform (lead discovery, AI outreach, pipeline management, meetings). We are the **Data Controller** under the EU/UK General Data Protection Regulation (GDPR) and the **Data Fiduciary** under India's Digital Personal Data Protection Act, 2023 (DPDP Act) for the personal data described in this policy.
+1.1. **Paragonel Technologies Pvt. Ltd.** operates AcquisitionOS, an AI-powered B2B client acquisition platform (lead discovery, AI outreach, pipeline management, meetings). We are the **Data Controller** under the EU/UK General Data Protection Regulation (GDPR) and the **Data Fiduciary** under India's Digital Personal Data Protection Act, 2023 (DPDP Act) for the personal data described in this policy.
 
 1.2. Where you process personal data about your own leads and contacts using the Service, **you are generally the controller of that Lead Data and we act as a processor acting on your instructions**. Section 9 (Lead Data) explains how this works in practice.
 
@@ -226,7 +226,7 @@ You may exercise any of the above rights by:
 
 ## 11. International Data Transfers
 
-11.1. QuantumFusion Solutions is headquartered in India. Your data may be transferred to and processed in India and in other jurisdictions where our service providers operate (for example, the United States for Stripe and AI providers).
+11.1. Paragonel Technologies Pvt. Ltd. is headquartered in India. Your data may be transferred to and processed in India and in other jurisdictions where our service providers operate (for example, the United States for Stripe and AI providers).
 
 11.2. For transfers of personal data out of the EEA/UK, we ensure adequate protection through:
 
@@ -285,7 +285,7 @@ Your continued use of the Service after the effective date of any changes consti
 - **General privacy inquiries / requests:** legal@acquisitionos.com · privacy@acquisitionos.com
 - **Data Protection Officer (EU/GDPR):** dpo@acquisitionos.com
 - **Grievance Officer (India/DPDP):** dpo@acquisitionos.com
-- **Operator:** QuantumFusion Solutions · acquisitionos.com · https://acquisition.space-z.ai
+- **Operator:** Paragonel Technologies Pvt. Ltd. · acquisitionos.com · https://acquisition.space-z.ai
 
 ---
 
