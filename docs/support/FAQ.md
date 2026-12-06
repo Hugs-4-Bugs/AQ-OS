@@ -401,4 +401,4 @@ We're here for you. Reach out through any of these channels:
 
 ---
 
-*AcquisitionOS Support Documentation · Last updated: 2026-09-09 · © QuantumFusion Solutions*
+*AcquisitionOS Support Documentation · Last updated: 2026-09-09 · © Paragonel Technologies Pvt. Ltd.*

@@ -1,7 +1,7 @@
 # Refund Policy — AcquisitionOS
 
 > **Last updated:** 2026-09-09
-> **Operator:** QuantumFusion Solutions
+> **Operator:** Paragonel Technologies Pvt. Ltd.
 > **Product:** AcquisitionOS — AI-powered B2B client acquisition platform · https://acquisition.space-z.ai
 > **Contact:** billing@acquisitionos.com · legal@acquisitionos.com
 
