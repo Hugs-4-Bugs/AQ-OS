@@ -103,7 +103,7 @@ export function LeadScoreGauge({
   const startTimeRef = useRef<number>(0);
 
   useEffect(() => {
-    setIsAnimating(true);
+    const startFrame = requestAnimationFrame(() => setIsAnimating(true));
     startTimeRef.current = performance.now();
 
     const animate = (now: number) => {
