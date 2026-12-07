@@ -91,7 +91,7 @@ export interface RetryPaymentResult {
 export interface BillingPreview {
   currentPlan: PlanType;
   targetPlan: PlanType;
-  direction: 'upgrade' | 'downgrade';
+  direction: 'upgrade' | 'downgrade' | 'same';
   currentPeriodEnd: Date | null;
   prorationCredit: number;
   newAmount: number;
@@ -1138,10 +1138,7 @@ export async function createStripeCreditAddonCheckoutSession(params: {
       provider: 'stripe',
       plan: 'credit_addon',
       paymentOrderId: paymentOrder.id,
-      addonId,
-      creditAmount,
-      ipAddress,
-      userAgent,
+      reason: `Credit add-on ${addonId} purchase (${creditAmount} credits)`,
     });
 
     return {

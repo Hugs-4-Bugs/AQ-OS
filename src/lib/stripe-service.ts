@@ -399,7 +399,7 @@ export async function createCheckoutSession(
         },
         quantity: 1,
       },
-    ] satisfies NonNullable<Parameters<Stripe['checkout']['sessions']['create']>[0]['line_items']>;
+    ] satisfies Stripe.Checkout.SessionCreateParams.LineItem[];
 
     // ── URLs ────────────────────────────────────────────────────────
     const successUrl =
