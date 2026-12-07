@@ -266,15 +266,11 @@ function ActivityHeatmap({ data }: { data: number[][] }) {
 /* ===== Main Component ===== */
 export default function EngagementScoreCenter() {
   const [period, setPeriod] = useState<Period>('7d');
-  const [mounted, setMounted] = useState(false);
+  const mounted = true;
   const [expandedRec, setExpandedRec] = useState<string | null>(null);
   const [data, setData] = useState<EngagementData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   useEffect(() => {
     setLoading(true);
