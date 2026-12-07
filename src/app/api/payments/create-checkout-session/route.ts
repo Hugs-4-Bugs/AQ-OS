@@ -82,7 +82,6 @@ const KNOWN_PRICE_IDS = new Set(
     // client-supplied priceId for credit add-on requests.
     process.env.STRIPE_PRICE_CREDITS_250_ID,
     process.env.STRIPE_PRICE_CREDITS_500_ID,
-    process.env.STRIPE_PRICE_CREDITS_500_ID,
     process.env.STRIPE_PRICE_CREDITS_1000_ID,
     process.env.STRIPE_PRICE_CREDITS_2500_ID,
   ].filter((v): v is string => typeof v === 'string' && v.startsWith('price_'))
