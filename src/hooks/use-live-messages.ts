@@ -271,7 +271,7 @@ export function useLiveMessages(options: UseLiveMessagesOptions = {}): UseLiveMe
     return unsub
   }, [handleMessageEvent])
 
-  return {}
+  return
 }
 
 export type {

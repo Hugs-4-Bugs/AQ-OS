@@ -212,6 +212,7 @@ export interface DashboardStats {
   replyRate: number;
   closeRate: number;
   avgDealValue: number;
+  avgResponseTime: number;
   totalDeals: number;
 }
 

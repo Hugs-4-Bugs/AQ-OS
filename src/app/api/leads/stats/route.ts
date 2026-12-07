@@ -52,6 +52,7 @@ export async function GET(request: NextRequest) {
             direction: true,
             intent: true,
             leadId: true,
+            createdAt: true,
           },
         }),
         db.deal.findMany({
@@ -154,6 +155,32 @@ export async function GET(request: NextRequest) {
       ? Math.round((wonLeads / closedDeals) * 100)
       : 0;
 
+    // Average first-response time, measured from an outbound message to
+    // the next inbound reply for the same lead. Values are expressed in hours.
+    const communicationsByLead = new Map<string, Array<{ direction: string; createdAt: Date }>>();
+    for (const communication of allCommunications) {
+      const list = communicationsByLead.get(communication.leadId) ?? [];
+      list.push({ direction: communication.direction, createdAt: communication.createdAt });
+      communicationsByLead.set(communication.leadId, list);
+    }
+    const responseDurationsHours: number[] = [];
+    for (const communications of communicationsByLead.values()) {
+      communications.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+      let pendingOutboundAt: Date | null = null;
+      for (const communication of communications) {
+        if (communication.direction === 'outbound') {
+          pendingOutboundAt = communication.createdAt;
+        } else if (communication.direction === 'inbound' && pendingOutboundAt) {
+          const duration = communication.createdAt.getTime() - pendingOutboundAt.getTime();
+          if (duration >= 0) responseDurationsHours.push(duration / 3_600_000);
+          pendingOutboundAt = null;
+        }
+      }
+    }
+    const avgResponseTime = responseDurationsHours.length > 0
+      ? Number((responseDurationsHours.reduce((sum, hours) => sum + hours, 0) / responseDurationsHours.length).toFixed(1))
+      : 0;
+
     // Average deal value
     const dealsWithPrice = allDeals.filter((d) => d.proposedPrice !== null);
     const avgDealValue = dealsWithPrice.length > 0
@@ -180,6 +207,7 @@ export async function GET(request: NextRequest) {
       repliedLeadCount,
       closeRate,
       avgDealValue,
+      avgResponseTime,
       totalDeals: allDeals.length,
     });
     } catch (error) {
