@@ -31,7 +31,7 @@ vi.hoisted(() => {
   const schemaSource = join(process.cwd(), 'test-schema.db');
   if (existsSync(schemaSource)) copyFileSync(schemaSource, dbPath);
   process.env.DATABASE_URL = `file:${dbPath}`;
-  process.env.NODE_ENV = 'development';
+  process.env['NODE_ENV'] = 'development';
   process.env.JWT_SECRET = process.env.JWT_SECRET || 'acquisitionos-dev-secret-change-in-production';
 });
 
@@ -139,17 +139,17 @@ describe('[Business Research E2E] ResearchSnapshot persistence + execution', () 
 
     // Snapshot completed
     const snapshot = await db.researchSnapshot.findUnique({ where: { id: result.snapshotId } });
-    expect(snapshot.status).toBe('completed');
-    expect(snapshot.researchVersion).toBe(1);
-    expect(snapshot.companyDescription).toBeTruthy();
-    expect(snapshot.valueProposition).toBeTruthy();
-    expect(snapshot.websiteQualityScore).toBe(75);
-    expect(snapshot.seoScore).toBe(80);
-    expect(snapshot.creditsUsed).toBe(5);
+    expect(snapshot!.status).toBe('completed');
+    expect(snapshot!.researchVersion).toBe(1);
+    expect(snapshot!.companyDescription).toBeTruthy();
+    expect(snapshot!.valueProposition).toBeTruthy();
+    expect(snapshot!.websiteQualityScore).toBe(75);
+    expect(snapshot!.seoScore).toBe(80);
+    expect(snapshot!.creditsUsed).toBe(5);
 
     // WebProperty lastResearchedAt updated
     const wp = await db.webProperty.findUnique({ where: { id: wpResult.webProperty.id } });
-    expect(wp.lastResearchedAt).toBeTruthy();
+    expect(wp!.lastResearchedAt).toBeTruthy();
   });
 
   it('VERSION — second research creates version 2', async () => {
@@ -160,12 +160,12 @@ describe('[Business Research E2E] ResearchSnapshot persistence + execution', () 
     const r1 = await triggerBusinessResearch(u.userId, wpResult.webProperty.id);
     expect(r1.success).toBe(true);
     const s1 = await db.researchSnapshot.findUnique({ where: { id: r1.snapshotId } });
-    expect(s1.researchVersion).toBe(1);
+    expect(s1!.researchVersion).toBe(1);
 
     const r2 = await triggerBusinessResearch(u.userId, wpResult.webProperty.id);
     expect(r2.success).toBe(true);
     const s2 = await db.researchSnapshot.findUnique({ where: { id: r2.snapshotId } });
-    expect(s2.researchVersion).toBe(2);
+    expect(s2!.researchVersion).toBe(2);
   });
 
   it('LATEST — getLatestIntelligence returns most recent successful snapshot', async () => {
@@ -256,12 +256,12 @@ describe('[Business Research E2E] ResearchSnapshot persistence + execution', () 
     const wpResult = await createWebProperty(u.userId, profileId, { url: 'https://example.com' });
 
     const wp = await db.webProperty.findUnique({ where: { id: wpResult.webProperty.id } });
-    expect(wp.lastResearchedAt).toBeNull(); // never researched = stale/never
+    expect(wp!.lastResearchedAt).toBeNull(); // never researched = stale/never
 
     // After research, it should be set
     await triggerBusinessResearch(u.userId, wpResult.webProperty.id);
     const wpAfter = await db.webProperty.findUnique({ where: { id: wpResult.webProperty.id } });
-    expect(wpAfter.lastResearchedAt).toBeTruthy();
+    expect(wpAfter!.lastResearchedAt).toBeTruthy();
   });
 
   it('LEDGER — credit deduction creates a CreditsLedger entry with idempotencyKey', async () => {
@@ -276,6 +276,6 @@ describe('[Business Research E2E] ResearchSnapshot persistence + execution', () 
       where: { userId: u.userId, idempotencyKey: `business-research:${result.snapshotId}` },
     });
     expect(ledger).toBeTruthy();
-    expect(ledger.credits).toBe(-5);
+    expect(ledger!.credits).toBe(-5);
   });
 });

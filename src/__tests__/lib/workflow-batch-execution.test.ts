@@ -22,7 +22,7 @@
 // same contract billing-never-started.test.ts asserts on.
 // ═══════════════════════════════════════════════════════════════════
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 
 // ── Simulated ledger + balances (the credit-service contract) ──────
 const sim = vi.hoisted(() => {
@@ -104,6 +104,7 @@ const mocks = vi.hoisted(() => ({
   db: {
     $transaction: vi.fn((fn: (tx?: unknown) => Promise<unknown>) => fn()),
     workflowDefinition: { findFirst: vi.fn(), findUnique: vi.fn() },
+    lead: { findFirst: vi.fn(), findMany: vi.fn() },
     workflowExecution: {
       findFirst: vi.fn(),
       findUnique: vi.fn(),

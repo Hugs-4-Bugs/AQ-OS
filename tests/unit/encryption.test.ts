@@ -2,19 +2,19 @@ import crypto from 'crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const originalEncryptionKey = process.env.ENCRYPTION_KEY;
-const originalNodeEnv = process.env.NODE_ENV;
+const originalNodeEnv = process.env['NODE_ENV'];
 
 afterEach(() => {
   if (originalEncryptionKey === undefined) delete process.env.ENCRYPTION_KEY;
   else process.env.ENCRYPTION_KEY = originalEncryptionKey;
-  if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
-  else process.env.NODE_ENV = originalNodeEnv;
+  if (originalNodeEnv === undefined) delete process.env['NODE_ENV'];
+  else process.env['NODE_ENV'] = originalNodeEnv;
   vi.resetModules();
   vi.restoreAllMocks();
 });
 
 async function loadEncryption(nodeEnv: string, encryptionKey?: string) {
-  process.env.NODE_ENV = nodeEnv;
+  process.env['NODE_ENV'] = nodeEnv;
   if (encryptionKey === undefined) delete process.env.ENCRYPTION_KEY;
   else process.env.ENCRYPTION_KEY = encryptionKey;
   vi.resetModules();
