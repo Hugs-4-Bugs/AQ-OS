@@ -53,7 +53,7 @@ export default function GmailSyncStatusIndicator({
   const statusText = (() => {
     if (syncStatus === 'syncing') return 'Syncing...';
     if (syncStatus === 'error') return 'Sync error';
-    return `Synced ${getRelativeTime(lastSyncAt)}`;
+    return `Synced ${getRelativeTime(lastSyncAt ?? undefined)}`;
   })();
 
   if (compact) {

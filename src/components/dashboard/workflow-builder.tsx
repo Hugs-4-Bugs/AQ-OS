@@ -329,7 +329,7 @@ function NodeConfigPanel({
         // JSON-stringified because WorkflowNode.config is Record<string,string>.
         // The orchestrator (src/lib/ai/orchestrator.ts) reads these fields via
         // buildModelCallSpecs + parseOrchestrationMode + parseConcurrencyLimit.
-        ...(actionType === 'generate_ai_message' || actionType.startsWith('ai_') || actionType === 'score_lead'
+        ...(actionType === 'generate_ai_message' || actionType.startsWith('ai_')
           ? { aiConfig: JSON.stringify(aiConfig) }
           : {}),
       };

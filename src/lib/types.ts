@@ -342,6 +342,7 @@ export type TabId =
   | "outreach"
   | "workflows"
   | "autopilot"
+  | "agents"
   | "messaging"
   | "assistant"
   | "insights"

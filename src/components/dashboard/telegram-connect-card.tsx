@@ -48,7 +48,7 @@ const BENEFITS = [
 
 // ─── Telegram API (local wrappers) ──────────────────────────────
 
-interface TelegramStatus {
+export interface TelegramStatus {
   connected: boolean;
   isPaused?: boolean;
   healthStatus: 'healthy' | 'degraded' | 'down' | 'unknown';
@@ -160,7 +160,7 @@ export default function TelegramConnectCard() {
     try {
       const result = await generateTelegramLinkCode();
       setLinkCode(result.linkCode);
-      setLinkCodeExpiresAt(result.expiresAt);
+      setLinkCodeExpiresAt(result.expiresAt ?? null);
       toast.success('Link code generated!');
     } catch {
       toast.error('Failed to generate link code');
