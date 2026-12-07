@@ -106,8 +106,9 @@ export default function MetricDetailDrawer({
   // the drawer + its dim overlay are absolutely positioned within it.
   const anchorRef = useRef<HTMLSpanElement>(null);
   const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(null);
-  useEffect(() => {
-    const region = anchorRef.current?.closest('[data-app-content-region]');
+  const setAnchorRef = React.useCallback((node: HTMLSpanElement | null) => {
+    anchorRef.current = node;
+    const region = node?.closest('[data-app-content-region]');
     setPortalContainer(region instanceof HTMLElement ? region : null);
   }, []);
 
@@ -153,7 +154,7 @@ export default function MetricDetailDrawer({
 
   return (
     <>
-      <span ref={anchorRef} aria-hidden="true" className="hidden" />
+      <span ref={setAnchorRef} aria-hidden="true" className="hidden" />
       <Sheet open={open} modal={false} onOpenChange={(o) => !o && onClose()}>
         <SheetContent
           side="right"
