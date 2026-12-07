@@ -275,7 +275,7 @@ export default function EngagementScoreCenter() {
   }, []);
 
   useEffect(() => {
-    setLoading(true);
+    queueMicrotask(() => setLoading(true));
     fetch(`/api/dashboard/engagement-scores?period=${period}`)
       .then((r) => {
         if (!r.ok) throw new Error('Failed to load');
