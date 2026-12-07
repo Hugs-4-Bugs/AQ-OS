@@ -455,7 +455,11 @@ describe('Phase 3 — Export Request API (real handler invocation)', () => {
     const exportRecord = await db.dataExport.findFirst({
       where: { userId: user.id, status: 'completed' },
     });
-    const base64Data = exportRecord!.fileUrl.split(',')[1];
+    expect(exportRecord).not.toBeNull();
+    if (!exportRecord?.fileUrl) {
+      throw new Error('Completed data export did not contain a downloadable file URL');
+    }
+    const base64Data = exportRecord.fileUrl.split(',')[1];
     const decoded = JSON.parse(Buffer.from(base64Data, 'base64').toString());
 
     // User object should NOT contain passwordHash
