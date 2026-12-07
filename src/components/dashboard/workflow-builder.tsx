@@ -113,6 +113,7 @@ const ACTION_LABELS: Record<ActionType, string> = {
   add_note: 'Add Note',
   generate_ai_message: 'Generate AI Message',
   create_follow_up: 'Create Follow-up',
+  score_lead: 'Score Lead',
 };
 
 const ACTION_ICONS: Record<ActionType, React.ElementType> = {
@@ -123,6 +124,7 @@ const ACTION_ICONS: Record<ActionType, React.ElementType> = {
   add_note: Pencil,
   generate_ai_message: Bot,
   create_follow_up: Bell,
+  score_lead: Zap,
 };
 
 const NODE_COLORS: Record<NodeType, string> = {

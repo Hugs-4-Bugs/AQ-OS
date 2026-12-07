@@ -799,7 +799,7 @@ describe('missing-niche discovery bridge', () => {
     // The niche resolver (db.lead.findMany) yields the two persisted leads.
     mocks.db.lead = { findMany: vi.fn(async () => []) } as unknown as typeof mocks.db.lead;
     // Payload matching (db.lead.findFirst) resolves each website.
-    (mocks.db as unknown as { lead: { findFirst: vi.fn; findMany: vi.fn } }).lead = {
+    (mocks.db as unknown as { lead: { findFirst: Mock; findMany: Mock } }).lead = {
       findMany: vi.fn(async () => [
         { id: 'disc_1', businessName: 'Smile Care', niche: 'dental', city: null, stage: 'discovered' },
         { id: 'disc_2', businessName: 'Bright Teeth', niche: 'dental', city: null, stage: 'discovered' },

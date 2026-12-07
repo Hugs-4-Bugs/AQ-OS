@@ -84,7 +84,7 @@ const sim = vi.hoisted(() => {
     }),
     create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
       state.profileCounter++;
-      const row = {
+      const row: Record<string, unknown> = {
         id: `bp_${state.profileCounter}`,
         status: 'active',
         isDefault: false,
@@ -92,7 +92,7 @@ const sim = vi.hoisted(() => {
         updatedAt: new Date().toISOString(),
         ...data,
       };
-      state.businessProfiles.set(row.id, row);
+      state.businessProfiles.set(String(row.id), row);
       return clone(row);
     }),
     update: vi.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
