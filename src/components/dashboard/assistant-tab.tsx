@@ -379,14 +379,16 @@ export default function AssistantTab() {
   // WITHOUT re-sending anything.
   useEffect(() => {
     const list = listConversations(localStorage);
-    setConversations(list);
+    queueMicrotask(() => {
+      setConversations(list);
     const latest = list[0];
     if (latest && latest.messages.length > 0) {
       activeConversationIdRef.current = latest.id;
       setActiveConversationId(latest.id);
       setMessages(latest.messages.slice(-200));
       setSalesCoachMode(latest.mode === 'sales_coach');
-    }
+      }
+    });
   }, []);
 
   // ── Durable layer: persist completed exchanges whenever messages change ──
@@ -397,7 +399,7 @@ export default function AssistantTab() {
       if (!id) {
         id = `conv-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
         activeConversationIdRef.current = id;
-        setActiveConversationId(id);
+        queueMicrotask(() => setActiveConversationId(id));
       }
       const firstUser = messages.find((m) => m.role === 'user');
       saveConversation(localStorage, {
