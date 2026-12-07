@@ -311,7 +311,7 @@ export default function FunnelVelocityTracker() {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    setReady(false);
+    queueMicrotask(() => setReady(false));
     const timer = setTimeout(() => {
       setData(MOCK[period]);
       setReady(true);
