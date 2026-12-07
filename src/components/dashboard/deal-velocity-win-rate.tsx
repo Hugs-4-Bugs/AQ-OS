@@ -423,8 +423,7 @@ function WinSourceDonut() {
   const segments = WIN_SOURCES.reduce<Array<{ src: typeof WIN_SOURCES[number]; angle: number; startAngle: number }>>((items, src) => {
     const angle = (src.percentage / total) * 360;
     const startAngle = items.length === 0 ? -90 : items[items.length - 1].startAngle + items[items.length - 1].angle;
-    items.push({ src, angle, startAngle });
-    return items;
+    return [...items, { src, angle, startAngle }];
   }, []).map(({ src, angle, startAngle }) => {
 
     const startRad = (startAngle * Math.PI) / 180;
