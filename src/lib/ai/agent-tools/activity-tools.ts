@@ -45,6 +45,7 @@ registerTool({
         executionId: input.executionId || ctx.executionId,
         runId: input.runId || ctx.runId,
         leadId: input.leadId || ctx.leadId,
+        type: input.type,
         eventType: input.type as import('@/lib/execution-activity').ExecutionEventType,
         detail: input.message,
         metadata: input.metadata,

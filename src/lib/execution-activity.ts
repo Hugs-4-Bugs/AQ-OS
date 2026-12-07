@@ -47,6 +47,8 @@ export interface LogActivityParams {
   executionId?: string;
   leadId?: string;
   eventType: ExecutionEventType;
+  type?: string;
+  metadata?: Record<string, unknown>;
   fromStatus?: string;
   toStatus?: string;
   detail?: string;
@@ -89,7 +91,7 @@ export async function logExecutionActivity(
         eventType: params.eventType,
         fromStatus: params.fromStatus || null,
         toStatus: params.toStatus || null,
-        detail: params.detail || null,
+        detail: [params.detail, params.metadata ? `metadata=${JSON.stringify(params.metadata)}` : null].filter(Boolean).join('\n') || null,
         userId: params.userId,
       },
     });

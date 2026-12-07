@@ -328,12 +328,26 @@ export async function register() {
           handleScheduledEvent,
           handleWorkflowCompletionEvent,
         } = await import('@/lib/ai/agent-continuation');
-        registerEventHandler('approval_response', handleApprovalResponseEvent);
-        registerEventHandler('new_lead', handleNewLeadEvent);
-        registerEventHandler('new_email', handleNewEmailEvent);
-        registerEventHandler('follow_up_due', handleFollowUpDueEvent);
-        registerEventHandler('scheduled', handleScheduledEvent);
-        registerEventHandler('workflow_completion', handleWorkflowCompletionEvent);
+        const wrapPayloadHandler = (
+          handler: (payload: Record<string, unknown>) => Promise<void>
+        ): import('@/lib/ai/agent-event-dispatcher').AgentEventHandler =>
+          async (context) => handler({
+            ...context.payload,
+            userId: context.userId,
+            eventId: context.eventId,
+            eventType: context.eventType,
+            correlationId: context.correlationId,
+            executionId: context.executionId,
+            source: context.source,
+            attempt: context.attempt,
+          });
+
+        registerEventHandler('approval_response', wrapPayloadHandler(handleApprovalResponseEvent));
+        registerEventHandler('new_lead', wrapPayloadHandler(handleNewLeadEvent));
+        registerEventHandler('new_email', wrapPayloadHandler(handleNewEmailEvent));
+        registerEventHandler('follow_up_due', wrapPayloadHandler(handleFollowUpDueEvent));
+        registerEventHandler('scheduled', wrapPayloadHandler(handleScheduledEvent));
+        registerEventHandler('workflow_completion', wrapPayloadHandler(handleWorkflowCompletionEvent));
         console.warn('[instrumentation] registered 6 agent event handlers (approval_response, new_lead, new_email, follow_up_due, scheduled, workflow_completion)');
       }
     } catch (err) {

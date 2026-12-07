@@ -284,4 +284,4 @@ export async function pingPool(): Promise<{ ok: boolean; latencyMs: number; erro
 
 // ===== EXPORTS =====
 
-export { getPoolConfig, buildPooledDatabaseUrl };
+
