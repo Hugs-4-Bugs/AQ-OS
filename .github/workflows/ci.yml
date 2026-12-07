@@ -85,8 +85,10 @@ jobs:
       - name: Generate Prisma client
         run: npx prisma generate --schema=prisma/schema.prisma
       - name: TypeScript
+        id: typecheck
         run: npx tsc --noEmit
       - name: ESLint
+        if: always() && steps.typecheck.outcome != 'skipped'
         run: npm run lint
 
   production-build:
