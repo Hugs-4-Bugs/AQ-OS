@@ -233,6 +233,11 @@ export async function register() {
       console.error('[instrumentation] env-safeguard failed (non-fatal):', err);
     }
 
+    // ── Step 2b: Fail closed when production encryption is not configured ──
+    // This runs after .env loading and env-safeguard restoration. Never log key material.
+    const { assertEncryptionKeyConfigured } = await import('@/lib/encryption');
+    assertEncryptionKeyConfigured();
+
     // ── Step 3: Log auth provider startup status ───────────────────
     logStartupAuthStatus();
 
