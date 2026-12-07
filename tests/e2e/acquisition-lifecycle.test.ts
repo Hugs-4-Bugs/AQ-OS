@@ -94,13 +94,19 @@ let stageRecords: {
 // ───────────────────────────────────────────────────────────────────
 // Helpers
 // ───────────────────────────────────────────────────────────────────
+let testRequestSequence = 1;
+
 function buildRequest(
   url: string,
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   body: unknown | null,
   cookies: Record<string, string> = {},
 ): NextRequest {
-  const headers: Record<string, string> = {};
+  // Unique test-only client IPs prevent unrelated auth rate limits from
+  // making the multi-stage lifecycle fixture order-dependent.
+  const headers: Record<string, string> = {
+    'x-real-ip': `198.51.100.${((testRequestSequence++ - 1) % 250) + 1}`,
+  };
   if (Object.keys(cookies).length > 0) {
     headers.cookie = Object.entries(cookies)
       .map(([k, v]) => `${k}=${v}`)

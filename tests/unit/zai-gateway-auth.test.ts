@@ -32,6 +32,7 @@ vi.mock('@/lib/compliance/consent-enforcement', () => ({
 }));
 
 import { readZaiGatewayConfigStatus } from '@/lib/ai/zai-gateway-config';
+import { resetBreaker } from '@/lib/resilience/circuit-breaker';
 import { executeAICompletion } from '@/lib/ai/ai-provider';
 
 // Fake fixture credentials — these are NOT real secrets.
@@ -100,6 +101,7 @@ afterAll(() => {
 });
 
 beforeEach(() => {
+  resetBreaker('ai:z-ai');
   vi.stubEnv('HOME', TMP_ROOT);
   vi.stubEnv('OPENAI_API_KEY', '');
   vi.stubEnv('ANTHROPIC_API_KEY', '');
