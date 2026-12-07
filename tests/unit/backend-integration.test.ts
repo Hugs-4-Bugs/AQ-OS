@@ -90,6 +90,7 @@ const TEST_ADMIN = {
   email: 'admin-real@test.local',
   role: 'super_admin',
   plan: 'elite',
+  mfaEnabled: true,
 };
 
 // Create/cleanup the test admin user in the REAL DB so AuditLog FK constraints pass
