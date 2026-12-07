@@ -239,9 +239,9 @@ describe('Autopilot schedule', () => {
 
   it('computes next run from the interval', () => {
     const from = new Date('2026-10-14T00:00:00Z');
-    expect(computeNextRun('daily', from).toISOString()).toBe('2026-10-15T00:00:00.000Z');
-    expect(computeNextRun('hourly', from).toISOString()).toBe('2026-10-14T01:00:00.000Z');
-    expect(computeNextRun('weekly', from).toISOString()).toBe('2026-10-21T00:00:00.000Z');
+    expect(computeNextRun('daily', from)!.toISOString()).toBe('2026-10-15T00:00:00.000Z');
+    expect(computeNextRun('hourly', from)!.toISOString()).toBe('2026-10-14T01:00:00.000Z');
+    expect(computeNextRun('weekly', from)!.toISOString()).toBe('2026-10-21T00:00:00.000Z');
   });
 
   it('returns null for invalid schedule (no runaway scheduling)', () => {

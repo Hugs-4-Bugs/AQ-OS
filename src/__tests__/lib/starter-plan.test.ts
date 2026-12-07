@@ -70,7 +70,7 @@ describe('starter plan definition', () => {
   });
 
   it('Starter sits between Free and Pro (plan order Free → Starter → Pro → Elite)', () => {
-    const order = ['free', 'starter', 'pro', 'elite'].map(getPlanLevel);
+    const order = (['free', 'starter', 'pro', 'elite'] as const).map((plan) => getPlanLevel(plan));
     expect(order).toEqual([0, 1, 2, 3]);
   });
 

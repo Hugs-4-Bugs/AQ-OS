@@ -459,15 +459,21 @@ export async function processExecution(
         where: { executionId },
         select: { leadId: true },
       });
-      leadIds = executionLeads.map((l: { leadId: string }) => l.leadId);
+      leadIds = executionLeads
+        .map((lead) => lead.leadId)
+        .filter((leadId): leadId is string => typeof leadId === 'string' && leadId.length > 0);
     } catch { /* non-fatal — no leads associated */ }
-    await emitWorkflowCompletion({
-      userId: execution.userId || userId,
-      executionId,
-      workflowId: workflow.id,
-      status: 'completed',
-      leadIds,
-    });
+    // A system-owned execution has no tenant continuation context.
+    // Do not fabricate a user identity or emit an unscoped continuation.
+    if (execution.userId) {
+      await emitWorkflowCompletion({
+        userId: execution.userId,
+        executionId,
+        workflowId: workflow.id,
+        status: 'completed',
+        leadIds,
+      });
+    }
   } catch {
     // Non-fatal — the event system is best-effort; the workflow itself
     // already completed successfully.

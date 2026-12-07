@@ -518,6 +518,7 @@ export async function connectBot(
     },
     create: {
       userId,
+      chatId: 'pending',
       botToken: encryptedToken,
       username: botInfo.username,
       botId: String(botInfo.id),
@@ -794,6 +795,68 @@ export async function sendMessage(
 /**
  * Send a message with MarkdownV2 parse mode.
  */
+export async function sendMessageWithKeyboard(
+  userId: string,
+  chatId: string,
+  content: string,
+  buttons: Array<Array<{ text: string; callbackData: string }>>
+): Promise<{ deliveryId: string | null; telegramMessageId: number }> {
+  const { token, config } = await getDecryptedToken(userId);
+  if (!config.isConnected) {
+    throw new TelegramServiceError('Bot is not connected. Please connect your bot first.', 'NOT_CONNECTED', 400);
+  }
+  if (config.isPaused) {
+    throw new TelegramServiceError('Bot is paused. Resume it before sending messages.', 'BOT_PAUSED', 400);
+  }
+
+  checkRateLimit(config.botId || 'unknown');
+  const deliveryId = await createMessageDeliveryRecord({
+    userId,
+    direction: 'outbound',
+    status: 'pending',
+    content,
+    contentMetadata: JSON.stringify({ inlineKeyboard: buttons }),
+    recipientId: chatId,
+    senderId: config.botId || undefined,
+  });
+
+  try {
+    const response = await callTelegramApi<TelegramSendMessageResponse>(token, 'sendMessage', {
+      chat_id: chatId,
+      text: content,
+      reply_markup: {
+        inline_keyboard: buttons.map((row) => row.map((button) => ({
+          text: button.text,
+          callback_data: button.callbackData,
+        }))),
+      },
+    });
+    if (!response.result?.message_id) {
+      throw new TelegramServiceError('Telegram did not return a message ID.', 'TELEGRAM_API_ERROR', 502);
+    }
+    const telegramMessageId = response.result.message_id;
+    if (deliveryId) {
+      await db.messageDelivery.update({
+        where: { id: deliveryId },
+        data: { status: 'sent', providerMessageId: String(telegramMessageId), sentAt: new Date() },
+      }).catch(() => {});
+    }
+    return { deliveryId, telegramMessageId };
+  } catch (error) {
+    if (deliveryId) {
+      await db.messageDelivery.update({
+        where: { id: deliveryId },
+        data: {
+          status: 'failed',
+          errorMessage: error instanceof Error ? error.message : 'Telegram delivery failed',
+          failedAt: new Date(),
+        },
+      }).catch(() => {});
+    }
+    throw error;
+  }
+}
+
 export async function sendMarkdown(
   userId: string,
   chatId: string,

@@ -39,6 +39,11 @@ export interface PipelineResearch {
   };
   confidence: 'high' | 'medium' | 'low';
   summary: string; // 2-3 sentence plain-language company summary
+  industry?: string;
+  subIndustry?: string;
+  businessModel?: { type: string; confidence: 'high' | 'medium' | 'low' };
+  companySummary?: { whatTheySell: string; whoTheyServe: string; howTheyMakeMoney: string };
+  evidence?: Array<{ kind: string; claim: string; source: string }>;
 }
 
 export type PipelineGapCategory =
@@ -150,3 +155,66 @@ export const PIPELINE_CREDIT_COSTS: Record<ResearchDepth, number> = {
   quick: 5,
   deep: 7,
 };
+
+
+export type OpportunityCategory = 'website' | 'software' | 'ai' | 'automation' | 'growth';
+export type OutreachAngleType = 'efficiency' | 'productivity' | 'revenue' | 'customer_experience' | 'automation' | 'technology';
+export type OpportunityConfidence = 'high' | 'medium' | 'low';
+
+export interface LeadOpportunity {
+  title: string;
+  category: OpportunityCategory;
+  observed: string[];
+  inferred: string[];
+  potentialSolution: string;
+  expectedImpact: string[];
+  relevantService: string;
+  confidence: OpportunityConfidence;
+  outreachSuitability: OpportunityConfidence;
+}
+
+export interface ServiceMapping {
+  primaryService: string;
+  secondaryServices: string[];
+  reason: string;
+  confidence: OpportunityConfidence;
+}
+
+export interface OpportunityPrioritization {
+  primary: string;
+  whyPrimary: string;
+  secondary: string[];
+  doNotPitch: string[];
+}
+
+export interface OutreachAngles {
+  primaryAngle: OutreachAngleType;
+  whyThisAngle: string;
+  angles: Array<{ type: OutreachAngleType; statement: string }>;
+}
+
+export interface DecisionMakerGuidance {
+  name: string;
+  role: string;
+  whyThisPerson: string;
+  relevanceToOpportunity: string;
+  recommendedConversation: string;
+}
+
+export interface Qualification {
+  outreachPotential: 'LOW' | 'MEDIUM' | 'HIGH';
+  disqualifiers: string[];
+  researchComplete: boolean;
+  insufficientData: boolean;
+}
+
+export interface PipelineStrategy {
+  howWeCanHelpSummary: string;
+  opportunities: LeadOpportunity[];
+  serviceMapping: ServiceMapping | null;
+  prioritization: OpportunityPrioritization | null;
+  decisionMaker: DecisionMakerGuidance;
+  angles: OutreachAngles | null;
+  qualification: Qualification;
+  strategyVersion: number;
+}

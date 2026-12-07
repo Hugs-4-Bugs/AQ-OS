@@ -138,9 +138,10 @@ export async function processApprovalDecisionFromChannel(params: {
 
   // Idempotent per (approvalId, decision) — double-clicks or racing channels
   // can never double-execute.
+  const decisionParams = { ...params, action };
   const op = await withIdempotency(
     { userId, operationType: 'approval_resume', target: approvalId, input: { action } },
-    () => decideApproval(params),
+    () => decideApproval(decisionParams),
     (result) => ({ resultType: `approval:${action}`, resultId: approvalId, resultRef: JSON.stringify(result) }),
   ).catch((err: unknown) => ({
     replayed: false,
@@ -237,7 +238,7 @@ export async function expireStaleApprovals(): Promise<{ expired: number }> {
   for (const approval of stale) {
     try {
       await db.agentApproval.update({ where: { id: approval.id }, data: { status: 'expired', decidedAt: new Date() } });
-      await db.agentRun.updateMany({ where: { id: approval.runId, status: 'paused_awaiting_approval' }, data: { status: 'failed', error: `Approval ${approval.id} expired`, completedAt: new Date() } });
+      await db.agentRun.updateMany({ where: { id: approval.runId, status: 'paused_awaiting_approval' }, data: { status: 'failed', error: `Approval ${approval.id} expired`, finishedAt: new Date() } });
     } catch { /* non-fatal */ }
   }
   return { expired: stale.length };
@@ -343,7 +344,7 @@ export async function handleApprovalResponseEvent(payload: Record<string, unknow
           data: {
             status: resume.status,
             error: resume.error,
-            completedAt: ['completed', 'failed', 'cancelled', 'timeout'].includes(resume.status) ? new Date() : null,
+            finishedAt: ['completed', 'failed', 'cancelled', 'timeout'].includes(resume.status) ? new Date() : null,
           },
         });
       } catch { /* non-fatal */ }
@@ -359,7 +360,7 @@ export async function handleApprovalResponseEvent(payload: Record<string, unknow
     try {
       await db.agentRun.updateMany({
         where: { id: approval.runId, status: 'paused_awaiting_approval' },
-        data: { status: 'cancelled', error: `Approval ${approval.id} rejected by human`, completedAt: new Date() },
+        data: { status: 'cancelled', error: `Approval ${approval.id} rejected by human`, finishedAt: new Date() },
       });
     } catch { /* non-fatal */ }
 

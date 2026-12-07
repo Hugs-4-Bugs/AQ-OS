@@ -482,6 +482,8 @@ export default function InboxTab() {
     );
   }
 
+  const totalPages = pagination ? Math.ceil(pagination.total / Math.max(1, pagination.limit)) : 0;
+
   return (
     <div className="p-4 lg:p-6 space-y-4 pb-24 lg:pb-6">
       {/* Header Bar */}
@@ -586,10 +588,10 @@ export default function InboxTab() {
               </div>
 
               {/* Pagination */}
-              {pagination && pagination.totalPages > 1 && (
+              {pagination && totalPages > 1 && (
                 <div className="flex items-center justify-between gap-3 px-1">
                   <p className="text-xs text-muted-foreground">
-                    Page {pagination.page} of {pagination.totalPages}
+                    Page {pagination.page} of {totalPages}
                   </p>
                   <div className="flex items-center gap-2">
                     <Button
@@ -609,7 +611,7 @@ export default function InboxTab() {
                       variant="outline"
                       size="sm"
                       className="h-8 gap-1 text-xs border-primary/20"
-                      disabled={pagination.page >= pagination.totalPages}
+                      disabled={pagination.page >= totalPages}
                       onClick={() => {
                         queryClient.invalidateQueries({
                           queryKey: ['gmail-threads', { activeAccountId, search, page: pagination.page + 1 }],

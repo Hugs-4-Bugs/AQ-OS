@@ -1486,32 +1486,19 @@ export async function getMeetingById(
 ): Promise<Record<string, unknown> | null> {
   const meeting = await db.meeting.findFirst({
     where: { id: meetingId, userId },
-    include: {
-      lead: {
-        select: {
-          id: true,
-          businessName: true,
-          ownerName: true,
-          email: true,
-          website: true,
-          niche: true,
-          stage: true,
-        },
-      },
-      deal: {
-        select: {
-          id: true,
-          title: true,
-          proposedPrice: true,
-          finalPrice: true,
-          status: true,
-          stage: true,
-        },
-      },
-    },
   });
 
   if (!meeting) return null;
+
+  // Resolve related records separately and scope both lookups to the caller.
+  const [lead, deal] = await Promise.all([
+    meeting.leadId
+      ? db.lead.findFirst({ where: { id: meeting.leadId, userId }, select: { id: true, businessName: true, ownerName: true, email: true, website: true, niche: true, stage: true } })
+      : Promise.resolve(null),
+    meeting.dealId
+      ? db.deal.findFirst({ where: { id: meeting.dealId, userId }, select: { id: true, title: true, proposedPrice: true, finalPrice: true, status: true } })
+      : Promise.resolve(null),
+  ]);
 
   return {
     id: meeting.id,
@@ -1544,20 +1531,20 @@ export async function getMeetingById(
     metadata: meeting.metadata,
     createdAt: meeting.createdAt,
     updatedAt: meeting.updatedAt,
-    lead: meeting.lead ? {
-      id: meeting.lead.id,
-      name: meeting.lead.businessName || meeting.lead.ownerName,
-      email: meeting.lead.email,
-      website: meeting.lead.website,
-      niche: meeting.lead.niche,
-      stage: meeting.lead.stage,
+    lead: lead ? {
+      id: lead.id,
+      name: lead.businessName || lead.ownerName,
+      email: lead.email,
+      website: lead.website,
+      niche: lead.niche,
+      stage: lead.stage,
     } : null,
-    deal: meeting.deal ? {
-      id: meeting.deal.id,
-      title: meeting.deal.title,
-      value: meeting.deal.finalPrice ?? meeting.deal.proposedPrice,
-      status: meeting.deal.status,
-      stage: meeting.deal.stage,
+    deal: deal ? {
+      id: deal.id,
+      title: deal.title,
+      value: deal.finalPrice ?? deal.proposedPrice,
+      status: deal.status,
+      stage: deal.status,
     } : null,
   };
 }

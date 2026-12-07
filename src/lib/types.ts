@@ -212,6 +212,7 @@ export interface DashboardStats {
   replyRate: number;
   closeRate: number;
   avgDealValue: number;
+  avgResponseTime: number;
   totalDeals: number;
 }
 
@@ -341,6 +342,7 @@ export type TabId =
   | "outreach"
   | "workflows"
   | "autopilot"
+  | "agents"
   | "messaging"
   | "assistant"
   | "insights"

@@ -604,9 +604,7 @@ export async function listDrafts(emailAccountId: string): Promise<Array<{
   id: string;
   message: { id: string; threadId: string; snippet?: string };
 }>> {
-  const response = await gmailApiRequest(emailAccountId, '/drafts', {
-    params: { maxResults: '50' },
-  });
+  const response = await gmailApiRequest(emailAccountId, '/drafts?maxResults=50');
 
   const data = await response.json() as { drafts?: Array<{ id: string; message: { id: string; threadId: string; snippet?: string } }> };
   return data.drafts || [];
@@ -637,9 +635,17 @@ export async function replyToEmail(
 
   try {
     // Get the original message to extract headers
-    const msgResponse = await gmailApiRequest(emailAccountId, `/messages/${messageId}`, {
-      params: { format: 'metadata', metadataHeaders: ['Subject', 'From', 'To', 'Message-Id', 'References'] },
-    });
+    const msgResponse = await gmailApiRequest(
+      emailAccountId,
+      `/messages/${encodeURIComponent(messageId)}?${new URLSearchParams([
+        ['format', 'metadata'],
+        ['metadataHeaders', 'Subject'],
+        ['metadataHeaders', 'From'],
+        ['metadataHeaders', 'To'],
+        ['metadataHeaders', 'Message-Id'],
+        ['metadataHeaders', 'References'],
+      ]).toString()}`
+    );
 
     const originalMessage = await msgResponse.json() as {
       threadId: string;

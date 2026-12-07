@@ -91,7 +91,7 @@ export interface RetryPaymentResult {
 export interface BillingPreview {
   currentPlan: PlanType;
   targetPlan: PlanType;
-  direction: 'upgrade' | 'downgrade';
+  direction: 'upgrade' | 'downgrade' | 'same';
   currentPeriodEnd: Date | null;
   prorationCredit: number;
   newAmount: number;
@@ -346,7 +346,7 @@ function getStripeInstance(): Stripe {
     throw new Error('Stripe credentials not configured. Set STRIPE_SECRET_KEY.');
   }
 
-  return new Stripe(secretKey, { apiVersion: '2024-06-20' });
+  return new Stripe(secretKey, { apiVersion: '2026-04-22.dahlia' });
 }
 
 // ===== PRICING HELPERS =====
@@ -1138,10 +1138,7 @@ export async function createStripeCreditAddonCheckoutSession(params: {
       provider: 'stripe',
       plan: 'credit_addon',
       paymentOrderId: paymentOrder.id,
-      addonId,
-      creditAmount,
-      ipAddress,
-      userAgent,
+      reason: `Credit add-on ${addonId} purchase (${creditAmount} credits)`,
     });
 
     return {

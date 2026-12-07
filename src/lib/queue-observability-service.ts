@@ -49,7 +49,7 @@ export interface WorkerUtilizationInfo {
 
 export interface Bottleneck {
   type: 'worker_shortage' | 'queue_backlog' | 'slow_processing' | 'high_failure_rate' | 'rate_limiting';
-  severity: 'low' | 'medium' | 'high';
+  severity: 'low' | 'medium' | 'high' | 'critical';
   description: string;
   recommendation: string;
   affectedJobs: number;

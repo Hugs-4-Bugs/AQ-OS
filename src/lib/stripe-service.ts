@@ -47,11 +47,36 @@ function getStripe(): Stripe {
   }
 
   _stripe = new Stripe(secretKey, {
-    apiVersion: '2025-04-30.basil',
+    apiVersion: '2026-04-22.dahlia',
     typescript: true,
   });
 
   return _stripe;
+}
+
+type StripeInvoiceCompatibility = {
+  subscription?: string | { id: string } | null;
+  parent?: { subscription_details?: { subscription?: string | { id: string } | null } | null } | null;
+  payment_intent?: string | { id: string } | null;
+  total_taxes?: Array<{ amount?: number | null }> | null;
+  tax?: number | null;
+};
+
+function getInvoiceSubscriptionId(invoice: Stripe.Invoice): string | null {
+  const compatible = invoice as unknown as StripeInvoiceCompatibility;
+  const reference = compatible.subscription ?? compatible.parent?.subscription_details?.subscription;
+  return typeof reference === 'string' ? reference : reference?.id ?? null;
+}
+
+function getInvoicePaymentIntentId(invoice: Stripe.Invoice): string | null {
+  const reference = (invoice as unknown as StripeInvoiceCompatibility).payment_intent;
+  return typeof reference === 'string' ? reference : reference?.id ?? null;
+}
+
+function getInvoiceTaxAmount(invoice: Stripe.Invoice): number {
+  const compatible = invoice as unknown as StripeInvoiceCompatibility;
+  if (typeof compatible.tax === 'number') return compatible.tax;
+  return (compatible.total_taxes ?? []).reduce((total, tax) => total + (tax.amount ?? 0), 0);
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -356,7 +381,7 @@ export async function createCheckoutSession(
     // Amount in Stripe's smallest currency unit (cents for USD, paise for INR)
     const unitAmount = Math.round(finalAmount * 100);
 
-    const lineItems: Stripe.Checkout.SessionCreateParams.LineItem[] = [
+    const lineItems = [
       {
         price_data: {
           currency: stripeCurrency,
@@ -366,15 +391,13 @@ export async function createCheckoutSession(
             metadata: { plan, billingCycle },
           },
           unit_amount: unitAmount,
-          recurring: isSubscription
-            ? {
-                interval: billingCycle === 'monthly' ? 'month' : 'year',
-              }
-            : undefined,
+          ...(isSubscription
+            ? { recurring: { interval: billingCycle === 'monthly' ? 'month' as const : 'year' as const } }
+            : {}),
         },
         quantity: 1,
       },
-    ];
+    ] satisfies NonNullable<Parameters<Stripe['checkout']['sessions']['create']>[0]>['line_items'];
 
     // ── URLs ────────────────────────────────────────────────────────
     const successUrl =
@@ -891,16 +914,12 @@ export async function handleInvoicePaymentSucceeded(
   try {
     const invoice = event.data.object as Stripe.Invoice;
 
-    // Only handle subscription invoices (not one-time payments)
-    if (!invoice.subscription) {
+    // Support both legacy webhook payloads and the current nested invoice parent shape.
+    const stripeSubscriptionId = getInvoiceSubscriptionId(invoice);
+    if (!stripeSubscriptionId) {
       console.log('[StripeService] invoice.payment_succeeded — not a subscription invoice, skipping');
       return { success: true, skipped: true };
     }
-
-    const stripeSubscriptionId =
-      typeof invoice.subscription === 'string'
-        ? invoice.subscription
-        : invoice.subscription.id;
 
     // Find subscription by Stripe subscription ID
     const subscription = await db.subscription.findFirst({
@@ -931,7 +950,7 @@ export async function handleInvoicePaymentSucceeded(
     // If so, the checkout.session.completed handler already processed it
     const isInitialInvoice =
       invoice.billing_reason === 'subscription_create' ||
-      invoice.billing_reason === 'subscription_cycle_create';
+      invoice.billing_reason === 'subscription_cycle';
 
     if (isInitialInvoice) {
       // Just update period dates — credits already handled by checkout.session.completed
@@ -1000,18 +1019,17 @@ export async function handleInvoicePaymentSucceeded(
           userId,
           provider: 'stripe',
           providerOrderId: invoice.id,
-          providerPaymentId:
-            invoice.payment_intent && typeof invoice.payment_intent === 'string'
-              ? invoice.payment_intent
-              : null,
+          providerPaymentId: getInvoicePaymentIntentId(invoice),
           amount: (invoice.total / 100), // Stripe amounts are in cents
           currency: invoice.currency.toUpperCase(),
           plan,
           billingCycle: subscription.billingCycle || 'monthly',
           status: 'completed',
           subtotal: (invoice.subtotal / 100),
-          taxRate: invoice.tax ? ((invoice.tax / invoice.subtotal) * 100) : 0,
-          taxAmount: invoice.tax ? (invoice.tax / 100) : 0,
+          taxRate: getInvoiceTaxAmount(invoice) > 0 && invoice.subtotal > 0
+            ? (getInvoiceTaxAmount(invoice) / invoice.subtotal) * 100
+            : 0,
+          taxAmount: getInvoiceTaxAmount(invoice) / 100,
         },
       });
 
@@ -1079,15 +1097,11 @@ export async function handleInvoicePaymentFailed(
   try {
     const invoice = event.data.object as Stripe.Invoice;
 
-    if (!invoice.subscription) {
+    const stripeSubscriptionId = getInvoiceSubscriptionId(invoice);
+    if (!stripeSubscriptionId) {
       console.log('[StripeService] invoice.payment_failed — not a subscription invoice, skipping');
       return { success: true, skipped: true };
     }
-
-    const stripeSubscriptionId =
-      typeof invoice.subscription === 'string'
-        ? invoice.subscription
-        : invoice.subscription.id;
 
     const subscription = await db.subscription.findFirst({
       where: { stripeSubscriptionId },
@@ -1300,10 +1314,15 @@ export async function handleCustomerSubscriptionUpdated(
     }
 
     // Update subscription fields from Stripe
+    const legacyPeriod = stripeSubscription as unknown as { current_period_start?: number; current_period_end?: number };
+    const firstItemPeriod = stripeSubscription.items.data[0] as unknown as { current_period_start?: number; current_period_end?: number } | undefined;
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    const periodStartSeconds = legacyPeriod.current_period_start ?? firstItemPeriod?.current_period_start ?? nowSeconds;
+    const periodEndSeconds = legacyPeriod.current_period_end ?? firstItemPeriod?.current_period_end ?? periodStartSeconds + 30 * 24 * 60 * 60;
     const updateData: Record<string, unknown> = {
       cancelAtPeriodEnd: stripeSubscription.cancel_at_period_end,
-      currentPeriodStart: new Date(stripeSubscription.current_period_start * 1000),
-      currentPeriodEnd: new Date(stripeSubscription.current_period_end * 1000),
+      currentPeriodStart: new Date(periodStartSeconds * 1000),
+      currentPeriodEnd: new Date(periodEndSeconds * 1000),
     };
 
     // Handle plan change

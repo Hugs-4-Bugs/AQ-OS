@@ -17,9 +17,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import { NextRequest } from 'next/server';
 
-vi.hoisted(() => {
-  process.env.DATABASE_URL = 'file:./.test-db-isolated/data-safety-isolation.db';
-});
 
 import { db } from '@/lib/db';
 
@@ -347,43 +344,41 @@ describe('clear-data is user-scoped', () => {
 });
 
 // ═══════════════════════════════════════════════════════════════════
-// TEST 6 — DB SAFETY (counts before/after)
-// ═══════════════════════════════════════════════════════════════════
-describe('DB safety — counts preserved', () => {
-  it('REAL: Existing data counts are preserved after all tests', async () => {
-    const counts = {
-      User: await db.user.count(),
-      Subscription: await db.subscription.count(),
-      PaymentOrder: await db.paymentOrder.count(),
-      CreditsLedger: await db.creditsLedger.count(),
-      AuditLog: await db.auditLog.count(),
-      WorkflowExecution: await db.workflowExecution.count(),
-      AutopilotRun: await db.autopilotRun.count(),
-    };
+ // TEST 6 — ISOLATED FIXTURE PRESERVATION
+ // ═══════════════════════════════════════════════════════════════════
+ describe('DB safety — isolated fixture preservation', () => {
+   it('REAL: user, lead and workflow records survive a Prisma reconnect', async () => {
+     await ensureTestUser(TENANT_A);
+     const lead = await db.lead.create({
+       data: { userId: TENANT_A.id, businessName: 'PRESERVATION_SENTINEL', email: 'preservation-sentinel@test.local' },
+     });
+     const workflow = await db.workflowDefinition.create({
+       data: { userId: TENANT_A.id, name: 'PRESERVATION_WORKFLOW', triggerType: 'manual', status: 'active' },
+     });
+     const before = {
+       users: await db.user.count(),
+       leads: await db.lead.count(),
+       workflows: await db.workflowDefinition.count(),
+     };
 
-    // Verify no unexpected data loss.
-    // Baseline counts reflect the current production DB state after stale
-    // test artifacts from previous QA sessions were cleaned. The original
-    // hardcoded values (43 users, 613 ledger, 2231 audit) included test
-    // users/data from prior sessions that have since been removed.
-    // The important assertion is that counts do not DECREASE during this
-    // test run — the specific baseline numbers are the current production
-    // floor, not a historical artifact.
-    expect(counts.User).toBeGreaterThanOrEqual(4); // real production users
-    expect(counts.Subscription).toBeGreaterThanOrEqual(1);
-    expect(counts.PaymentOrder).toBeGreaterThanOrEqual(4);
-    expect(counts.CreditsLedger).toBeGreaterThanOrEqual(1);
-    expect(counts.AuditLog).toBeGreaterThanOrEqual(0);
-    expect(counts.WorkflowExecution).toBeGreaterThanOrEqual(4);
-    expect(counts.AutopilotRun).toBeGreaterThanOrEqual(0);
+     await db.$disconnect();
+     await db.$connect();
 
-    // Verify known users preserved
-    const katty = await db.user.findUnique({ where: { email: 'kattyboy785@gmail.com' } });
-    expect(katty?.plan).toBe('pro');
-    expect(katty?.credits).toBe(750);
+     const persistedUser = await db.user.findUnique({ where: { id: TENANT_A.id } });
+     const persistedLead = await db.lead.findUnique({ where: { id: lead.id } });
+     const persistedWorkflow = await db.workflowDefinition.findUnique({ where: { id: workflow.id } });
+     expect(persistedUser?.email).toBe(TENANT_A.email);
+     expect(persistedLead?.businessName).toBe('PRESERVATION_SENTINEL');
+     expect(persistedWorkflow?.name).toBe('PRESERVATION_WORKFLOW');
 
-    const prabhat = await db.user.findUnique({ where: { email: 'mailtoprabhat72@gmail.com' } });
-    expect(prabhat?.plan).toBe('elite');
-    expect(prabhat?.credits).toBe(2000);
-  });
+     const after = {
+       users: await db.user.count(),
+       leads: await db.lead.count(),
+       workflows: await db.workflowDefinition.count(),
+     };
+     expect(after).toEqual(before);
+
+     await db.lead.delete({ where: { id: lead.id } }).catch(() => {});
+     await db.workflowDefinition.delete({ where: { id: workflow.id } }).catch(() => {});
+   });
 });

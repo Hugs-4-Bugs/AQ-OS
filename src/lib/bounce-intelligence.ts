@@ -9,6 +9,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
+import { randomBytes } from 'crypto';
 
 // ===== TYPES =====
 
@@ -516,6 +517,7 @@ async function autoSuppressAddress(
       data: {
         userId,
         email,
+        token: randomBytes(32).toString('hex'),
         reason: `Auto-suppressed: ${reason}`,
       },
     });

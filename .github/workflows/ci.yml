@@ -1,0 +1,123 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [develop]
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_ENV: test
+  DATABASE_URL: file:./ci.db
+  ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+  AUTH_SECRET: ci-only-auth-secret-0123456789abcdef
+  NEXTAUTH_SECRET: ci-only-nextauth-secret-0123456789abcdef
+  JWT_SECRET: ci-only-jwt-secret-0123456789abcdef
+  NEXTAUTH_URL: http://localhost:3000
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  tests:
+    name: Unit and integration tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --include=dev
+      - name: Generate Prisma client
+        run: npx prisma generate --schema=prisma/schema.prisma
+      - name: Prepare isolated HTTP integration database
+        run: DATABASE_URL=file:./ci-http.db npx prisma db push --schema=prisma/schema.prisma --skip-generate
+      - name: Start Next.js server for HTTP integration tests
+        run: |
+          nohup env \
+            NODE_ENV=development \
+            DATABASE_URL=file:./ci-http.db \
+            ENCRYPTION_KEY="${ENCRYPTION_KEY}" \
+            AUTH_SECRET="${AUTH_SECRET}" \
+            NEXTAUTH_SECRET="${NEXTAUTH_SECRET}" \
+            JWT_SECRET="${JWT_SECRET}" \
+            NEXTAUTH_URL="${NEXTAUTH_URL}" \
+            NEXT_TELEMETRY_DISABLED=1 \
+            npx next dev --hostname 0.0.0.0 --port 3000 \
+            > /tmp/aqos-next-dev.log 2>&1 &
+          echo $! > /tmp/aqos-next-dev.pid
+          for attempt in $(seq 1 90); do
+            if curl --silent --show-error --fail http://127.0.0.1:3000/ >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/aqos-next-dev.log
+          exit 1
+      - name: Run complete Vitest suite
+        run: npx vitest run
+
+  static-analysis:
+    name: TypeScript and lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --include=dev
+      - name: Generate Prisma client
+        run: npx prisma generate --schema=prisma/schema.prisma
+      - name: TypeScript
+        id: typecheck
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: npx tsc --noEmit
+      - name: ESLint
+        if: always() && steps.typecheck.outcome != 'skipped'
+        run: npm run lint
+
+  production-build:
+    name: Production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NODE_ENV: production
+      DATABASE_URL: file:./ci-build.db
+      ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      AUTH_SECRET: ci-only-auth-secret-0123456789abcdef
+      NEXTAUTH_SECRET: ci-only-nextauth-secret-0123456789abcdef
+      JWT_SECRET: ci-only-jwt-secret-0123456789abcdef
+      NEXTAUTH_URL: http://localhost:3000
+      NEXT_TELEMETRY_DISABLED: "1"
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --include=dev
+      - name: Generate Prisma client
+        run: npx prisma generate --schema=prisma/schema.prisma
+      - name: Build
+        run: npm run build

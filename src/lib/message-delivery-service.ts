@@ -725,11 +725,14 @@ export async function processRetryQueue(): Promise<{
       channel: true,
       content: true,
       recipientId: true,
+      recipientName: true,
       senderId: true,
       retryCount: true,
       maxRetries: true,
       errorMessage: true,
       errorCategory: true,
+      createdAt: true,
+      failedAt: true,
     },
   });
 
@@ -783,7 +786,7 @@ export async function processRetryQueue(): Promise<{
         // Decision: retry, dead-letter, or fail?
         if (!isRetryableError(errorCategory)) {
           // Non-retryable error → dead-letter immediately
-          const dlResult = await moveToDeadLetter(delivery, errorCategory, retryResult.error);
+          const dlResult = await moveToDeadLetter(delivery, errorCategory, retryResult.error || 'Retry failed');
           if (dlResult.success) {
             deadLettered++;
           } else {
@@ -814,7 +817,7 @@ export async function processRetryQueue(): Promise<{
           }, delivery.id);
         } else {
           // Max retries exhausted → dead-letter
-          const dlResult = await moveToDeadLetter(delivery, errorCategory, retryResult.error);
+          const dlResult = await moveToDeadLetter(delivery, errorCategory, retryResult.error || 'Retry failed');
           if (dlResult.success) {
             deadLettered++;
           } else {
@@ -1174,6 +1177,7 @@ async function moveToDeadLetter(
     errorMessage: string | null;
     errorCategory: string | null;
     createdAt: Date;
+    failedAt?: Date | null;
   },
   errorCategory: DeliveryErrorCategory,
   failureReason: string

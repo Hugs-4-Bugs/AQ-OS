@@ -41,7 +41,7 @@ export async function emitWorkflowCompletion(params: { userId: string; execution
 }
 
 export async function getWorkflowStatusForAgent(userId: string, executionId: string) {
-  const execution = await db.workflowExecution.findFirst({ where: { id: executionId, userId }, select: { id: true, workflowId: true, status: true, currentStep: true, startedAt: true, completedAt: true, error: true, result: true } });
+  const execution = await db.workflowExecution.findFirst({ where: { id: executionId, userId }, select: { id: true, workflowId: true, status: true, currentStep: true, startedAt: true, completedAt: true, error: true, logs: true } });
   if (!execution) throw new Error('Execution not found or not owned by caller');
   return execution;
 }

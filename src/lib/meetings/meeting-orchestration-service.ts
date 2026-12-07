@@ -120,10 +120,10 @@ export interface ReplyAnalysis {
   meetingRecommended: boolean;
   intent: string;
   sentiment: string;
-  confidence: number;
-  urgency: string;
+  confidence?: number;
+  urgency?: string;
   suggestedReply?: string;
-  buyingSignals?: Record<string, boolean>;
+  buyingSignals?: ClassifyReplyResult['buyingSignals'];
   fromEmail?: string;
   emailContent?: string;
   classification?: ClassifyReplyResult;
@@ -187,7 +187,7 @@ export async function orchestrateMeetingFromReply(
     context.intentResult = {
       hasMeetingIntent: true,
       intentType: replyAnalysis.intent === 'meeting_request' ? 'meeting_request' : 'schedule_call',
-      confidence: replyAnalysis.confidence,
+      confidence: replyAnalysis.confidence ?? 0.5,
       originalText: replyAnalysis.emailContent,
       leadId,
       sourceType: 'email',
@@ -718,8 +718,7 @@ export async function processLeadReply(
     confidence: meetingRecommended ? 0.85 : 0.3,
     urgency: meetingRecommended ? 'high' : 'low',
     emailContent: replyText,
-    sourceType,
-    sourceId,
+    
   });
 }
 
@@ -757,7 +756,7 @@ export async function processMeetingIntent(
       sentiment: 'positive',
       confidence: intent.confidence,
       urgency: 'high',
-      originalText: intent.originalText,
+      emailContent: intent.originalText,
     }
   );
 }

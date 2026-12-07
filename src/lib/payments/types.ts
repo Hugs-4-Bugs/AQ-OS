@@ -133,7 +133,7 @@ export interface PaymentProvider {
     kind: PurchaseKind;
     plan?: 'pro' | 'elite' | 'starter';
     billingCycle?: BillingCycle;
-    creditAmount?: 100 | 500 | 1000;
+    creditAmount?: 250 | 500 | 1000 | 2500;
     couponCode?: string;
     successUrl?: string;
     cancelUrl?: string;

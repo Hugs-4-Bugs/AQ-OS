@@ -7,6 +7,7 @@
 // EventSource API which auto-reconnects and supports event IDs.
 // ═══════════════════════════════════════════════════════════════════
 
+import { NextRequest } from 'next/server';
 import { requireAuth } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
@@ -14,7 +15,7 @@ export const runtime = 'nodejs';
 
 const PING_INTERVAL = 15_000; // 15 seconds
 
-export async function GET(request: Request) {
+export async function GET(request: NextRequest) {
   // ── Authenticate ──────────────────────────────────────────────
   let user;
   try {

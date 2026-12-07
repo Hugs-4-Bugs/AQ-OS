@@ -6,6 +6,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { NextRequest } from 'next/server';
 
 let mockUser: Record<string, unknown> = { id: 'user_bp_1', plan: 'pro' };
 
@@ -38,8 +39,8 @@ vi.mock('@/lib/db', () => ({
 import { GET, POST } from '@/app/api/business-profiles/route';
 import { PUT as PUT_ONE, DELETE as DELETE_ONE } from '@/app/api/business-profiles/[id]/route';
 
-function makeRequest(method: 'GET' | 'POST', body?: unknown, url = 'http://localhost:3000/api/business-profiles') {
-  return new Request(url, {
+function makeRequest(method: 'GET' | 'POST' | 'PUT' | 'DELETE', body?: unknown, url = 'http://localhost:3000/api/business-profiles') {
+  return new NextRequest(url, {
     method,
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
     body: body ? JSON.stringify(body) : undefined,

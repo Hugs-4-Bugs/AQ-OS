@@ -961,7 +961,7 @@ async function routeToChannel(
   channel: ChannelType,
   content: string,
   options?: SendMessageOptions
-): Promise<{ success: boolean; providerMessageId?: string; error?: string }> {
+): Promise<{ success: boolean; providerMessageId?: string; error?: string; errorCategory?: string; status?: string }> {
   switch (channel) {
     case 'email': {
       if (!lead.email) {

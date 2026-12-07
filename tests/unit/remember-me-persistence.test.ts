@@ -38,6 +38,11 @@ function sessionRow(overrides: Record<string, unknown>) {
     id: 'session-1',
     userId: 'user-1',
     refreshToken: 'rt-1',
+    createdAt: new Date(now),
+    updatedAt: new Date(now),
+    deviceInfo: null,
+    ipAddress: null,
+    userAgent: null,
     isRevoked: false,
     rememberMe: true,
     // defaults: created now, expires in 30d, active now

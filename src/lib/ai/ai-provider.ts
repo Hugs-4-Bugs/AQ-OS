@@ -22,7 +22,8 @@ import { getCircuitBreaker, BreakerOpenError } from '@/lib/resilience/circuit-br
 export type ProviderType = 'z-ai' | 'openai' | 'anthropic' | 'openrouter' | 'gemini' | 'deepseek' | 'local';
 
 export interface AIProviderConfig {
-  provider: ProviderType;
+  /** Omitted to let the environment-driven provider chain choose. */
+  provider?: ProviderType;
   model?: string;
   maxTokens?: number;
   temperature?: number;
@@ -254,7 +255,7 @@ async function callZAI(
       createParams.model = config.model;
     }
 
-    const completion = await zai.chat.completions.create(createParams);
+    const completion = await zai.chat.completions.create(createParams as Parameters<typeof zai.chat.completions.create>[0]);
 
     const content = completion.choices?.[0]?.message?.content || '';
     const tokensUsed = completion.usage?.total_tokens || Math.ceil(content.length / 4);

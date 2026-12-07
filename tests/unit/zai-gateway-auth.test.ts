@@ -26,7 +26,13 @@ vi.mock('@/lib/db', () => ({
   },
 }));
 
+// Consent is tested independently; this suite isolates gateway authentication behavior.
+vi.mock('@/lib/compliance/consent-enforcement', () => ({
+  hasConsent: vi.fn().mockResolvedValue(true),
+}));
+
 import { readZaiGatewayConfigStatus } from '@/lib/ai/zai-gateway-config';
+import { resetBreaker } from '@/lib/resilience/circuit-breaker';
 import { executeAICompletion } from '@/lib/ai/ai-provider';
 
 // Fake fixture credentials — these are NOT real secrets.
@@ -36,7 +42,7 @@ const FAKE = {
   token: 'test-fake-token-not-a-secret',
 };
 
-const TMP_ROOT = '/home/z/my-project/.test-tmp/zai-gateway-auth';
+const TMP_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'aqos-zai-gateway-auth-'));
 let originalCwd = '';
 
 function writeConfig(dir: string, cfg: Record<string, string> | null): string {
@@ -95,6 +101,7 @@ afterAll(() => {
 });
 
 beforeEach(() => {
+  resetBreaker('ai:z-ai');
   vi.stubEnv('HOME', TMP_ROOT);
   vi.stubEnv('OPENAI_API_KEY', '');
   vi.stubEnv('ANTHROPIC_API_KEY', '');

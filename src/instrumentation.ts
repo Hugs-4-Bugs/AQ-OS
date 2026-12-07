@@ -233,6 +233,11 @@ export async function register() {
       console.error('[instrumentation] env-safeguard failed (non-fatal):', err);
     }
 
+    // ── Step 2b: Fail closed when production encryption is not configured ──
+    // This runs after .env loading and env-safeguard restoration. Never log key material.
+    const { assertEncryptionKeyConfigured } = await import('@/lib/encryption');
+    assertEncryptionKeyConfigured();
+
     // ── Step 3: Log auth provider startup status ───────────────────
     logStartupAuthStatus();
 
@@ -323,12 +328,26 @@ export async function register() {
           handleScheduledEvent,
           handleWorkflowCompletionEvent,
         } = await import('@/lib/ai/agent-continuation');
-        registerEventHandler('approval_response', handleApprovalResponseEvent);
-        registerEventHandler('new_lead', handleNewLeadEvent);
-        registerEventHandler('new_email', handleNewEmailEvent);
-        registerEventHandler('follow_up_due', handleFollowUpDueEvent);
-        registerEventHandler('scheduled', handleScheduledEvent);
-        registerEventHandler('workflow_completion', handleWorkflowCompletionEvent);
+        const wrapPayloadHandler = (
+          handler: (payload: Record<string, unknown>) => Promise<void>
+        ): import('@/lib/ai/agent-event-dispatcher').AgentEventHandler =>
+          async (context) => handler({
+            ...context.payload,
+            userId: context.userId,
+            eventId: context.eventId,
+            eventType: context.eventType,
+            correlationId: context.correlationId,
+            executionId: context.executionId,
+            source: context.source,
+            attempt: context.attempt,
+          });
+
+        registerEventHandler('approval_response', wrapPayloadHandler(handleApprovalResponseEvent));
+        registerEventHandler('new_lead', wrapPayloadHandler(handleNewLeadEvent));
+        registerEventHandler('new_email', wrapPayloadHandler(handleNewEmailEvent));
+        registerEventHandler('follow_up_due', wrapPayloadHandler(handleFollowUpDueEvent));
+        registerEventHandler('scheduled', wrapPayloadHandler(handleScheduledEvent));
+        registerEventHandler('workflow_completion', wrapPayloadHandler(handleWorkflowCompletionEvent));
         console.warn('[instrumentation] registered 6 agent event handlers (approval_response, new_lead, new_email, follow_up_due, scheduled, workflow_completion)');
       }
     } catch (err) {
@@ -474,9 +493,8 @@ export async function register() {
           //
           // All non-fatal: any one failing never blocks the others.
           try {
-            const { recoverExpiredLeases, drainQueuedAndWaiting } = await import(
-              '@/lib/autopilot/unified-trigger'
-            );
+            const { drainQueuedAndWaiting } = await import('@/lib/autopilot/unified-trigger');
+            const { recoverExpiredLeases } = await import('@/lib/autopilot/worker-lease');
             const recovery = await recoverExpiredLeases();
             if (recovery.recovered > 0) {
               console.warn(

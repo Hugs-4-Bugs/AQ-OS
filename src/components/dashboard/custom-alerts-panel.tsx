@@ -16,9 +16,9 @@ import { cn } from '@/lib/utils';
 
 /* ── Config ─────────────────────────────────────────────── */
 const DEFAULT_ALERT_RULES = [
-  { id: 'cold-lead', label: 'Lead goes cold (no activity > 7 days)', triggered: 0, enabled: true, icon: Snowflake, color: 'text-sky-500', bg: 'bg-sky-500/10' },
-  { id: 'stuck-deal', label: 'Deal stuck in stage > 14 days', triggered: 0, enabled: true, icon: AlertTriangle, color: 'text-amber-500', bg: 'bg-amber-500/10' },
-  { id: 'hot-lead', label: 'High-value lead uncontacted > 24h', triggered: 0, enabled: true, icon: Zap, color: 'text-red-500', bg: 'bg-red-500/10' },
+  { id: 'cold-lead', label: 'Lead goes cold (no activity > 7 days)', triggered: 0, enabled: true, icon: Snowflake, color: 'text-sky-500', bg: 'bg-sky-500/10', border: 'border-sky-500/30' },
+  { id: 'stuck-deal', label: 'Deal stuck in stage > 14 days', triggered: 0, enabled: true, icon: AlertTriangle, color: 'text-amber-500', bg: 'bg-amber-500/10', border: 'border-amber-500/30' },
+  { id: 'hot-lead', label: 'High-value lead uncontacted > 24h', triggered: 0, enabled: true, icon: Zap, color: 'text-red-500', bg: 'bg-red-500/10', border: 'border-red-500/30' },
 ];
 
 const severityConfig = {

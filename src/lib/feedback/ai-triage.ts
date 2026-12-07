@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 // ═══════════════════════════════════════════════════════════════════
 // AcquisitionOS — AI Triage for Feedback Reports
 // Uses the existing executeAICompletion infrastructure to classify
@@ -180,7 +181,7 @@ export async function triageFeedback(
     await db.feedbackReport.update({
       where: { id: feedbackId },
       data: {
-        aiClassification: triage as unknown as Record<string, unknown>,
+        aiClassification: triage as unknown as Prisma.InputJsonValue,
         aiSeverity: triage.severity,
         aiModule: triage.affectedModule,
         aiDuplicateScore: triage.duplicateProbability,

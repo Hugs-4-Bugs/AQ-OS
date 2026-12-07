@@ -111,7 +111,7 @@ export default function AIScoreCard({ leadId, scores, compact, onScored }: AISco
   const queryClient = useQueryClient();
 
   const scoreMutation = useMutation({
-    mutationFn: async (force = false) => {
+    mutationFn: async (force: boolean = false) => {
       const res = await fetch('/api/ai/score', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

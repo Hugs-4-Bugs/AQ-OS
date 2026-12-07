@@ -176,6 +176,7 @@ export default function WhatsAppIntegrationTab() {
   // Connection
   const [connectionStatus, setConnectionStatus] =
     useState<ConnectionStatus>("disconnected");
+  const [isDisconnecting, setIsDisconnecting] = useState(false);
   const [countryCode, setCountryCode] = useState("+1");
   const [phoneNumber, setPhoneNumber] = useState("");
   const [isTesting, setIsTesting] = useState(false);
@@ -226,11 +227,15 @@ export default function WhatsAppIntegrationTab() {
   }, [phoneNumber]);
 
   const handleDisconnect = useCallback(async () => {
-    setConnectionStatus("connecting");
-    await new Promise((r) => setTimeout(r, 1200));
-    setConnectionStatus("disconnected");
-    setConnectionQuality("N/A");
-    toast.success("WhatsApp disconnected");
+    setIsDisconnecting(true);
+    try {
+      await new Promise((r) => setTimeout(r, 1200));
+      setConnectionStatus("disconnected");
+      setConnectionQuality("N/A");
+      toast.success("WhatsApp disconnected");
+    } finally {
+      setIsDisconnecting(false);
+    }
   }, []);
 
   const handleTestConnection = useCallback(async () => {
@@ -475,11 +480,11 @@ export default function WhatsAppIntegrationTab() {
                       ) : (
                         <Button
                           onClick={handleDisconnect}
-                          disabled={connectionStatus === "connecting"}
+                          disabled={isDisconnecting}
                           variant="outline"
                           className="flex-1 border-red-500/20 text-red-400 hover:bg-red-500/10 hover:text-red-300"
                         >
-                          {connectionStatus === "connecting" ? (
+                          {isDisconnecting ? (
                             <>
                               <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
                               Disconnecting...

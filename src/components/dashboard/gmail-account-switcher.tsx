@@ -37,7 +37,7 @@ interface GmailAccountSwitcherProps {
   onAccountsChanged: () => void;
 }
 
-function getRelativeTime(dateStr?: string): string {
+function getRelativeTime(dateStr?: string | null): string {
   if (!dateStr) return 'Never synced';
   const date = new Date(dateStr);
   const now = new Date();

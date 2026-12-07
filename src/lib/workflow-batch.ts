@@ -1006,8 +1006,7 @@ export async function executeNicheRunWithDiscovery(
 ): Promise<NicheDiscoveryRunStart> {
   const { workflowId, userId, niche, runKey, targetSnapshot } = params;
 
-  let existingExecution: { id: string } | null = null;
-  let createdExecution: { id: string } | null = null;
+  const executionRecord: { existing?: { id: string }; created?: { id: string } } = {};
   const idempotencyKey = `batch_${runKey}`;
 
   const createExecutionRecord = async (client: typeof db): Promise<void> => {
@@ -1016,10 +1015,10 @@ export async function executeNicheRunWithDiscovery(
       select: { id: true },
     });
     if (found) {
-      existingExecution = found;
+      executionRecord.existing = found;
       return;
     }
-    createdExecution = await client.workflowExecution.create({
+    executionRecord.created = await client.workflowExecution.create({
       data: {
         workflowId,
         userId,
@@ -1045,7 +1044,7 @@ export async function executeNicheRunWithDiscovery(
     await createExecutionRecord(db);
   }
 
-  const executionId = (existingExecution ?? createdExecution)?.id;
+  const executionId = (executionRecord.existing ?? executionRecord.created)?.id;
   if (!executionId) {
     throw new Error('Failed to create discovery execution record');
   }

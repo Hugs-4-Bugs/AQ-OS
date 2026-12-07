@@ -415,8 +415,9 @@ async function processRazorpayWebhookEvent(
   paymentOrderId?: string | null
 ): Promise<boolean> {
   try {
-    const paymentEntity = payload.payload?.payment?.entity as Record<string, unknown> | undefined
-      || (payload as Record<string, unknown>).entity as Record<string, unknown> | undefined;
+    const nestedPayload = payload.payload as { payment?: { entity?: Record<string, unknown> } } | undefined;
+    const paymentEntity = nestedPayload?.payment?.entity
+      || payload.entity as Record<string, unknown> | undefined;
 
     switch (eventType) {
       case 'payment.captured': {

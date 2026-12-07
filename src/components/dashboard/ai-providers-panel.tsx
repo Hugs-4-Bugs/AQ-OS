@@ -515,5 +515,5 @@ function CapabilityIcon({ icon, title }: { icon: 'vision' | 'tools' | 'structure
     : icon === 'tools' ? Wrench
     : icon === 'structured' ? ListChecks
     : Brain;
-  return <Icon className="h-3 w-3 text-cyan-600 dark:text-cyan-400" title={title} />;
+  return <span title={title}><Icon className="h-3 w-3 text-cyan-600 dark:text-cyan-400" /></span>;
 }

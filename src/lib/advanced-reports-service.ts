@@ -482,10 +482,13 @@ export async function executeReport(
     data: updateData,
   });
 
-  // Audit log
-  await db.auditLog.create({
+  // Audit log rows require an authenticated user owner. System-owned reports
+  // still execute, but cannot be attributed to a user.
+  const auditUserId = report.userId;
+  if (auditUserId) {
+    await db.auditLog.create({
     data: {
-      userId: report.userId ?? undefined,
+      userId: auditUserId,
       action: 'report_executed',
       details: JSON.stringify({
         reportId,
@@ -499,7 +502,8 @@ export async function executeReport(
       resource: 'report',
       resourceId: reportId,
     },
-  }).catch(() => {});
+    }).catch(() => {});
+  }
 
   return {
     reportId,

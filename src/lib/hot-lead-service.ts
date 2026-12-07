@@ -786,6 +786,7 @@ export async function getLeadTemperature(leadId: string): Promise<LeadTemperatur
     const lead = await db.lead.findUnique({
       where: { id: leadId, isActive: true },
       select: {
+        id: true,
         businessName: true,
         conversionScore: true,
         replyScore: true,

@@ -113,8 +113,9 @@ function WaterfallBar({ data }: { data: WaterfallItem[] }) {
               fontSize: '12px',
               color: 'hsl(0 0% 98%)',
             }}
-            formatter={(value: number, _name: string, props: { payload: { base: number; value: number } }) => {
-              const payload = props.payload;
+            formatter={(value, _name, item) => {
+              const payload = item?.payload as (typeof barData)[number] | undefined;
+              if (!payload) return [value, _name];
               if (payload.name === 'Starting Rev' || payload.name === 'Net Revenue') {
                 return [`$${(payload.value / 1000000).toFixed(2)}M`, payload.name];
               }

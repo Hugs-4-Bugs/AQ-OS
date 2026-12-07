@@ -36,7 +36,6 @@ async function loadRedisConstructor(): Promise<any> {
   _loadAttempted = true;
 
   try {
-    // @ts-expect-error ioredis is an optional peer dependency — may not be installed
     const mod = await import('ioredis');
     _redisConstructor = mod.default || mod;
   } catch {

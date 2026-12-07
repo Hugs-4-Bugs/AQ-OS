@@ -18,7 +18,7 @@
 // no cached modules, no cached PrismaClient, and no in-memory state.
 // ═══════════════════════════════════════════════════════════════════
 
-import { PrismaClient } from '/home/z/my-project/node_modules/.prisma/client/default.js';
+import { PrismaClient } from '@prisma/client';
 import { readFileSync } from 'fs';
 
 const db = new PrismaClient();

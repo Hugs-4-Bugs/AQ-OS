@@ -25,9 +25,6 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 
-vi.hoisted(() => {
-  process.env.DATABASE_URL = 'file:./.test-db-isolated/workflow-engine-isolation.db';
-});
 
 import { db } from '@/lib/db';
 import { executeWorkflow, retryExecution } from '@/lib/workflow-engine';
@@ -57,7 +54,7 @@ vi.mock('@/lib/auth', () => {
   };
 });
 
-// Test tenants — real rows in db/custom.db, isolated by unique IDs.
+// Test tenants — real rows in the isolated per-worker SQLite test database.
 const TENANT_A = {
   id: 'phase34-gap3-tenant-a',
   email: 'phase34-gap3-a@test.local',
@@ -198,6 +195,7 @@ describe('Background workflow execution — tenant isolation via REAL engine', (
       select: { id: true, userId: true, businessName: true },
     });
     expect(result.ok).toBe(false);
+    if (result.ok) throw new Error('Expected cross-tenant lead access to be denied');
     expect(result.reason).toBe('LEAD_ACCESS_DENIED');
     // The lead row itself is untouched and still owned by TENANT_B.
     const stillB = await db.lead.findUnique({

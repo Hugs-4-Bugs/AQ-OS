@@ -59,6 +59,10 @@ vi.mock('@/lib/db', () => ({
   },
 }));
 
+vi.mock('@/lib/compliance/consent-enforcement', () => ({
+  hasConsent: vi.fn().mockResolvedValue(true),
+}));
+
 import { executeAICompletion } from '@/lib/ai/ai-provider';
 
 const messages = [{ role: 'user' as const, content: 'Hello' }];
@@ -85,14 +89,14 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
     const r1 = await executeAICompletion({
       messages,
       config: { provider: 'gemini' as never, model: 'gemini-1.5-flash' },
-    });
+    }, 'test-user', 'test');
     expect(r1.success).toBe(false);
     expect(r1.error).toContain('GEMINI_API_KEY is not set');
 
     const r2 = await executeAICompletion({
       messages,
       config: { provider: 'deepseek' as never, model: 'deepseek-chat' },
-    });
+    }, 'test-user', 'test');
     expect(r2.success).toBe(false);
     expect(r2.error).toContain('DEEPSEEK_API_KEY is not set');
   });
@@ -102,7 +106,7 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
     const result = await executeAICompletion({
       messages,
       config: { provider: 'openai', model: 'gpt-4o' },
-    });
+    }, 'test-user', 'test');
     expect(result.success).toBe(false);
     expect(result.error).toContain('OPENAI_API_KEY is not set');
     // CRITICAL: must NOT have silently fallen back to Z-AI and reported success
@@ -114,7 +118,7 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
     const result = await executeAICompletion({
       messages,
       config: { provider: 'anthropic', model: 'claude-sonnet-4-20250514' },
-    });
+    }, 'test-user', 'test');
     expect(result.success).toBe(false);
     expect(result.error).toContain('ANTHROPIC_API_KEY is not set');
   });
@@ -124,7 +128,7 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
     const result = await executeAICompletion({
       messages,
       config: { provider: 'openrouter', model: 'openai/gpt-4o' },
-    });
+    }, 'test-user', 'test');
     expect(result.success).toBe(false);
     expect(result.error).toContain('OPENROUTER_API_KEY is not set');
   });
@@ -134,7 +138,7 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
     const result = await executeAICompletion({
       messages,
       config: { provider: 'local', model: 'local-default' },
-    });
+    }, 'test-user', 'test');
     expect(result.success).toBe(false);
     expect(result.error).toContain('AI_LOCAL_ENDPOINT is not set');
   });
@@ -152,7 +156,7 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
     const result = await executeAICompletion({
       messages,
       config: { provider: 'gemini' as never, model: 'gemini-1.5-flash' },
-    });
+    }, 'test-user', 'test');
     expect(result.success).toBe(true);
     expect(result.content).toBe('Hello from Gemini');
     expect(result.provider).toBe('gemini');
@@ -180,7 +184,7 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
     const result = await executeAICompletion({
       messages,
       config: { provider: 'deepseek' as never, model: 'deepseek-chat' },
-    });
+    }, 'test-user', 'test');
     expect(result.success).toBe(true);
     expect(result.content).toBe('Hello from DeepSeek');
     expect(result.provider).toBe('deepseek');
@@ -205,7 +209,7 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
     const result = await executeAICompletion({
       messages,
       config: { provider: 'gemini' as never, model: 'gemini-1.5-flash' },
-    });
+    }, 'test-user', 'test');
     expect(result.success).toBe(false);
     expect(result.error).toContain('Gemini API error 400');
   });

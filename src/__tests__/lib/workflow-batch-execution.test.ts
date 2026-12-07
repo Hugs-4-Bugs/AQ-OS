@@ -22,7 +22,7 @@
 // same contract billing-never-started.test.ts asserts on.
 // ═══════════════════════════════════════════════════════════════════
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 
 // ── Simulated ledger + balances (the credit-service contract) ──────
 const sim = vi.hoisted(() => {
@@ -104,6 +104,7 @@ const mocks = vi.hoisted(() => ({
   db: {
     $transaction: vi.fn((fn: (tx?: unknown) => Promise<unknown>) => fn()),
     workflowDefinition: { findFirst: vi.fn(), findUnique: vi.fn() },
+    lead: { findFirst: vi.fn(), findMany: vi.fn() },
     workflowExecution: {
       findFirst: vi.fn(),
       findUnique: vi.fn(),
@@ -798,7 +799,7 @@ describe('missing-niche discovery bridge', () => {
     // The niche resolver (db.lead.findMany) yields the two persisted leads.
     mocks.db.lead = { findMany: vi.fn(async () => []) } as unknown as typeof mocks.db.lead;
     // Payload matching (db.lead.findFirst) resolves each website.
-    (mocks.db as unknown as { lead: { findFirst: vi.fn; findMany: vi.fn } }).lead = {
+    (mocks.db as unknown as { lead: { findFirst: Mock; findMany: Mock } }).lead = {
       findMany: vi.fn(async () => [
         { id: 'disc_1', businessName: 'Smile Care', niche: 'dental', city: null, stage: 'discovered' },
         { id: 'disc_2', businessName: 'Bright Teeth', niche: 'dental', city: null, stage: 'discovered' },
@@ -847,7 +848,7 @@ describe('missing-niche discovery bridge', () => {
       id: 'job_2', status: 'completed', totalFound: 0, imported: 0, duplicates: 0,
       errorMessage: null, resultData: null,
     }));
-    (mocks.db as unknown as { lead: { findFirst: vi.fn; findMany: vi.fn } }).lead = {
+    (mocks.db as unknown as { lead: { findFirst: Mock; findMany: Mock } }).lead = {
       findMany: vi.fn(async () => []),
       findFirst: vi.fn(async () => null),
     };

@@ -216,7 +216,7 @@ export async function synthesizeResults(
           messages: [{ role: 'user', content: prompt }],
           config: {
             provider:
-              input.synthesizerProvider as AIProviderConfig['provider'] | undefined,
+              (input.synthesizerProvider as AIProviderConfig['provider'] | undefined) ?? 'z-ai',
             model: input.synthesizerModel,
           },
         },

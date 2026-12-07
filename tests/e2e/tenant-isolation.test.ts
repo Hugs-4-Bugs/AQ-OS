@@ -321,6 +321,7 @@ describe('[Tenant Isolation E2E] Cross-tenant access across the complete busines
     // resolveLeadForExecution(A.userId, B.leadId) → ACCESS_DENIED
     const crossResolve = await resolveLeadForExecution(TENANT_A.id, b.leadId);
     expect(crossResolve.ok).toBe(false);
+    if (crossResolve.ok) throw new Error('Expected cross-tenant lead access to be denied');
     expect(crossResolve.reason).toBe('LEAD_ACCESS_DENIED');
 
     // retryExecution(B.executionId, A.userId) → not authorized

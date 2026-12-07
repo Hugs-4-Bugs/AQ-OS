@@ -112,14 +112,14 @@ registerTool({
   name: 'businessEmail.send',
   description: 'Send an email through the user\'s CONNECTED business email account (Hostinger Mail / Gmail SMTP). Requires the "SEND" permission category and a connected business account with the email.send capability. Sends are idempotent per run+input and audited.',
   category: 'email', readOnly: false, idempotent: true, emailPermissionLevel: 'send_with_approval', inputSchema: EMAIL_SEND_SCHEMA,
-  outputSchema: { type: 'object', properties: { sent: { type: 'boolean' }, messageId: { type: 'string' }, threadId: { type: 'string' } } },
-  async execute(input, ctx) { const result = await sendViaConnectedAccount('email.send', input, ctx.userId); return { ...result, toolInvocationId: '', durationMs: 0 }; },
+  outputSchema: { type: 'object', properties: { sent: { type: 'boolean', description: 'Whether the provider accepted the email.' }, messageId: { type: 'string', description: 'Provider message identifier.' }, threadId: { type: 'string', description: 'Persisted email thread identifier.' } } },
+  async execute(input, ctx) { const result = await sendViaConnectedAccount('email.send', input as Record<string, unknown>, ctx.userId); return { ...result, toolInvocationId: '', durationMs: 0 }; },
 });
 
 registerTool({
   name: 'businessEmail.reply',
   description: 'Reply on an existing email thread through the connected business email account (SMTP). Sets In-Reply-To/References for provider-side thread continuity.',
   category: 'email', readOnly: false, idempotent: true, emailPermissionLevel: 'send_with_approval', inputSchema: EMAIL_SEND_SCHEMA,
-  outputSchema: { type: 'object', properties: { sent: { type: 'boolean' }, messageId: { type: 'string' }, threadId: { type: 'string' } } },
-  async execute(input, ctx) { const result = await sendViaConnectedAccount('email.reply', input, ctx.userId); return { ...result, toolInvocationId: '', durationMs: 0 }; },
+  outputSchema: { type: 'object', properties: { sent: { type: 'boolean', description: 'Whether the provider accepted the email.' }, messageId: { type: 'string', description: 'Provider message identifier.' }, threadId: { type: 'string', description: 'Persisted email thread identifier.' } } },
+  async execute(input, ctx) { const result = await sendViaConnectedAccount('email.reply', input as Record<string, unknown>, ctx.userId); return { ...result, toolInvocationId: '', durationMs: 0 }; },
 });

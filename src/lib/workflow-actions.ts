@@ -37,6 +37,7 @@ export interface ActionContext {
   userId: string;
   workflowId: string;
   executionId: string;
+  runId?: string;
   leadId?: string;
   /** Phase 26 — the executing step's name. Feeds the model-invocation
    *  idempotency key (execution + lead + step + provider + model) so
@@ -65,6 +66,7 @@ export interface ActionResult {
   success: boolean;
   output?: Record<string, unknown>;
   error?: string;
+  message?: string;
   creditsUsed?: number;
 }
 
@@ -1004,6 +1006,7 @@ async function executeExportData(
   const exportRecord = await db.dataExport.create({
     data: {
       userId: context.userId,
+      exportType: String(dataType),
       type: String(format || 'csv'),
       status: 'pending',
     },

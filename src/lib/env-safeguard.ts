@@ -10,7 +10,7 @@
  * This module is designed to be called from instrumentation.ts at startup.
  */
 
-import { readFileSync, writeFileSync, existsSync, copyFileSync } from 'fs';
+import { readFileSync, writeFileSync, existsSync, copyFileSync, chmodSync } from 'fs';
 import { join } from 'path';
 
 // ---------------------------------------------------------------------------
@@ -169,7 +169,6 @@ export function createBackup(): void {
         // If backup exists and is read-only, make it writable first.
         try {
           if (existsSync(BACKUP_FILE)) {
-            const { chmodSync } = require('fs');
             chmodSync(BACKUP_FILE, 0o644);
           }
         } catch {

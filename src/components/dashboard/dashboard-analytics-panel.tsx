@@ -279,14 +279,16 @@ export default function DashboardAnalyticsPanel() {
 
   const { data: leads, isLoading: leadsLoading } = useQuery({
     queryKey: ['leads'],
-    queryFn: () => fetchLeads(1, 200),
+    queryFn: () => fetchLeads({ page: 1, limit: 200 }),
   });
 
   // KPI Metrics
   const kpiMetrics: KPIMetric[] = useMemo(() => {
     const leadCount = leads?.leads?.length || 0;
     const dealsCount = leads?.leads?.filter((l: any) => l.stage === 'won').length || 0;
-    const avgScore = stats?.avgScore || 65;
+    const avgScore = stats?.avgScores
+      ? Math.round((stats.avgScores.replyScore + stats.avgScores.conversionScore + stats.avgScores.urgencyScore + stats.avgScores.revenuePotentialScore) / 4)
+      : 0;
 
     return [
       {
@@ -318,7 +320,7 @@ export default function DashboardAnalyticsPanel() {
       },
       {
         label: 'Avg Response Time',
-        value: stats?.avgResponseTime || 2.4,
+        value: stats?.avgResponseTime ?? 0,
         previousValue: 3.1,
         format: 'time',
         icon: Clock,

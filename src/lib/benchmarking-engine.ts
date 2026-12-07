@@ -15,6 +15,7 @@ interface BenchmarkInput {
   metricName: string;
   yourValue: number;
   benchmarkValue: number;
+  percentile?: number;
   comparisonGroup?: string;
   periodStart: Date;
   periodEnd: Date;
@@ -183,11 +184,9 @@ async function storeBenchmark(input: BenchmarkInput) {
       metricName: input.metricName,
       yourValue: input.yourValue,
       benchmarkValue: input.benchmarkValue,
-      percentile: calculatePercentile(
+      percentile: input.percentile ?? calculatePercentile(
         input.yourValue,
-        input.category === 'internal'
-          ? [input.yourValue, input.benchmarkValue] // will be recalculated with full group
-          : [input.yourValue, input.benchmarkValue]
+        [input.yourValue, input.benchmarkValue]
       ),
       comparisonGroup: input.comparisonGroup ?? null,
       periodStart: input.periodStart,
@@ -1011,16 +1010,16 @@ export async function getBenchmarks(
 ): Promise<Array<{
   id: string;
   orgId: string | null;
-  category: string;
-  benchmarkType: string;
-  metricName: string;
-  yourValue: number;
-  benchmarkValue: number;
+  category: string | null;
+  benchmarkType: string | null;
+  metricName: string | null;
+  yourValue: number | null;
+  benchmarkValue: number | null;
   percentile: number | null;
   comparisonGroup: string | null;
-  periodStart: Date;
-  periodEnd: Date;
-  dataPoints: number;
+  periodStart: Date | null;
+  periodEnd: Date | null;
+  dataPoints: number | null;
   metadata: string | null;
   createdAt: Date;
 }>> {

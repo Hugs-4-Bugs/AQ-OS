@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useCallback } from 'react';
-import { useAuthStore } from '@/lib/auth-store';
+import { useAuthStore, type AuthUser } from '@/lib/auth-store';
 import { silentRefresh, isAuthoritativeLogout } from '@/lib/silent-refresh';
 
 const REFRESH_INTERVAL_MS = 14 * 60 * 1000; // 14 minutes (tokens expire in 15 min)
@@ -35,7 +35,7 @@ export function useTokenRefresh() {
         if (result.ok) {
           infraFailures.current = 0; // recovered
           if (result.user) {
-            setUser(result.user);
+            setUser({ ...result.user, name: result.user.name ?? '', role: result.user.role as AuthUser['role'] });
           }
           return;
         }

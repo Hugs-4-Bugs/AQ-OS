@@ -48,7 +48,7 @@ const BENEFITS = [
 
 // ─── Telegram API (local wrappers) ──────────────────────────────
 
-interface TelegramStatus {
+export interface TelegramStatus {
   connected: boolean;
   isPaused?: boolean;
   healthStatus: 'healthy' | 'degraded' | 'down' | 'unknown';
@@ -59,6 +59,12 @@ interface TelegramStatus {
   errorMessage?: string | null;
   linkCode?: string | null;
   linkCodeExpiresAt?: string | null;
+  reconnectAttempts?: number;
+  webhookUrl?: string | null;
+  webhookVerified?: boolean;
+  pendingUpdateCount?: number;
+  lastWebhookAt?: string | null;
+  lastHealthCheckAt?: string | null;
 }
 
 export async function fetchTelegramStatus(): Promise<TelegramStatus> {
@@ -160,7 +166,7 @@ export default function TelegramConnectCard() {
     try {
       const result = await generateTelegramLinkCode();
       setLinkCode(result.linkCode);
-      setLinkCodeExpiresAt(result.expiresAt);
+      setLinkCodeExpiresAt(result.expiresAt ?? null);
       toast.success('Link code generated!');
     } catch {
       toast.error('Failed to generate link code');

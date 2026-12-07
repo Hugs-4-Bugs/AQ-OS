@@ -99,7 +99,7 @@ export async function POST(request: NextRequest) {
       } catch { dbChecks.workflowLogs = false; }
 
       // 4. If validation passes, try a test execution
-      let executionResult = null;
+      let executionResult: { id: string; status: string } | null = null;
       if (validationErrors.length === 0) {
         try {
           const triggerData: Record<string, unknown> = {

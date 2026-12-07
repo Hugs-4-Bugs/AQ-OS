@@ -151,7 +151,7 @@ describe('system-agents catalog (no DB access)', () => {
     const { getSystemAgentDefinition } = await import('@/lib/ai/system-agents');
     const def = getSystemAgentDefinition('LEAD_SCORING');
     expect(def).not.toBeNull();
-    expect(def!.modelStrategy.strategy).toBe('parallel');
+    if (def!.modelStrategy.strategy !== 'parallel') throw new Error('Expected parallel model strategy');
     expect(def!.modelStrategy.concurrency).toBeGreaterThanOrEqual(1);
     expect(def!.modelStrategy.concurrency).toBeLessThanOrEqual(4);
     expect(def!.modelStrategy.models.length).toBeGreaterThanOrEqual(2);
@@ -161,7 +161,7 @@ describe('system-agents catalog (no DB access)', () => {
     const { getSystemAgentDefinition } = await import('@/lib/ai/system-agents');
     const def = getSystemAgentDefinition('RESEARCH');
     expect(def).not.toBeNull();
-    expect(def!.modelStrategy.strategy).toBe('sequential');
+    if (def!.modelStrategy.strategy !== 'sequential') throw new Error('Expected sequential model strategy');
     expect(def!.modelStrategy.models.length).toBeGreaterThanOrEqual(2);
   });
 

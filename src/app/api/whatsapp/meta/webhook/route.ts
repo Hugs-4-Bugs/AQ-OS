@@ -51,7 +51,7 @@ export async function GET(request: NextRequest) {
       },
     });
 
-    let matchedConfig: { id: string; userId: string } | null = null;
+    let matchedConfig: { id: string; userId: string; metaVerifyToken: string | null } | null = null;
 
     for (const config of configs) {
       if (config.metaVerifyToken && config.metaVerifyToken === token) {

@@ -322,7 +322,7 @@ registerTool({
       input.body,
     ].join('\r\n');
     const base64Url = Buffer.from(emailRfc).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    const body: Record<string, unknown> = { message: { raw: base64Url } };
+    const body: { message: { raw: string; threadId?: string } } = { message: { raw: base64Url } };
     if (input.threadId) body.message.threadId = input.threadId;
     const res = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/drafts`, {
       method: 'POST',

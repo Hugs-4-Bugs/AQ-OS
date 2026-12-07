@@ -165,7 +165,7 @@ export default function AIAnalysisCard({ leadId, leadName, compact }: AIAnalysis
 
   // Analyze mutation
   const analyzeMutation = useMutation({
-    mutationFn: async (force = false) => {
+    mutationFn: async (force: boolean = false) => {
       const res = await fetch('/api/ai/analyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

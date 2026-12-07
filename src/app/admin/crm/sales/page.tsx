@@ -319,7 +319,7 @@ export default function AdminCrmSalesCommandCenterPage() {
                 <h3 className="text-sm font-semibold">Acquisition → Sales Funnel</h3>
                 <Link href="/admin/crm/leads" className="text-[11px] text-muted-foreground hover:text-foreground">drill down →</Link>
               </div>
-              <FunnelBars stages={data.funnel} reduced={reduced} />
+              <FunnelBars stages={data.funnel} reduced={reduced ?? false} />
             </div>
           </Card>
           <Card className="lg:col-span-2">
