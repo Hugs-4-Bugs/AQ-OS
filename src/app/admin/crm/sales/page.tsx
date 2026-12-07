@@ -106,7 +106,7 @@ export default function AdminCrmSalesCommandCenterPage() {
   // Trigger refetch when live tick changes (but not more than once per 5s)
   useEffect(() => {
     if (live.tick > lastFetchTick && live.tick > 0) {
-      setLastFetchTick(live.tick);
+      queueMicrotask(() => setLastFetchTick(live.tick));
       reload();
     }
   }, [live.tick, lastFetchTick, reload]);
