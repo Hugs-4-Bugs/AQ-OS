@@ -451,7 +451,7 @@ export default function LeadDetailPanel({ lead, open, onClose }: LeadDetailPanel
 
   return (
     <>
-      <span ref={anchorRef} aria-hidden="true" className="hidden" />
+      <span ref={setAnchorRef} aria-hidden="true" className="hidden" />
     {/* CRITICAL FIX (FIX 8): modal={false} — Radix modal dialogs apply
         `pointer-events: none` to document.body outside the dialog, which
         FROZE the entire navbar (notifications, settings, profile, theme)
