@@ -183,6 +183,12 @@ describe('Integrated acquisition lifecycle — Signup to Admin', () => {
   // clean the fixture once after the complete flow.
   beforeEach(() => {
     vi.clearAllMocks();
+    // The integration flow must never send mail to an external provider.
+    vi.stubEnv('SMTP_USER', '');
+    vi.stubEnv('SMTP_PASSWORD', '');
+    vi.stubEnv('RESEND_API_KEY', '');
+    vi.stubEnv('AUTH_DEV_MODE', 'true');
+    vi.stubEnv('NODE_ENV', 'test');
   });
 
   afterAll(async () => {
