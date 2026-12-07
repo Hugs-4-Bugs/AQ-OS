@@ -718,8 +718,7 @@ export async function processLeadReply(
     confidence: meetingRecommended ? 0.85 : 0.3,
     urgency: meetingRecommended ? 'high' : 'low',
     emailContent: replyText,
-    sourceType,
-    sourceId,
+    
   });
 }
 
@@ -757,7 +756,7 @@ export async function processMeetingIntent(
       sentiment: 'positive',
       confidence: intent.confidence,
       urgency: 'high',
-      originalText: intent.originalText,
+      emailContent: intent.originalText,
     }
   );
 }

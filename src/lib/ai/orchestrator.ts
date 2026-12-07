@@ -565,7 +565,7 @@ async function executeOneModelCall(
         {
           messages: [{ role: 'user', content: prompt }],
           config: {
-            provider: spec.provider as AIProviderConfig['provider'] | undefined,
+            provider: (spec.provider as AIProviderConfig['provider'] | undefined) ?? 'z-ai',
             model: spec.model,
           },
         },

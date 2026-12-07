@@ -132,7 +132,7 @@ export async function startAutonomousCampaign(
     data: {
       userId,
       orgId: orgId || null,
-      instruction,
+      customInstructions: instruction,
       status: 'parsing',
       autoSend: autoSend || false,
     },

@@ -8,7 +8,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
-import { executeAICompletion, type AICompletionRequest } from '@/lib/ai/ai-provider';
+import { executeAICompletion, type AICompletionRequest, type ProviderType } from '@/lib/ai/ai-provider';
 import { logAIAudit } from '@/lib/ai/ai-audit';
 import { deductCredits, checkCreditSufficiency, type CreditAction } from '@/lib/credit-service';
 import { logAuditEvent } from '@/lib/lead-audit';
@@ -159,7 +159,7 @@ export async function researchCompany(
 
   let researchData: Omit<CompanyResearchResult, 'aiProvider' | 'creditsDeducted' | 'newCreditBalance'>;
 
-  let usedProvider = result.provider;
+  let usedProvider: ProviderType | 'fallback' = result.provider;
   let creditsDeducted = RESEARCH_CREDIT_COST;
   let newCreditBalance = deduction.newBalance;
 
