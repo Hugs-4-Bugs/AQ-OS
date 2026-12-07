@@ -447,8 +447,9 @@ export async function PATCH(
           await db.systemEvent.create({
             data: {
               type: 'warning',
+              source: 'admin',
               message: `Unauthorized admin action attempt: ${action} on ${target.email} by ${adminUser.email}`,
-              metadata: JSON.stringify({ targetUserId: targetId, adminId: adminUser.id, action, requiredPermission }),
+              details: JSON.stringify({ targetUserId: targetId, adminId: adminUser.id, action, requiredPermission }),
               resolved: false,
             },
           }).catch(() => {});
@@ -489,6 +490,7 @@ export async function PATCH(
           await db.systemEvent.create({
             data: {
               type: 'warning',
+              source: 'admin',
               message: `User banned: ${target.email} by ${adminUser.email}. Reason: ${reason}`,
               details: JSON.stringify({ targetUserId: targetId, adminId: adminUser.id, reason }),
               resolved: false,

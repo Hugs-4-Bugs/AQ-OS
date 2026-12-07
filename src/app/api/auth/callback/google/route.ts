@@ -964,6 +964,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if ('failureCode' in result) {
+      return NextResponse.json(
+        { error: 'Google authentication failed. Please try again.', code: result.failureCode },
+        { status: 401 }
+      );
+    }
+
     const { accessToken, refreshToken, user } = result;
     const mfaEnabled = user.mfaConfig?.isEnabled ?? false;
 
