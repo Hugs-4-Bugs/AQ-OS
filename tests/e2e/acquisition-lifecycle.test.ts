@@ -189,13 +189,14 @@ async function cleanupTestTenant() {
 // THE INTEGRATED FLOW
 // ═══════════════════════════════════════════════════════════════════
 describe('Integrated acquisition lifecycle — Signup to Admin', () => {
-  beforeEach(async () => {
+  // This is one continuous end-to-end lifecycle split into stages.
+  // Preserve the tenant, OTP, cookies and stage records between tests;
+  // clean the fixture once after the complete flow.
+  beforeEach(() => {
     vi.clearAllMocks();
-    await cleanupTestTenant();
-    stageRecords = {};
   });
 
-  afterEach(async () => {
+  afterAll(async () => {
     await cleanupTestTenant();
   });
 
