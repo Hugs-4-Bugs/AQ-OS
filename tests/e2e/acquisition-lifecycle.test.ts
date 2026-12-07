@@ -42,17 +42,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import { NextRequest, NextResponse } from 'next/server';
 
-vi.hoisted(() => {
-  const { copyFileSync, existsSync, mkdirSync } = require('fs');
-  const { join } = require('path');
-  const isolatedDir = join(process.cwd(), '.test-db-isolated');
-  if (!existsSync(isolatedDir)) mkdirSync(isolatedDir, { recursive: true });
-  const dbPath = join(isolatedDir, 'acquisition-lifecycle.db');
-  const schemaSource = join(process.cwd(), 'test-schema.db');
-  if (existsSync(schemaSource)) copyFileSync(schemaSource, dbPath);
-  process.env.DATABASE_URL = `file:${dbPath}`;
-});
-
 import { db } from '@/lib/db';
 
 // ═══════════════════════════════════════════════════════════════════
@@ -269,14 +258,11 @@ describe('Integrated acquisition lifecycle — Signup to Admin', () => {
   // STAGE 1b — VERIFY EMAIL (real HTTP route, OTP read from DB)
   // ───────────────────────────────────────────────────────────────
   it('STAGE 1b — Verify email via POST /api/auth/verify-email with the OTP from the DB', async () => {
-    // First run signup to create the user.
-    const signupRoute = (await import('@/app/api/auth/signup/route')).POST;
-    let signupReq = buildRequest('http://localhost/api/auth/signup', 'POST', {
-      name: TENANT_A.name, email: TENANT_A.email, password: TENANT_A.password,
-    });
-    await signupRoute(signupReq) as NextResponse;
-
-    const user = await db.user.findUnique({ where: { email: TENANT_A.email } });
+    // Reuse the tenant created in Stage 1. Re-signing up here would
+    // correctly hit duplicate-account protection and break the lifecycle.
+    const user = stageRecords.userId
+      ? await db.user.findUnique({ where: { id: stageRecords.userId } })
+      : null;
     expect(user).not.toBeNull();
     stageRecords.userId = user!.id;
     const otp = user!.emailVerificationOtp!;
@@ -300,17 +286,11 @@ describe('Integrated acquisition lifecycle — Signup to Admin', () => {
   // STAGE 2 — LOGIN (real HTTP route, real JWT cookies)
   // ───────────────────────────────────────────────────────────────
   it('STAGE 2 — Login via POST /api/auth/signin issues real access+refresh JWT cookies', async () => {
-    // Setup: signup + verify
-    const signupRoute = (await import('@/app/api/auth/signup/route')).POST;
-    await signupRoute(buildRequest('http://localhost/api/auth/signup', 'POST', {
-      name: TENANT_A.name, email: TENANT_A.email, password: TENANT_A.password,
-    })) as NextResponse;
-    const userBefore = await db.user.findUnique({ where: { email: TENANT_A.email } });
-    stageRecords.userId = userBefore!.id;
-    const verifyRoute = (await import('@/app/api/auth/verify-email/route')).POST;
-    await verifyRoute(buildRequest('http://localhost/api/auth/verify-email', 'POST', {
-      email: TENANT_A.email, otp: userBefore!.emailVerificationOtp!,
-    })) as NextResponse;
+    // Reuse the already-verified tenant created and verified in Stages 1–1b.
+    const userBefore = stageRecords.userId
+      ? await db.user.findUnique({ where: { id: stageRecords.userId } })
+      : null;
+    expect(userBefore?.emailVerified).toBe(true);
 
     // Login.
     const signinRoute = (await import('@/app/api/auth/signin/route')).POST;
@@ -342,19 +322,13 @@ describe('Integrated acquisition lifecycle — Signup to Admin', () => {
   // STAGES 3-5 — PROFILE + CONTEXT + OFFER (chained real HTTP)
   // ───────────────────────────────────────────────────────────────
   it('STAGES 3-5 — Create business profile + personal context + offer via real HTTP; verify downstream-readable', async () => {
-    // Auth setup: signup + verify + login.
-    const signupRoute = (await import('@/app/api/auth/signup/route')).POST;
-    await signupRoute(buildRequest('http://localhost/api/auth/signup', 'POST', {
-      name: TENANT_A.name, email: TENANT_A.email, password: TENANT_A.password,
-    })) as NextResponse;
-    const u = await db.user.findUnique({ where: { email: TENANT_A.email } });
-    stageRecords.userId = u!.id;
-    // Elevate plan to pro so workflow_access + autopilot_access work later.
+    // Continue with the same verified tenant; only elevate its plan for
+    // the later workflow/autopilot stages.
+    const u = stageRecords.userId
+      ? await db.user.findUnique({ where: { id: stageRecords.userId } })
+      : null;
+    expect(u).not.toBeNull();
     await db.user.update({ where: { id: u!.id }, data: { plan: 'pro', creditsMonthly: 750, isTrial: false, trialEndsAt: null } });
-    const verifyRoute = (await import('@/app/api/auth/verify-email/route')).POST;
-    await verifyRoute(buildRequest('http://localhost/api/auth/verify-email', 'POST', {
-      email: TENANT_A.email, otp: u!.emailVerificationOtp!,
-    })) as NextResponse;
     const signinRoute = (await import('@/app/api/auth/signin/route')).POST;
     const signinRes = (await signinRoute(buildRequest('http://localhost/api/auth/signin', 'POST', {
       email: TENANT_A.email, password: TENANT_A.password,
@@ -450,24 +424,16 @@ describe('Integrated acquisition lifecycle — Signup to Admin', () => {
   // ───────────────────────────────────────────────────────────────
   it('STAGES 6-16 — Continuous integrated flow: Lead → Workflow → Execution → Autopilot → Outreach → Activity → Billing → Admin → Persistence', async () => {
     // ═══════════════════════════════════════════════════════════════
-    // SETUP: signup + verify + login + plan elevation (ONE TIME)
+    // Reuse the same verified tenant and elevate its plan/credits for
+    // workflow and autopilot entitlement checks.
     // ═══════════════════════════════════════════════════════════════
-    const signupRoute = (await import('@/app/api/auth/signup/route')).POST;
-    await signupRoute(buildRequest('http://localhost/api/auth/signup', 'POST', {
-      name: TENANT_A.name, email: TENANT_A.email, password: TENANT_A.password,
-    })) as NextResponse;
-    const u = await db.user.findUnique({ where: { email: TENANT_A.email } });
+    const u = stageRecords.userId
+      ? await db.user.findUnique({ where: { id: stageRecords.userId } })
+      : null;
     expect(u).not.toBeNull();
-    stageRecords.userId = u!.id;
     stageRecords.initialCredits = u!.credits;
-    // Elevate plan to pro so workflow_access + autopilot_access work.
     await db.user.update({ where: { id: u!.id }, data: { plan: 'pro', creditsMonthly: 750, isTrial: false, trialEndsAt: null, credits: 500 } });
     stageRecords.initialCredits = 500;
-
-    const verifyRoute = (await import('@/app/api/auth/verify-email/route')).POST;
-    await verifyRoute(buildRequest('http://localhost/api/auth/verify-email', 'POST', {
-      email: TENANT_A.email, otp: u!.emailVerificationOtp!,
-    })) as NextResponse;
 
     const signinRoute = (await import('@/app/api/auth/signin/route')).POST;
     const signinRes = (await signinRoute(buildRequest('http://localhost/api/auth/signin', 'POST', {
