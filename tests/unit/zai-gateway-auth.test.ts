@@ -36,7 +36,7 @@ const FAKE = {
   token: 'test-fake-token-not-a-secret',
 };
 
-const TMP_ROOT = '/home/z/my-project/.test-tmp/zai-gateway-auth';
+const TMP_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'aqos-zai-gateway-auth-'));
 let originalCwd = '';
 
 function writeConfig(dir: string, cfg: Record<string, string> | null): string {
