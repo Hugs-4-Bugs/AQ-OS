@@ -354,10 +354,7 @@ export default function DashboardLayout({
   const [onboardingChecked, setOnboardingChecked] = useState(false);
   useEffect(() => {
     if (onboardingChecked) return;
-    if (onboardingCompleted) {
-      setOnboardingChecked(true);
-      return;
-    }
+    if (onboardingCompleted) return;
     let cancelled = false;
     (async () => {
       try {
