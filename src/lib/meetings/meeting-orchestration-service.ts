@@ -120,8 +120,8 @@ export interface ReplyAnalysis {
   meetingRecommended: boolean;
   intent: string;
   sentiment: string;
-  confidence: number;
-  urgency: string;
+  confidence?: number;
+  urgency?: string;
   suggestedReply?: string;
   buyingSignals?: Record<string, boolean>;
   fromEmail?: string;
@@ -187,7 +187,7 @@ export async function orchestrateMeetingFromReply(
     context.intentResult = {
       hasMeetingIntent: true,
       intentType: replyAnalysis.intent === 'meeting_request' ? 'meeting_request' : 'schedule_call',
-      confidence: replyAnalysis.confidence,
+      confidence: replyAnalysis.confidence ?? 0.5,
       originalText: replyAnalysis.emailContent,
       leadId,
       sourceType: 'email',

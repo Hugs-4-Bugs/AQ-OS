@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 // ═══════════════════════════════════════════════════════════════════
 // AcquisitionOS — Admin CRM Sales Command Center Aggregation
 //
@@ -262,7 +263,7 @@ export async function getSalesOverview(query: SalesQuery): Promise<SalesOverview
   const schemaDrift: string[] = [];
 
   // Build lead where clause from filters
-  const leadWhere: Record<string, unknown> = {
+  const leadWhere: Prisma.LeadWhereInput = {
     isActive: true,
     deletedAt: null,
     createdAt: { gte: start, lte: end },
@@ -273,13 +274,13 @@ export async function getSalesOverview(query: SalesQuery): Promise<SalesOverview
   if (query.hotOnly) leadWhere.replyScore = { gte: 70 };
 
   // Previous-period lead where (same filters, different dates)
-  const prevLeadWhere: Record<string, unknown> = {
+  const prevLeadWhere: Prisma.LeadWhereInput = {
     ...leadWhere,
     createdAt: { gte: prev.start, lte: prev.end },
   };
 
   // Outreach where (by sentAt, filtered by channel)
-  const outreachWhere: Record<string, unknown> = {
+  const outreachWhere: Prisma.OutreachMessageWhereInput = {
     createdAt: { gte: start, lte: end },
   };
   if (query.channel && query.channel !== 'all') outreachWhere.channel = query.channel;

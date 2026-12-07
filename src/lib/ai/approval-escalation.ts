@@ -344,7 +344,7 @@ export async function handleApprovalResponseEvent(payload: Record<string, unknow
           data: {
             status: resume.status,
             error: resume.error,
-            completedAt: ['completed', 'failed', 'cancelled', 'timeout'].includes(resume.status) ? new Date() : null,
+            finishedAt: ['completed', 'failed', 'cancelled', 'timeout'].includes(resume.status) ? new Date() : null,
           },
         });
       } catch { /* non-fatal */ }

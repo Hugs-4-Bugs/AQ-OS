@@ -209,30 +209,32 @@ export async function processLeadReply(
 
       const meetingResult = await orchestrateMeetingFromReply(userId, lead.id, {
         meetingRecommended: true,
+        intent: intent === 'wants_meeting' ? 'meeting_request' : intent,
         sentiment,
-        leadId: lead.id,
+        emailContent: emailData.body,
+        fromEmail: emailData.from,
       });
 
-      meetingTriggered = true;
-      console.log(`[ReplyHandler] Meeting orchestrated: id=${meetingResult.meetingId}, url=${meetingResult.meetingUrl || 'none'}`);
+      meetingTriggered = meetingResult.success;
+      console.log(`[ReplyHandler] Meeting orchestration result: success=${meetingResult.success}, id=${meetingResult.meetingId || 'not-created'}`);
 
-      // Update lead with meeting reference
-      const currentMetadata = lead.techStack ? JSON.parse(lead.techStack) as Record<string, unknown> : {};
-      await db.lead.update({
-        where: { id: lead.id },
-        data: {
-          techStack: JSON.stringify({
-            ...currentMetadata,
-            lastMeetingOrchestrated: {
-              meetingId: meetingResult.meetingId,
-              calendarEventId: meetingResult.calendarEventId,
-              meetingUrl: meetingResult.meetingUrl,
-              orchestratedAt: new Date().toISOString(),
-              triggerIntent: intent,
-            },
-          }),
-        },
-      });
+      // Persist only the meeting identifier actually returned by the orchestration service.
+      if (meetingResult.meetingId) {
+        const currentMetadata = lead.techStack ? JSON.parse(lead.techStack) as Record<string, unknown> : {};
+        await db.lead.update({
+          where: { id: lead.id },
+          data: {
+            techStack: JSON.stringify({
+              ...currentMetadata,
+              lastMeetingOrchestrated: {
+                meetingId: meetingResult.meetingId,
+                orchestratedAt: new Date().toISOString(),
+                triggerIntent: intent,
+              },
+            }),
+          },
+        });
+      }
     } catch (meetingError) {
       console.error('[ReplyHandler] Meeting orchestration failed:', meetingError);
       // Don't fail the whole process — meeting is a nice-to-have
