@@ -216,12 +216,8 @@ export default function IntegrationMarketplace() {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<IntegrationCategory>('all');
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'info' } | null>(null);
-  const [mounted, setMounted] = useState(false);
+  const mounted = true;
   const [connectingId, setConnectingId] = useState<string | null>(null);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   const showToast = useCallback((message: string, type: 'success' | 'info' = 'success') => {
     setToast({ message, type });
