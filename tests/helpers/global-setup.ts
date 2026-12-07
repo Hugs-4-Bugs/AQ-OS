@@ -1,4 +1,5 @@
-// Vitest global setup: generate Prisma client and a clean SQLite schema fixture.
+// Vitest global setup: create a clean SQLite schema fixture.
+// Prisma client generation is performed by package scripts/CI before Vitest starts.
 // The fixture is local test infrastructure only; no configured/live database is used.
 
 import { execSync } from 'child_process';
@@ -13,12 +14,6 @@ export default function setup() {
   }
 
   const baseEnv = { ...process.env, NODE_ENV: 'test' };
-  execSync(`npx prisma generate --schema="${schemaPath}"`, {
-    stdio: 'inherit',
-    timeout: 60000,
-    env: baseEnv,
-  });
-
   // Always rebuild this disposable fixture to prevent stale or empty schemas.
   if (existsSync(fixturePath)) rmSync(fixturePath);
   execSync(`npx prisma db push --schema="${schemaPath}" --skip-generate`, {
@@ -26,5 +21,5 @@ export default function setup() {
     timeout: 120000,
     env: { ...baseEnv, DATABASE_URL: `file:${fixturePath}` },
   });
-  console.log('[global-setup] Prisma client and isolated SQLite schema fixture are ready');
+  console.log('[global-setup] Isolated SQLite schema fixture is ready');
 }
