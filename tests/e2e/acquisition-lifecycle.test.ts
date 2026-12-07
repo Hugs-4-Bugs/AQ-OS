@@ -120,30 +120,39 @@ function extractCookies(response: NextResponse): Record<string, string> {
 }
 
 async function ensureAdminUser() {
-  // Ensure a super_admin user exists for the admin stage.
-  // Upsert by email — if it already exists from a prior run, reuse it.
   const existing = await db.user.findUnique({ where: { email: ADMIN_EMAIL } });
+  let adminId: string;
+
   if (existing) {
-    if (existing.role !== 'super_admin') {
-      await db.user.update({ where: { id: existing.id }, data: { role: 'super_admin', plan: 'elite', credits: 10000, isActive: true, deletedAt: null, emailVerified: true } });
-    }
-    return existing.id;
+    await db.user.update({
+      where: { id: existing.id },
+      data: { role: 'super_admin', plan: 'elite', credits: 10000, isActive: true, deletedAt: null, emailVerified: true },
+    });
+    adminId = existing.id;
+  } else {
+    const admin = await db.user.create({
+      data: {
+        email: ADMIN_EMAIL,
+        name: 'Phase35 Admin',
+        role: 'super_admin',
+        plan: 'elite',
+        credits: 10000,
+        creditsMonthly: 10000,
+        passwordHash: '$2b$12$placeholderhashforadminonlytestfixturexxxxxxxxxxxxxxxxxxxxxx',
+        emailVerified: true,
+        isActive: true,
+        authProvider: 'email',
+      },
+    });
+    adminId = admin.id;
   }
-  const admin = await db.user.create({
-    data: {
-      email: ADMIN_EMAIL,
-      name: 'Phase35 Admin',
-      role: 'super_admin',
-      plan: 'elite',
-      credits: 10000,
-      creditsMonthly: 10000,
-      passwordHash: '$2b$12$placeholderhashforadminonlytestfixturexxxxxxxxxxxxxxxxxxxxxx',
-      emailVerified: true,
-      isActive: true,
-      authProvider: 'email',
-    },
+
+  await db.mfaConfig.upsert({
+    where: { userId: adminId },
+    create: { userId: adminId, secret: 'test', backupCodes: '[]', isEnabled: true, verifiedAt: new Date() },
+    update: { isEnabled: true, verifiedAt: new Date() },
   });
-  return admin.id;
+  return adminId;
 }
 
 async function cleanupTestTenant() {

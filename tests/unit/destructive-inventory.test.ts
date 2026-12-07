@@ -1,3 +1,4 @@
+// @vitest-environment node
 // ═══════════════════════════════════════════════════════════════════
 // Gap 6: Complete Destructive-Operation Inventory + Tests
 //
