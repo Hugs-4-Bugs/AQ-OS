@@ -236,10 +236,10 @@ export async function handlePortalReturn(params: {
               status: newStatus,
               cancelAtPeriodEnd: stripeSub.cancel_at_period_end,
               currentPeriodStart: stripeSub.items.data[0]?.current_period_start
-                ? new Date(stripeSub.current_period_start * 1000)
+                ? new Date(stripeSub.items.data[0]!.current_period_start * 1000)
                 : null,
               currentPeriodEnd: stripeSub.items.data[0]?.current_period_end
-                ? new Date(stripeSub.current_period_end * 1000)
+                ? new Date(stripeSub.items.data[0]!.current_period_end * 1000)
                 : null,
             },
           });

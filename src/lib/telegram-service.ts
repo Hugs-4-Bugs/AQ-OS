@@ -518,6 +518,7 @@ export async function connectBot(
     },
     create: {
       userId,
+      chatId: 'pending',
       botToken: encryptedToken,
       username: botInfo.username,
       botId: String(botInfo.id),

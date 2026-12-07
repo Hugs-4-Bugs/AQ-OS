@@ -391,15 +391,13 @@ export async function createCheckoutSession(
             metadata: { plan, billingCycle },
           },
           unit_amount: unitAmount,
-          recurring: isSubscription
-            ? {
-                interval: billingCycle === 'monthly' ? 'month' : 'year',
-              }
-            : undefined,
+          ...(isSubscription
+            ? { recurring: { interval: billingCycle === 'monthly' ? 'month' as const : 'year' as const } }
+            : {}),
         },
         quantity: 1,
       },
-    ] satisfies Stripe.Checkout.SessionCreateParams.LineItem[];
+    ] satisfies NonNullable<Parameters<Stripe['checkout']['sessions']['create']>[0]>['line_items'];
 
     // ── URLs ────────────────────────────────────────────────────────
     const successUrl =

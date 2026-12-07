@@ -168,10 +168,12 @@ export async function GET(request: NextRequest) {
       communications.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
       let pendingOutboundAt: Date | null = null;
       for (const communication of communications) {
+        const createdAt = communication.createdAt instanceof Date ? communication.createdAt : null;
+        if (!createdAt) continue;
         if (communication.direction === 'outbound') {
-          pendingOutboundAt = communication.createdAt;
+          pendingOutboundAt = createdAt;
         } else if (communication.direction === 'inbound' && pendingOutboundAt) {
-          const duration = communication.createdAt.getTime() - pendingOutboundAt.getTime();
+          const duration = createdAt.getTime() - pendingOutboundAt.getTime();
           if (duration >= 0) responseDurationsHours.push(duration / 3_600_000);
           pendingOutboundAt = null;
         }

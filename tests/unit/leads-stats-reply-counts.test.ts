@@ -12,7 +12,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const state = vi.hoisted(() => ({
   user: { id: 'user-1' } as { id: string },
   leads: [] as Array<Record<string, unknown>>,
-  communications: [] as Array<{ channel: string; direction: string; intent: string | null; leadId: string }>,
+  communications: [] as Array<{ channel: string; direction: string; intent: string | null; leadId: string; createdAt?: Date }>,
   deals: [] as Array<Record<string, unknown>>,
 }));
 
@@ -68,9 +68,9 @@ describe('GET /api/leads/stats — reply breakdown counts', () => {
       { stage: 'replied', niche: 'dentist', country: 'India', replyScore: 80, conversionScore: 60, urgencyScore: 40, revenuePotentialScore: 70 },
     ];
     state.communications = [
-      { channel: 'email', direction: 'outbound', intent: null, leadId: 'l1' },
-      { channel: 'email', direction: 'outbound', intent: null, leadId: 'l2' },
-      { channel: 'email', direction: 'inbound', intent: null, leadId: 'l2' },
+      { channel: 'email', direction: 'outbound', intent: null, leadId: 'l1', createdAt: new Date('2026-12-01T10:00:00Z') },
+      { channel: 'email', direction: 'outbound', intent: null, leadId: 'l2', createdAt: new Date('2026-12-01T10:00:00Z') },
+      { channel: 'email', direction: 'inbound', intent: null, leadId: 'l2', createdAt: new Date('2026-12-01T12:00:00Z') },
     ];
 
     const res = await GET(makeRequest() as never);
@@ -80,6 +80,7 @@ describe('GET /api/leads/stats — reply breakdown counts', () => {
     expect(data.contactedLeadCount).toBe(2); // two distinct leads got outbound
     expect(data.repliedLeadCount).toBe(1); // one distinct lead sent inbound
     expect(data.replyRate).toBe(50);
+    expect(data.avgResponseTime).toBe(2);
     // Existing fields untouched
     expect(data.totalLeads).toBe(2);
     expect(data.hotLeads).toBe(1);
