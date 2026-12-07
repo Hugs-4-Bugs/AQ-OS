@@ -379,7 +379,7 @@ export default function DashboardLayout({
       } catch {
         // Network/DB unavailable — fall through to the legacy behavior below.
       }
-      if (!cancelled && !onboardingChecked) {
+      if (!cancelled && !onboardingResolved) {
         setOnboardingChecked(true);
         setOnboardingOpen(true);
       }
@@ -389,6 +389,7 @@ export default function DashboardLayout({
     };
   }, [onboardingChecked, onboardingCompleted]);
 
+  const onboardingResolved = onboardingChecked || onboardingCompleted;
   const reminderCheckInterval = useSettingsStore((s) => s.reminderCheckInterval);
 
   const handleShowShortcuts = useCallback(() => setShortcutsOpen(true), []);
