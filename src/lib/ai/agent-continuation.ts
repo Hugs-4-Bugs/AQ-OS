@@ -180,7 +180,7 @@ export async function continuePipelineForLead(params: {
       // Bounded concurrency: 3 max (matches the slice(0, 3) above). Each task
       // is wrapped so it NEVER throws — Promise.allSettled captures all outcomes.
       const MAX_PARALLEL = 3;
-      const results: Array<{ key: PipelineSystemKey; outcome: { replayed: boolean; result: { runId: string; status: string; iterationsUsed: number; tokensUsed: number; toolsCalled: number; finalAnswer: unknown; error?: string; durationMs: number }; operationId: string; fingerprint: string } | { error: string } }> = [];
+      const results: Array<{ key: PipelineSystemKey; outcome: { replayed: boolean; result: { runId: string; status: string; iterationsUsed: number; tokensUsed: number; toolsCalled: number; finalAnswer: unknown; error?: string; durationMs: number } | null; operationId: string; fingerprint: string } | { error: string } }> = [];
       const queue = [...tasks];
       let idx = 0;
       const workers = Array.from({ length: Math.min(MAX_PARALLEL, tasks.length) }, async () => {
