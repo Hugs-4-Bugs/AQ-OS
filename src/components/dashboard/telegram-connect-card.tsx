@@ -59,6 +59,12 @@ export interface TelegramStatus {
   errorMessage?: string | null;
   linkCode?: string | null;
   linkCodeExpiresAt?: string | null;
+  reconnectAttempts?: number;
+  webhookUrl?: string | null;
+  webhookVerified?: boolean;
+  pendingUpdateCount?: number;
+  lastWebhookAt?: string | null;
+  lastHealthCheckAt?: string | null;
 }
 
 export async function fetchTelegramStatus(): Promise<TelegramStatus> {

@@ -97,6 +97,11 @@ const TIMEZONES = [
   'Australia/Sydney', 'Pacific/Auckland', 'UTC',
 ];
 
+interface CreatedMeeting {
+  meetLink?: string | null;
+  [key: string]: unknown;
+}
+
 /* ===== Component ===== */
 export default function ScheduleMeetingDialog({
   open,
@@ -106,7 +111,7 @@ export default function ScheduleMeetingDialog({
 }: ScheduleMeetingDialogProps) {
   const [step, setStep] = useState(1);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [createdMeeting, setCreatedMeeting] = useState<Record<string, unknown> | null>(null);
+  const [createdMeeting, setCreatedMeeting] = useState<CreatedMeeting | null>(null);
 
   // Step 1: Meeting Details
   const [title, setTitle] = useState('');
@@ -349,7 +354,7 @@ export default function ScheduleMeetingDialog({
 
       if (res.ok) {
         const data = await res.json();
-        setCreatedMeeting(data.meeting || data);
+        setCreatedMeeting((data.meeting || data) as CreatedMeeting);
         toast.success('Meeting scheduled successfully!');
         if (onMeetingCreated) onMeetingCreated(data.meeting || data);
       } else {
