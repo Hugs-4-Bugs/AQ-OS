@@ -410,7 +410,7 @@ export default function AssistantTab() {
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       });
-      setConversations(listConversations(localStorage));
+      queueMicrotask(() => setConversations(listConversations(localStorage)));
     } catch {
       // Persistence is best-effort — never break the chat on storage errors.
     }
