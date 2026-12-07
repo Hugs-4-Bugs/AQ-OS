@@ -83,6 +83,7 @@ vi.mock('next/server', async (importOriginal) => {
         __json: true,
         status: init?.status ?? 200,
         body,
+        json: async () => body,
       }),
     },
   };
