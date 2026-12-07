@@ -448,7 +448,7 @@ export async function checkAllPubSubHealth(): Promise<{
     select: { id: true, gmailEmail: true, pubSubConfigured: true },
   });
 
-  const details = [];
+  const details: Array<{ emailAccountId: string; email: string; configured: boolean; status: string }> = [];
   let healthy = 0;
   let unhealthy = 0;
 
