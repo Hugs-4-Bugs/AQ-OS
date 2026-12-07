@@ -7,6 +7,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { NextRequest } from 'next/server';
 
 let mockUser: Record<string, unknown> = { id: 'user_disc_1', plan: 'pro', orgId: null };
 
@@ -48,7 +49,7 @@ vi.mock('@/lib/entitlement-middleware', () => ({
 import { POST } from '@/app/api/leads/discover/route';
 
 function makeRequest(body: Record<string, unknown>) {
-  return new Request('http://localhost:3000/api/leads/discover', {
+  return new NextRequest('http://localhost:3000/api/leads/discover', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
