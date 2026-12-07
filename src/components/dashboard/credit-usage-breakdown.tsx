@@ -62,7 +62,7 @@ export default function CreditUsageBreakdown() {
 
   // Animate bars on mount and period change
   useEffect(() => {
-    setMounted(true);
+    queueMicrotask(() => setMounted(true));
     const timer = setTimeout(() => {
       const widths: Record<string, number> = {};
       usageData.forEach((cat) => {
