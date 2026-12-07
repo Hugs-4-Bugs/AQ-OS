@@ -161,15 +161,7 @@ export async function scheduleTriggerTick(input?: {
 
     // Advance nextRunAt to the next slot (anchored wall-clock grid).
     try {
-      const parsed = parsePersistedSchedule({
-        kind: 'interval',
-        interval: automation.schedule as
-          | 'hourly'
-          | 'every_6_hours'
-          | 'every_12_hours'
-          | 'daily'
-          | 'weekly',
-      });
+      const parsed = parsePersistedSchedule(automation.schedule);
       const next = computeNextRunAt(parsed, now);
       await db.autopilotWorkflow.update({
         where: { id: automation.id },

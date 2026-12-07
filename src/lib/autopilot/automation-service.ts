@@ -166,19 +166,17 @@ function toRecord(row: {
     businessId: row.businessId,
     name: row.name,
     status: row.status as AutomationStatus,
-    niches: safeParseArray(row.niches),
+    niches: safeParseArray(row.niches).filter((value): value is string => typeof value === 'string'),
     geography: safeParseObj(row.geography),
     profileMappings: safeParseObj(row.profileMappings) as Record<string, string>,
     workflowId: row.workflowId,
     schedule: row.schedule,
     timezone: row.timezone,
-    eventTriggers: safeParseArray(row.eventTriggers),
+    eventTriggers: safeParseArray(row.eventTriggers).filter(isEventTriggerSpec),
     executionPolicy: safeParseObj(row.executionPolicy),
     approvalPolicy: safeParseObj(row.approvalPolicy),
     permissionsPolicy: safeParseObj(row.permissionsPolicy),
-    modelStrategyConfig: row.modelStrategyConfig
-      ? safeParseObj(row.modelStrategyConfig) as ModelStrategyConfig
-      : null,
+    modelStrategyConfig: row.modelStrategyConfig ? parseModelStrategyConfig(row.modelStrategyConfig) : null,
     lastRunAt: row.lastRunAt,
     nextRunAt: row.nextRunAt,
     lastError: row.lastError,
@@ -201,10 +199,7 @@ export async function createAutomation(
   let nextRunAt: Date | null = null;
   if (status === 'ACTIVE') {
     try {
-      const parsed = parsePersistedSchedule({
-        kind: 'interval',
-        interval: schedule as 'hourly' | 'every_6_hours' | 'every_12_hours' | 'daily' | 'weekly',
-      });
+      const parsed = parsePersistedSchedule(schedule);
       nextRunAt = computeNextRunAt(parsed, new Date());
     } catch {
       // If schedule parsing fails, fall back to "now + 1 hour" so the
@@ -289,7 +284,7 @@ export async function updateAutomation(
 
   if (newStatus === 'ACTIVE' && (input.schedule || input.timezone || input.status)) {
     try {
-      const parsed = parsePersistedSchedule({ kind: 'interval', interval: newSchedule });
+      const parsed = parsePersistedSchedule(newSchedule);
       patch.nextRunAt = computeNextRunAt(parsed, new Date());
     } catch {
       patch.nextRunAt = new Date(Date.now() + 60 * 60 * 1000);
@@ -405,6 +400,36 @@ export async function cancelAutomation(
     },
   });
   return toRecord(row);
+}
+
+const EVENT_TRIGGER_TYPES = ['new_lead', 'new_email', 'follow_up_due', 'approval_response', 'external_webhook'] as const;
+
+function isEventTriggerSpec(value: unknown): value is EventTriggerSpec {
+  if (!value || typeof value !== 'object') return false;
+  const item = value as Record<string, unknown>;
+  return typeof item.eventType === 'string'
+    && (EVENT_TRIGGER_TYPES as readonly string[]).includes(item.eventType)
+    && typeof item.enabled === 'boolean'
+    && (item.filter === undefined || (typeof item.filter === 'object' && item.filter !== null && !Array.isArray(item.filter)))
+    && (item.source === undefined || typeof item.source === 'string');
+}
+
+function parseModelStrategyConfig(value: string): ModelStrategyConfig | null {
+  const parsed = safeParseObj(value);
+  if (parsed.strategy !== 'single' && parsed.strategy !== 'sequential' && parsed.strategy !== 'parallel') return null;
+  const models = Array.isArray(parsed.models)
+    ? parsed.models.filter((model): model is { provider?: string; model?: string; role?: string } =>
+        Boolean(model && typeof model === 'object'
+          && (model as Record<string, unknown>).provider !== undefined
+            ? typeof (model as Record<string, unknown>).provider === 'string'
+            : true)
+      )
+    : undefined;
+  return {
+    strategy: parsed.strategy,
+    ...(models ? { models } : {}),
+    ...(typeof parsed.concurrency === 'number' ? { concurrency: parsed.concurrency } : {}),
+  };
 }
 
 function safeParseArray(s: string): unknown[] {
