@@ -120,6 +120,6 @@ registerTool({
   name: 'businessEmail.reply',
   description: 'Reply on an existing email thread through the connected business email account (SMTP). Sets In-Reply-To/References for provider-side thread continuity.',
   category: 'email', readOnly: false, idempotent: true, emailPermissionLevel: 'send_with_approval', inputSchema: EMAIL_SEND_SCHEMA,
-  outputSchema: { type: 'object', properties: { sent: { type: 'boolean' }, messageId: { type: 'string' }, threadId: { type: 'string' } } },
+  outputSchema: { type: 'object', properties: { sent: { type: 'boolean', description: 'Whether the provider accepted the email.' }, messageId: { type: 'string', description: 'Provider message identifier.' }, threadId: { type: 'string', description: 'Persisted email thread identifier.' } } },
   async execute(input, ctx) { const result = await sendViaConnectedAccount('email.reply', input as Record<string, unknown>, ctx.userId); return { ...result, toolInvocationId: '', durationMs: 0 }; },
 });

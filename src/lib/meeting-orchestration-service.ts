@@ -859,17 +859,6 @@ export async function createGoogleMeetMeeting(
     console.error('[MeetingOrchestration] Failed to create reminders:', reminderError);
   }
 
-  // Resolve related records separately. This keeps the tenant boundary explicit
-  // and avoids relying on optional generated relation payload types.
-  const [lead, deal] = await Promise.all([
-    meeting.leadId
-      ? db.lead.findFirst({ where: { id: meeting.leadId, userId }, select: { id: true, businessName: true, ownerName: true, email: true, website: true, niche: true, stage: true } })
-      : Promise.resolve(null),
-    meeting.dealId
-      ? db.deal.findFirst({ where: { id: meeting.dealId, userId }, select: { id: true, title: true, proposedPrice: true, finalPrice: true, status: true } })
-      : Promise.resolve(null),
-  ]);
-
   return {
     id: meeting.id,
     title: meeting.title,
@@ -1500,6 +1489,16 @@ export async function getMeetingById(
   });
 
   if (!meeting) return null;
+
+  // Resolve related records separately and scope both lookups to the caller.
+  const [lead, deal] = await Promise.all([
+    meeting.leadId
+      ? db.lead.findFirst({ where: { id: meeting.leadId, userId }, select: { id: true, businessName: true, ownerName: true, email: true, website: true, niche: true, stage: true } })
+      : Promise.resolve(null),
+    meeting.dealId
+      ? db.deal.findFirst({ where: { id: meeting.dealId, userId }, select: { id: true, title: true, proposedPrice: true, finalPrice: true, status: true } })
+      : Promise.resolve(null),
+  ]);
 
   return {
     id: meeting.id,

@@ -1,3 +1,4 @@
+// @vitest-environment node
 // ═══════════════════════════════════════════════════════════════════
 // AcquisitionOS — GDPR API Integration Tests (Phase 2-5)
 //

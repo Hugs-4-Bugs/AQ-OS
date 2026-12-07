@@ -210,7 +210,7 @@ export async function continuePipelineForLead(params: {
               (result) => ({ resultType: `agent_run:${result.status}`, resultId: result.runId, resultRef: JSON.stringify(result) }),
             ).catch((err: unknown) => ({
               replayed: false,
-              result: { runId: '', status: 'failed', iterationsUsed: 0, tokensUsed: 0, toolsCalled: 0, finalAnswer: null, error: String(err), durationMs: 0 },
+              result: { runId: '', status: 'failed' as const, iterationsUsed: 0, tokensUsed: 0, toolsCalled: 0, finalAnswer: null, error: String(err), durationMs: 0 },
               operationId: '',
               fingerprint: '',
             }));
