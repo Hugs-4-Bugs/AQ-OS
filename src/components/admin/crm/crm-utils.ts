@@ -3,7 +3,7 @@
 // Small helpers used across all CRM components: formatting, hooks, etc.
 // ═══════════════════════════════════════════════════════════════════
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useSyncExternalStore } from 'react';
 
 // ── Formatters ────────────────────────────────────────────────────────
 
