@@ -26,6 +26,11 @@ vi.mock('@/lib/db', () => ({
   },
 }));
 
+// Consent is tested independently; this suite isolates gateway authentication behavior.
+vi.mock('@/lib/compliance/consent-enforcement', () => ({
+  hasConsent: vi.fn().mockResolvedValue(true),
+}));
+
 import { readZaiGatewayConfigStatus } from '@/lib/ai/zai-gateway-config';
 import { executeAICompletion } from '@/lib/ai/ai-provider';
 

@@ -16,9 +16,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import { NextRequest } from 'next/server';
 
-vi.hoisted(() => {
-  process.env.DATABASE_URL = 'file:./.test-db-isolated/system-event-integration.db';
-});
 
 import { db } from '@/lib/db';
 import { recordSystemEvent } from '@/lib/system-event-service';
@@ -60,6 +57,7 @@ const TEST_ADMIN = {
   email: 'admin-sys-event@test.local',
   role: 'super_admin',
   plan: 'elite',
+  mfaEnabled: true,
 };
 
 async function ensureTestAdminUser() {

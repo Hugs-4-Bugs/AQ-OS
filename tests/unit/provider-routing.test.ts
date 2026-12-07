@@ -59,6 +59,10 @@ vi.mock('@/lib/db', () => ({
   },
 }));
 
+vi.mock('@/lib/compliance/consent-enforcement', () => ({
+  hasConsent: vi.fn().mockResolvedValue(true),
+}));
+
 import { executeAICompletion } from '@/lib/ai/ai-provider';
 
 const messages = [{ role: 'user' as const, content: 'Hello' }];

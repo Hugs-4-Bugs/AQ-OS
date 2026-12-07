@@ -52,6 +52,11 @@ const mockDb = {
 
 vi.mock('@/lib/db', () => ({ db: mockDb }));
 
+// This suite tests provider/model behavior, not consent persistence.
+vi.mock('@/lib/compliance/consent-enforcement', () => ({
+  hasConsent: vi.fn().mockResolvedValue(true),
+}));
+
 // ─── Reset mocks between tests ───────────────────────────────────────
 
 beforeEach(() => {
