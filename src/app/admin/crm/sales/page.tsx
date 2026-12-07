@@ -74,7 +74,7 @@ export default function AdminCrmSalesCommandCenterPage() {
 
   // Live updates
   const live = useCrmLiveUpdates(true);
-  const [lastFetchTick, setLastFetchTick] = useState(0);
+  const lastFetchTickRef = useRef(0);
 
   // Build query string
   const queryString = useMemo(() => {
@@ -105,11 +105,11 @@ export default function AdminCrmSalesCommandCenterPage() {
 
   // Trigger refetch when live tick changes (but not more than once per 5s)
   useEffect(() => {
-    if (live.tick > lastFetchTick && live.tick > 0) {
-      setLastFetchTick(live.tick);
+    if (live.tick > lastFetchTickRef.current && live.tick > 0) {
+      lastFetchTickRef.current = live.tick;
       reload();
     }
-  }, [live.tick, lastFetchTick, reload]);
+  }, [live.tick, reload]);
 
   const activeFilterCount = (source !== 'all' ? 1 : 0) + (channel !== 'all' ? 1 : 0) +
     (stage !== 'all' ? 1 : 0) + (niche !== 'all' ? 1 : 0) + (hotOnly ? 1 : 0);
