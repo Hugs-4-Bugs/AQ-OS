@@ -1,3 +1,4 @@
+import { cpus } from 'node:os';
 // ═══════════════════════════════════════════════════════════════════
 // AcquisitionOS — PostgreSQL Connection Pool Configuration
 // Phase L9: Production Database Preparation
@@ -89,7 +90,7 @@ function detectPoolSize(): number {
         return 7;
       }
       // For long-running servers, use CPU-based sizing
-      const cpuCount = require('os').cpus().length || 4;
+      const cpuCount = cpus().length || 4;
       return Math.min(cpuCount * 2 + 4, 30);
     }
     default:

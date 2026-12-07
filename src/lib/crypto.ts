@@ -1,3 +1,5 @@
+import * as crypto from 'node:crypto';
+
 // ═══════════════════════════════════════════════════════════════════
 // AcquisitionOS — Encryption Utilities
 // AES-256-GCM encryption for sensitive data at rest (OAuth tokens, etc.)
@@ -24,7 +26,6 @@ function getEncryptionKey(): Buffer {
       );
     }
     // Dev fallback: deterministic key from app identifier
-    const crypto = require('crypto') as typeof import('crypto');
     return crypto.createHash('sha256').update('acquisitionos-dev-encryption-key').digest();
   }
 
@@ -49,7 +50,6 @@ function getEncryptionKey(): Buffer {
  * Returns a base64-encoded string containing: iv + authTag + ciphertext
  */
 export function encrypt(plaintext: string): string {
-  const crypto = require('crypto') as typeof import('crypto');
   const key = getEncryptionKey();
   const iv = crypto.randomBytes(IV_LENGTH);
   const cipher = crypto.createCipheriv(ALGORITHM, key, iv);
@@ -68,7 +68,6 @@ export function encrypt(plaintext: string): string {
  * Returns the original plaintext string.
  */
 export function decrypt(encryptedBase64: string): string {
-  const crypto = require('crypto') as typeof import('crypto');
   const key = getEncryptionKey();
   const combined = Buffer.from(encryptedBase64, 'base64');
 
