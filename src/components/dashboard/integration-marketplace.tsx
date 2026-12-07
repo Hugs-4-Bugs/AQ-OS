@@ -220,7 +220,7 @@ export default function IntegrationMarketplace() {
   const [connectingId, setConnectingId] = useState<string | null>(null);
 
   useEffect(() => {
-    setMounted(true);
+    queueMicrotask(() => setMounted(true));
   }, []);
 
   const showToast = useCallback((message: string, type: 'success' | 'info' = 'success') => {
