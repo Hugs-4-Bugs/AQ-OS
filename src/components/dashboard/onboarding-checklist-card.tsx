@@ -68,11 +68,19 @@ export default function OnboardingChecklistCard() {
   const [sparkleVisible, setSparkleVisible] = useState(false);
 
   useEffect(() => {
-    if (isAllComplete) {
+    if (!isAllComplete) return;
+    // Schedule the completion flourish as an animation event after the
+    // completion snapshot is committed, rather than synchronously updating
+    // component state in the effect body.
+    let hideTimer: ReturnType<typeof setTimeout> | undefined;
+    const showTimer = setTimeout(() => {
       setSparkleVisible(true);
-      const timer = setTimeout(() => setSparkleVisible(false), 4000);
-      return () => clearTimeout(timer);
-    }
+      hideTimer = setTimeout(() => setSparkleVisible(false), 4000);
+    }, 0);
+    return () => {
+      clearTimeout(showTimer);
+      if (hideTimer) clearTimeout(hideTimer);
+    };
   }, [isAllComplete]);
 
   if (isAllComplete && !sparkleVisible) {
