@@ -180,6 +180,7 @@ export function tabToPath(tab: TabId): string {
     outreach: '/business-ai/outreach',
     workflows: '/business-ai/workflows',
     autopilot: '/business-ai/autopilot',
+    agents: '/business-ai/agents',
     messaging: '/business-ai/messaging',
     assistant: '/business-ai/assistant',
     insights: '/business-ai/analytics',
