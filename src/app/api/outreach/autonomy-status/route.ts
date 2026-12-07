@@ -51,14 +51,16 @@ export const PUT = withApiLogging(async (request: NextRequest) => {
       }
 
       const validModes: OutreachAutonomyMode[] = ['manual', 'assisted', 'autonomous'];
-      if (!validModes.includes(mode)) {
+      const isValidMode = (value: string): value is OutreachAutonomyMode =>
+        validModes.some((validMode) => validMode === value);
+      if (!isValidMode(mode)) {
         return NextResponse.json(
           { error: `mode must be one of: ${validModes.join(', ')}` },
           { status: 400 }
         );
       }
 
-      await setOutreachAutonomyMode(user.id, mode as OutreachAutonomyMode);
+      await setOutreachAutonomyMode(user.id, mode);
 
       const updatedStatus = await getOutreachAutonomyStatus(user.id);
 
