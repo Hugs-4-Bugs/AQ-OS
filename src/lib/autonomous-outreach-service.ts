@@ -371,7 +371,7 @@ async function handleManualMode(
   userId: string,
   leadId: string,
   message: OutreachMessageOutput,
-  creditsUsed?: number,
+  creditsUsed: number | undefined,
   autonomyMode: string
 ): Promise<AutonomousOutreachResult> {
   console.log(`${LOG_PREFIX} Manual mode: message generated for lead ${leadId}, awaiting user action`);
@@ -394,7 +394,7 @@ async function handleAssistedMode(
   leadId: string,
   message: OutreachMessageOutput,
   channel: string,
-  creditsUsed?: number,
+  creditsUsed: number | undefined,
   autonomyMode: string
 ): Promise<AutonomousOutreachResult> {
   console.log(`${LOG_PREFIX} Assisted mode: creating draft for lead ${leadId}`);
@@ -481,7 +481,7 @@ async function handleAutonomousMode(
   leadId: string,
   message: OutreachMessageOutput,
   channel: string,
-  creditsUsed?: number,
+  creditsUsed: number | undefined,
   autonomyMode: string
 ): Promise<AutonomousOutreachResult> {
   console.log(`${LOG_PREFIX} Autonomous mode: sending message for lead ${leadId}`);

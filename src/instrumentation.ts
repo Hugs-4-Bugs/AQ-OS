@@ -474,9 +474,8 @@ export async function register() {
           //
           // All non-fatal: any one failing never blocks the others.
           try {
-            const { recoverExpiredLeases, drainQueuedAndWaiting } = await import(
-              '@/lib/autopilot/unified-trigger'
-            );
+            const { drainQueuedAndWaiting } = await import('@/lib/autopilot/unified-trigger');
+            const { recoverExpiredLeases } = await import('@/lib/autopilot/worker-lease');
             const recovery = await recoverExpiredLeases();
             if (recovery.recovered > 0) {
               console.warn(
