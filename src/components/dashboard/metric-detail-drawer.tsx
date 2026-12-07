@@ -104,10 +104,9 @@ export default function MetricDetailDrawer({
   // closest app-content region ancestor is the shell area between the
   // topbar/header and the footer/nav. Resolved once on mount; when found,
   // the drawer + its dim overlay are absolutely positioned within it.
-  const anchorRef = useRef<HTMLSpanElement>(null);
-  const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(null);
-  useEffect(() => {
-    const region = anchorRef.current?.closest('[data-app-content-region]');
+  const anchorRef = useCallback((node: HTMLSpanElement | null) => {
+    if (!node) return;
+    const region = node.closest('[data-app-content-region]');
     setPortalContainer(region instanceof HTMLElement ? region : null);
   }, []);
 
