@@ -42,14 +42,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import { NextRequest, NextResponse } from 'next/server';
 
-import { PrismaClient } from '@prisma/client';
 import { db } from '@/lib/db';
 
-// HTTP route handlers run in a separate Next.js process in CI. Point this
-// lifecycle test at the same disposable database as that process.
-const lifecycleDb = process.env.CI === 'true'
-  ? new PrismaClient({ datasources: { db: { url: 'file:./ci-http.db' } } })
-  : db;
+// Route handlers are invoked directly in this Vitest worker, so they use
+// the shared db singleton imported by the handler. Use the same per-worker
+// disposable database for setup, route execution, and assertions.
+const lifecycleDb = db;
 
 // ═══════════════════════════════════════════════════════════════════
 // Test tenant fixture — unique email per run, cleaned up after.
@@ -216,7 +214,6 @@ describe('Integrated acquisition lifecycle — Signup to Admin', () => {
     // Clean up the admin fixture user (created by ensureAdminUser).
     await lifecycleDb.auditLog.deleteMany({ where: { userId: ADMIN_EMAIL } }).catch(() => {});
     await lifecycleDb.user.deleteMany({ where: { email: ADMIN_EMAIL } }).catch(() => {});
-    if (lifecycleDb !== db) await lifecycleDb.$disconnect();
   });
 
   // ───────────────────────────────────────────────────────────────
