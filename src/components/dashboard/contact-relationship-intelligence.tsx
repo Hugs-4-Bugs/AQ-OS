@@ -287,15 +287,15 @@ function StrengthDonut({ data }: { data: { label: string; value: number; color: 
   const innerRadius = 28;
   const total = data.reduce((sum, d) => sum + d.value, 0);
 
-  const segments = useMemo(() => {
-    let angle = 0;
-    return data.map((segment) => {
-      const startAngle = angle;
+  const segments = useMemo(() => data.reduce<Array<typeof data[number] & { startAngle: number; segmentAngle: number }>>(
+    (result, segment) => {
+      const previous = result[result.length - 1];
+      const startAngle = previous ? previous.startAngle + previous.segmentAngle : 0;
       const segmentAngle = (segment.value / 100) * 360;
-      angle += segmentAngle;
-      return { ...segment, startAngle, segmentAngle };
-    });
-  }, [data]);
+      return [...result, { ...segment, startAngle, segmentAngle }];
+    },
+    [],
+  ), [data]);
 
   return (
     <div className="flex items-center gap-4">
