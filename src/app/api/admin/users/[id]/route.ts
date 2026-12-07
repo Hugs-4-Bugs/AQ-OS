@@ -490,7 +490,7 @@ export async function PATCH(
             data: {
               type: 'warning',
               message: `User banned: ${target.email} by ${adminUser.email}. Reason: ${reason}`,
-              metadata: JSON.stringify({ targetUserId: targetId, adminId: adminUser.id, reason }),
+              details: JSON.stringify({ targetUserId: targetId, adminId: adminUser.id, reason }),
               resolved: false,
             },
           }).catch(() => {});

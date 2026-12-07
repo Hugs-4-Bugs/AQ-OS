@@ -419,6 +419,10 @@ async function handleGoogleOAuth(
   // to exchange — skip straight to the profile.
   let tokenData: GoogleTokenResponse | undefined;
   if (!devProfile) {
+    if (!clientId || !clientSecret) {
+      console.error(`[Google Callback ${requestId}] OAuth client credentials are not configured`);
+      return null;
+    }
     try {
       // [G-CB] Step 2: token exchange starting
       console.log(`[G-CB] Step 2: token exchange starting (redirect_uri=${redirectUri})`);
@@ -441,6 +445,10 @@ async function handleGoogleOAuth(
       }
 
       tokenData = await tokenResponse.json();
+      if (!tokenData?.access_token) {
+        console.error(`[Google Callback ${requestId}] Token exchange response did not include an access token`);
+        return null;
+      }
       // [G-CB] Step 3: token exchange result
       console.log(`[G-CB] Step 3: token exchange result: access_token=${!!tokenData.access_token}, error=${(tokenData as any).error || 'none'}`);
       console.log(`[Google Callback ${requestId}] ✓ Token exchange successful`);

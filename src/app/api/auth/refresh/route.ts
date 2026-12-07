@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import type { Prisma } from '@prisma/client';
 import { db } from '@/lib/db';
 import {
   verifyToken,
@@ -115,7 +116,8 @@ export async function POST(request: NextRequest) {
   const session = sessionState.session;
 
   // ── Find user ───────────────────────────────────────────────────
-  let user: Awaited<ReturnType<typeof db.user.findUnique>> = null;
+  type UserWithMfaConfig = Prisma.UserGetPayload<{ include: { mfaConfig: { select: { isEnabled: true } } } }>;
+  let user: UserWithMfaConfig | null = null;
   try {
     user = await db.user.findUnique({
       where: { id: payload.sub },
