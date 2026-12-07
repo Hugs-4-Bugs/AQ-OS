@@ -261,7 +261,7 @@ function GradeDonutChart({ breakdown }: { breakdown: GradeBreakdown[] }) {
 
 /* ===== Main Component ===== */
 export default function LeadScoringMatrix() {
-  const [mounted, setMounted] = useState(false);
+  const mounted = true;
   const [model, setModel] = useState<ScoringModel>('AI Model');
   const [showModelDropdown, setShowModelDropdown] = useState(false);
   const [gradeFilter, setGradeFilter] = useState<GradeFilter>('All');
