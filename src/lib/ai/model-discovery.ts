@@ -298,7 +298,8 @@ async function persistDiscoveredModels(params: {
   for (const m of params.models) {
     const input = Array.isArray(m.inputModalities) ? JSON.stringify(m.inputModalities) : null;
     const output = Array.isArray(m.outputModalities) ? JSON.stringify(m.outputModalities) : null;
-    const raw = m.rawMetadata ? JSON.stringify(m.rawMetadata).slice(0, 4000) : null;
+    const rawMetadata = 'rawMetadata' in m ? m.rawMetadata : undefined;
+    const raw = rawMetadata ? JSON.stringify(rawMetadata).slice(0, 4000) : null;
     await db.discoveredModel.upsert({
       where: {
         userId_provider_modelId: {

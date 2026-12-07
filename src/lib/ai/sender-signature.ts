@@ -103,14 +103,14 @@ export function applySenderSignatureToFields<T extends Record<string, unknown>>(
   fields: T,
   profile: SenderProfile
 ): T {
-  const out = { ...fields };
+  const out: Record<string, unknown> = { ...fields };
   for (const key of Object.keys(out)) {
     const value = out[key];
     if (typeof value === 'string' && value) {
-      out[key] = applySenderSignature(value, profile) as T[Extract<keyof T, string>];
+      out[key] = applySenderSignature(value, profile);
     }
   }
-  return out;
+  return out as T;
 }
 
 /**
