@@ -123,7 +123,7 @@ export interface ReplyAnalysis {
   confidence?: number;
   urgency?: string;
   suggestedReply?: string;
-  buyingSignals?: Record<string, boolean>;
+  buyingSignals?: ClassifyReplyResult['buyingSignals'];
   fromEmail?: string;
   emailContent?: string;
   classification?: ClassifyReplyResult;

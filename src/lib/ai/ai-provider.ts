@@ -22,7 +22,8 @@ import { getCircuitBreaker, BreakerOpenError } from '@/lib/resilience/circuit-br
 export type ProviderType = 'z-ai' | 'openai' | 'anthropic' | 'openrouter' | 'gemini' | 'deepseek' | 'local';
 
 export interface AIProviderConfig {
-  provider: ProviderType;
+  /** Omitted to let the environment-driven provider chain choose. */
+  provider?: ProviderType;
   model?: string;
   maxTokens?: number;
   temperature?: number;

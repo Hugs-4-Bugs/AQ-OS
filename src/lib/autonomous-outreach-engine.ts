@@ -593,7 +593,7 @@ export async function researchCompany(
         ? `${companyName} ${lead.niche || ''} ${location} business information`
         : `${companyName} ${lead.niche || ''} business information`;
 
-      const searchResponse = await zai.functions.invoke('web_search', {
+      const searchResponse: unknown = await zai.functions.invoke('web_search', {
         query: searchQuery,
         num: 10,
       });
@@ -610,7 +610,7 @@ export async function researchCompany(
     let websiteContent = '';
     if (lead.website) {
       try {
-        const pageReaderResponse = await zai.functions.invoke('page_reader', {
+        const pageReaderResponse: unknown = await zai.functions.invoke('page_reader', {
           url: lead.website,
         });
 
