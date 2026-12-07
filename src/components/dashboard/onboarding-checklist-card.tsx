@@ -70,10 +70,13 @@ export default function OnboardingChecklistCard() {
 
   useEffect(() => {
     if (isAllComplete && !showCompletion) {
-      setShowCompletion(true);
-      setSparkleVisible(true);
-      const timer = setTimeout(() => setSparkleVisible(false), 4000);
-      return () => clearTimeout(timer);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      queueMicrotask(() => {
+        setShowCompletion(true);
+        setSparkleVisible(true);
+        timer = setTimeout(() => setSparkleVisible(false), 4000);
+      });
+      return () => { if (timer) clearTimeout(timer); };
     }
   }, [isAllComplete, showCompletion]);
 
