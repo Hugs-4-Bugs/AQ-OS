@@ -36,7 +36,7 @@ export interface RefundResult {
 export interface RefundWebhookData {
   refundId: string;
   paymentId: string;
-  status: 'succeeded' | 'failed' | 'pending' | 'cancelled';
+  status: 'succeeded' | 'processed' | 'failed' | 'pending' | 'cancelled';
   amount: number;
   currency: string;
   provider: 'stripe' | 'razorpay';

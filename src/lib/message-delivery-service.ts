@@ -725,11 +725,14 @@ export async function processRetryQueue(): Promise<{
       channel: true,
       content: true,
       recipientId: true,
+      recipientName: true,
       senderId: true,
       retryCount: true,
       maxRetries: true,
       errorMessage: true,
       errorCategory: true,
+      createdAt: true,
+      failedAt: true,
     },
   });
 
@@ -1174,6 +1177,7 @@ async function moveToDeadLetter(
     errorMessage: string | null;
     errorCategory: string | null;
     createdAt: Date;
+    failedAt?: Date | null;
   },
   errorCategory: DeliveryErrorCategory,
   failureReason: string

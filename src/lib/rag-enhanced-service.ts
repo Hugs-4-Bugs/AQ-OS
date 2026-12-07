@@ -611,13 +611,13 @@ export async function queryRAG(params: {
     const results: RAGResultItem[] = topResults.map(({ doc, score }) => ({
       id: doc.id,
       leadId: doc.leadId,
-      title: doc.title,
-      type: doc.type,
-      content: doc.content,
+      title: doc.title ?? 'Untitled document',
+      type: doc.type ?? 'document',
+      content: doc.content ?? '',
       score: Math.round(score * 1000) / 1000, // Round to 3 decimal places
       source: doc.source,
       metadata: doc.metadata ? (() => { try { return JSON.parse(doc.metadata); } catch { return null; } })() : null,
-      snippet: doc.content.substring(0, 200) + (doc.content.length > 200 ? '...' : ''),
+      snippet: (doc.content ?? '').substring(0, 200) + ((doc.content ?? '').length > 200 ? '...' : ''),
     }));
 
     return {
