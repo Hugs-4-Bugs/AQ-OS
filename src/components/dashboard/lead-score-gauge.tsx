@@ -115,7 +115,6 @@ export function LeadScoreGauge({
 
       if (progress < 1) {
         animFrameRef.current = requestAnimationFrame(animate);
-      } else {
       }
     };
 
