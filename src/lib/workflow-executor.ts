@@ -459,10 +459,12 @@ export async function processExecution(
         where: { executionId },
         select: { leadId: true },
       });
-      leadIds = executionLeads.map((l: { leadId: string }) => l.leadId);
+      leadIds = executionLeads
+        .map((lead) => lead.leadId)
+        .filter((leadId): leadId is string => typeof leadId === 'string' && leadId.length > 0);
     } catch { /* non-fatal — no leads associated */ }
     await emitWorkflowCompletion({
-      userId: execution.userId || userId,
+      userId: execution.userId || 'system',
       executionId,
       workflowId: workflow.id,
       status: 'completed',
