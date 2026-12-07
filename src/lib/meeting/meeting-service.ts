@@ -2123,16 +2123,7 @@ export async function getPendingIntents(userId: string, limit: number = 20) {
       },
       orderBy: { createdAt: 'desc' },
       take: limit,
-      include: {
-        lead: {
-          select: {
-            id: true,
-            businessName: true,
-            email: true,
-            stage: true,
-          },
-        },
-      },
+
     });
 
     console.log(`${LOG_PREFIX} Found ${intents.length} pending intents`);
@@ -2249,7 +2240,7 @@ export async function syncMeetingWithCRM(meetingId: string) {
  * Prevents moving backwards in the pipeline.
  */
 function shouldAdvanceStage(currentStage: string, targetStage: string): boolean {
-  const stageOrder = [
+  const stageOrder: string[] = [
     PIPELINE_STAGES.INTERESTED,
     PIPELINE_STAGES.MEETING_SCHEDULED,
     PIPELINE_STAGES.MEETING_COMPLETED,
@@ -2573,7 +2564,7 @@ export async function sendMeetingConfirmation(
     );
 
     // Send to all attendees
-    const results = [];
+    const results: Array<Awaited<ReturnType<typeof sendEmail>>> = [];
     for (const attendee of attendees) {
       if (!attendee.email) continue;
 

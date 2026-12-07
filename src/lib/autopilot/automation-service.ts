@@ -418,12 +418,13 @@ function parseModelStrategyConfig(value: string): ModelStrategyConfig | null {
   const parsed = safeParseObj(value);
   if (parsed.strategy !== 'single' && parsed.strategy !== 'sequential' && parsed.strategy !== 'parallel') return null;
   const models = Array.isArray(parsed.models)
-    ? parsed.models.filter((model): model is { provider?: string; model?: string; role?: string } =>
-        Boolean(model && typeof model === 'object'
-          && (model as Record<string, unknown>).provider !== undefined
-            ? typeof (model as Record<string, unknown>).provider === 'string'
-            : true)
-      )
+    ? parsed.models.filter((model): model is { provider?: string; model?: string; role?: string } => {
+        if (!model || typeof model !== 'object' || Array.isArray(model)) return false;
+        const item = model as Record<string, unknown>;
+        return (item.provider === undefined || typeof item.provider === 'string')
+          && (item.model === undefined || typeof item.model === 'string')
+          && (item.role === undefined || typeof item.role === 'string');
+      })
     : undefined;
   return {
     strategy: parsed.strategy,
