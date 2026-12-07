@@ -120,7 +120,7 @@ export async function checkAutopilotSlot(
 
 // ===== INPUT VALIDATION =====
 
-export interface AutopilotGeo extends AutopilotGeoSelection {}
+export type AutopilotGeo = AutopilotGeoSelection;
 
 export interface ParsedAutopilotConfig {
   niches: string[];

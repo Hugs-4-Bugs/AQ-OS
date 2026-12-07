@@ -86,6 +86,8 @@ jobs:
         run: npx prisma generate --schema=prisma/schema.prisma
       - name: TypeScript
         id: typecheck
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: npx tsc --noEmit
       - name: ESLint
         if: always() && steps.typecheck.outcome != 'skipped'

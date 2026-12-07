@@ -7,7 +7,7 @@
     "build": "prisma generate && next build --webpack && node scripts/clean-standalone.js",
     "vercel-build": "prisma generate && next build --webpack && node scripts/clean-standalone.js",
     "start": "node scripts/boot-recovery.mjs && node start.js",
-    "lint": "eslint .",
+    "lint": "eslint src tests vitest.config.ts vitest.setup.ts",
     "db:push": "node scripts/db-safety.mjs snapshot && prisma db push",
     "db:generate": "prisma generate",
     "db:migrate": "node scripts/db-safety.mjs snapshot && prisma migrate dev",
