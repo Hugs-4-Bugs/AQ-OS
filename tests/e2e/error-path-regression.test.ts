@@ -53,7 +53,7 @@ vi.hoisted(() => {
   const schemaSource = join(process.cwd(), 'test-schema.db');
   if (existsSync(schemaSource)) copyFileSync(schemaSource, dbPath);
   process.env.DATABASE_URL = `file:${dbPath}`;
-  process.env['NODE_ENV'] = 'development';
+  Reflect.set(process.env, 'NODE_ENV', 'development');
   delete process.env.RAZORPAY_WEBHOOK_SECRET;
   delete process.env.STRIPE_WEBHOOK_SECRET;
   process.env.JWT_SECRET = process.env.JWT_SECRET || 'acquisitionos-dev-secret-change-in-production';
@@ -673,7 +673,7 @@ describe('[Error-Path E2E] Failed requests must not corrupt state', () => {
   describe('Public routes (no auth)', () => {
     it('GET /api/health → 200 without auth', async () => {
       const healthRoute = (await import('@/app/api/health/route')).GET;
-      const res = (await healthRoute(buildRequest('http://localhost/api/health', 'GET', null))) as NextResponse;
+      const res = (await healthRoute()) as NextResponse;
       // Health route may return 200 or 503 depending on DB state — both are valid "no auth required" responses
       expect(res.status).toBeLessThan(500);
       expect(res.status).not.toBe(401);

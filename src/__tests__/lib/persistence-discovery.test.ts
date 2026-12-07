@@ -92,7 +92,7 @@ const sim = vi.hoisted(() => {
         updatedAt: new Date().toISOString(),
         ...data,
       };
-      state.businessProfiles.set(String(row.id), row);
+      state.businessProfiles.set(String(row['id']), row);
       return clone(row);
     }),
     update: vi.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
@@ -106,7 +106,8 @@ const sim = vi.hoisted(() => {
       for (const row of state.businessProfiles.values()) {
         if (where.userId && row.userId !== where.userId) continue;
         if (where.isDefault !== undefined && row.isDefault !== where.isDefault) continue;
-        if (where.NOT && where.NOT.id && row.id === where.NOT.id) continue;
+        const notId = (where.NOT as { id?: unknown } | undefined)?.id;
+        if (notId && row['id'] === notId) continue;
         Object.assign(row, data);
         count++;
       }

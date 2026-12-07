@@ -848,7 +848,7 @@ describe('missing-niche discovery bridge', () => {
       id: 'job_2', status: 'completed', totalFound: 0, imported: 0, duplicates: 0,
       errorMessage: null, resultData: null,
     }));
-    (mocks.db as unknown as { lead: { findFirst: vi.fn; findMany: vi.fn } }).lead = {
+    (mocks.db as unknown as { lead: { findFirst: Mock; findMany: Mock } }).lead = {
       findMany: vi.fn(async () => []),
       findFirst: vi.fn(async () => null),
     };

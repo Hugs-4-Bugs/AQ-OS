@@ -31,7 +31,7 @@ vi.hoisted(() => {
   const schemaSource = join(process.cwd(), 'test-schema.db');
   if (existsSync(schemaSource)) copyFileSync(schemaSource, dbPath);
   process.env.DATABASE_URL = `file:${dbPath}`;
-  process.env['NODE_ENV'] = 'development';
+  Reflect.set(process.env, 'NODE_ENV', 'development');
   process.env.JWT_SECRET = process.env.JWT_SECRET || 'acquisitionos-dev-secret-change-in-production';
 });
 
