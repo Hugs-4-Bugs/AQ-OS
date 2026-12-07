@@ -557,7 +557,7 @@ export default function AssistantTab() {
     };
     setMessages((prev) => [...prev, userMsg].slice(-200));
     assistantMutation.mutate();
-  }, [input, effectiveLeadId, assistantMutation]);
+  }, [input, effectiveLeadId, assistantMutation, regenerating]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
