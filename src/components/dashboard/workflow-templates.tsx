@@ -41,12 +41,18 @@ type WorkflowTriggerType =
   | 'manual'
   | 'credit_low';
 
+interface WorkflowNode {
+  id?: string;
+  title?: string;
+  type?: string;
+}
+
 interface WorkflowTemplate {
   id?: string;
   name: string;
   description?: string;
   triggerType: WorkflowTriggerType;
-  nodes?: unknown[];
+  nodes?: WorkflowNode[];
   edges?: unknown[];
   templateCategory?: string;
   [key: string]: unknown;
@@ -140,6 +146,10 @@ export default function WorkflowTemplates({ onUseTemplate, onEditTemplate }: Wor
   }, [fetchTemplates]);
 
   const handleUseTemplate = async (template: WorkflowTemplate) => {
+    if (!template.id) {
+      setError('This template cannot be used because it has no identifier.');
+      return;
+    }
     setUsingTemplate(template.id);
     try {
       const res = await fetch('/api/workflows/templates', {
@@ -163,6 +173,10 @@ export default function WorkflowTemplates({ onUseTemplate, onEditTemplate }: Wor
   };
 
   const handleCloneTemplate = async (template: WorkflowTemplate) => {
+    if (!template.id) {
+      setError('This template cannot be cloned because it has no identifier.');
+      return;
+    }
     setCloningTemplate(template.id);
     try {
       const res = await fetch('/api/workflows/templates', {
@@ -413,7 +427,7 @@ export default function WorkflowTemplates({ onUseTemplate, onEditTemplate }: Wor
                             <Separator />
                             <div>
                               <h5 className="text-xs font-semibold text-muted-foreground mb-2">STEPS ({template.nodes?.length || 0})</h5>
-                              {template.nodes?.length > 0 ? (
+                              {Array.isArray(template.nodes) && template.nodes.length > 0 ? (
                                 <div className="space-y-1.5">
                                   {template.nodes.map((node, i) => (
                                     <div key={node.id || i} className="flex items-center gap-2 text-xs">

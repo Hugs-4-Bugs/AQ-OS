@@ -344,6 +344,10 @@ export default function DealPipelineAnalytics() {
     return <PipelineAnalyticsSkeleton />;
   }
 
+  if (!analytics) {
+    return <EmptyPipelineState />;
+  }
+
   const totalPipeline = analytics.stages.reduce((sum, s) => sum + s.count, 0) || 1;
   const trendUp = analytics.avgDealTrend >= 0;
 
