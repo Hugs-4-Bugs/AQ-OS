@@ -137,7 +137,7 @@ async function sendViaResend(
       }));
     }
 
-    const { data, error } = await resend.emails.send(emailParams as Parameters<typeof resend.emails.send>[0]);
+    const { data, error } = await resend.emails.send(emailParams as unknown as Parameters<typeof resend.emails.send>[0]);
 
     if (error) {
       console.error("[EmailService] Resend error:", error);
@@ -822,7 +822,7 @@ export async function sendCreditAddonConfirmationEmail(params: {
   const preview = `${credits} credits have been added. Your new balance is ${newBalance} credits.`;
 
   const html = baseHtml(
-    `${greeting(name || undefined)}
+    `${greeting(name ?? 'there')}
     <p style="margin:0 0 16px 0; font-size:15px; line-height:22px; color:${TEXT_PRIMARY};">
       Your credit add-on purchase was successful. <strong>${credits} credits</strong>
       have been added to your account.

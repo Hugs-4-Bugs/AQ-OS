@@ -305,7 +305,7 @@ async function executeBusinessAIResearch(
       },
     ],
     config: {
-      provider: 'z-ai',
+      provider: 'z-ai' as const,
       maxTokens: 4096,
       temperature: 0.7,
       timeout: 30000,
@@ -316,7 +316,7 @@ async function executeBusinessAIResearch(
   const aiResponse = await executeAICompletion(request, webProperty.userId, 'business_research');
 
   // Parse the AI response as JSON
-  const content = aiResponse.content || aiResponse.text || '';
+  const content = aiResponse.content || '';
   let parsed: BusinessAIResult;
   try {
     // Try to extract JSON from the response (may be wrapped in markdown code block)
