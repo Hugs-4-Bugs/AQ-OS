@@ -95,7 +95,7 @@ registerTool({
     const profile = await db.businessProfile.findFirst({
       where,
       select: {
-        id: true, name: true, description: true, website: true,
+        id: true, name: true, description: true,
         email: true, phone: true, address: true,
         offerSummary: true, isDefault: true,
       },
