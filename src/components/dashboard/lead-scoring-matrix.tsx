@@ -195,17 +195,20 @@ function GradeDonutChart({ breakdown }: { breakdown: GradeBreakdown[] }) {
   const total = breakdown.reduce((s, g) => s + g.count, 0);
   const radius = 40;
   const circumference = 2 * Math.PI * radius;
-  let cumulative = 0;
+  const segments = breakdown.map((item, index) => ({
+    item,
+    rotation: total > 0
+      ? (breakdown.slice(0, index).reduce((sum, entry) => sum + entry.count, 0) / total) * 360 - 90
+      : -90,
+  }));
 
   return (
     <div className="flex items-center gap-4">
       <svg width="100" height="100" viewBox="0 0 100 100" className="shrink-0">
-        {breakdown.map((item, i) => {
-          const pct = item.count / total;
+        {segments.map(({ item, rotation }, i) => {
+          const pct = total > 0 ? item.count / total : 0;
           const dash = pct * circumference;
           const gap = circumference - dash;
-          const rotation = (cumulative / total) * 360 - 90;
-          cumulative += item.count;
           return (
             <circle
               key={item.grade}
