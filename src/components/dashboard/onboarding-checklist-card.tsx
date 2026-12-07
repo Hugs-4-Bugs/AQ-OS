@@ -65,17 +65,15 @@ export default function OnboardingChecklistCard() {
   const isAllComplete = summary?.onboardingCompleted && summary.completionPercentage === 100;
 
   // Don't show if onboarding is fully complete (but show sparkle first)
-  const [showCompletion, setShowCompletion] = useState(false);
   const [sparkleVisible, setSparkleVisible] = useState(false);
 
   useEffect(() => {
-    if (isAllComplete && !showCompletion) {
-      setShowCompletion(true);
+    if (isAllComplete) {
       setSparkleVisible(true);
       const timer = setTimeout(() => setSparkleVisible(false), 4000);
       return () => clearTimeout(timer);
     }
-  }, [isAllComplete, showCompletion]);
+  }, [isAllComplete]);
 
   if (isAllComplete && !sparkleVisible) {
     return null;
