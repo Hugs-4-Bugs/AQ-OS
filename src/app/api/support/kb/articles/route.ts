@@ -116,7 +116,7 @@ export async function GET(request: NextRequest) {
       results = results.slice(0, limit);
     } else {
       // No query: category listing order (sortOrder) then recency.
-      results = results.slice(0, limit).map(({ score: _score, ...rest }) => rest);
+      results = results.slice(0, limit);
     }
 
     // Strip the raw score from the public payload when searching.
