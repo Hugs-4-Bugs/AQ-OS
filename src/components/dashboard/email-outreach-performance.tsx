@@ -100,7 +100,7 @@ const CHART_DATA = CAMPAIGNS.map((c) => ({
 }));
 
 /* ===== Custom Tooltip ===== */
-function ChartTooltip({ active, payload, label }: { active?: boolean; payload?: Array<{ dataKey: string; value: number; color: string }>; label?: string }) {
+function ChartTooltip({ active, payload, label }: { active?: boolean; payload?: Array<{ dataKey: string; value: number; color: string; payload?: { fullName?: string } }>; label?: string }) {
   if (!active || !payload?.length) return null;
   const fullName = payload[0]?.payload?.fullName ?? label;
   return (
