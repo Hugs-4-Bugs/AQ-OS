@@ -165,7 +165,7 @@ export default function RevenueForecastChart() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setLoading(true);
+    queueMicrotask(() => setLoading(true));
     fetch('/api/dashboard/revenue-forecast')
       .then((r) => {
         if (!r.ok) throw new Error('Failed to load');
