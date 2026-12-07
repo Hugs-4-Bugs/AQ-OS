@@ -417,28 +417,28 @@ describe('TEST E — RBAC', () => {
     expect(res.status).toBe(403);
   });
 
-  it('REAL: super_admin → 200 (has system.health.read)', async () => {
-    authModule.__mockGetAuthUser.mockResolvedValue({ id: TEST_ADMIN.id, email: 'sa@t', role: 'super_admin', plan: 'elite' });
+  it('REAL: super_admin with MFA → 200', async () => {
+    authModule.__mockGetAuthUser.mockResolvedValue({ id: TEST_ADMIN.id, email: 'sa@t', role: 'super_admin', plan: 'elite', mfaEnabled: true });
     const res = await eventsGET(buildGet('http://localhost:3000/api/admin/operations/events'));
     expect(res.status).toBe(200);
   });
 
-  it('REAL: admin → 200 (has system.health.read)', async () => {
+  it('REAL: admin role → 403 (operations routes require super_admin + MFA)', async () => {
     authModule.__mockGetAuthUser.mockResolvedValue({ id: 'admin-1', email: 'a@t', role: 'admin', plan: 'pro' });
     const res = await eventsGET(buildGet('http://localhost:3000/api/admin/operations/events'));
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(403);
   });
 
-  it('REAL: support → 200 (has system.health.read)', async () => {
+  it('REAL: support role → 403 (operations routes require super_admin + MFA)', async () => {
     authModule.__mockGetAuthUser.mockResolvedValue({ id: 'support-1', email: 's@t', role: 'support', plan: 'free' });
     const res = await eventsGET(buildGet('http://localhost:3000/api/admin/operations/events'));
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(403);
   });
 
-  it('REAL: analytics → 200 (has system.health.read)', async () => {
+  it('REAL: analytics role → 403 (operations routes require super_admin + MFA)', async () => {
     authModule.__mockGetAuthUser.mockResolvedValue({ id: 'analytics-1', email: 'an@t', role: 'analytics', plan: 'free' });
     const res = await eventsGET(buildGet('http://localhost:3000/api/admin/operations/events'));
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(403);
   });
 });
 
