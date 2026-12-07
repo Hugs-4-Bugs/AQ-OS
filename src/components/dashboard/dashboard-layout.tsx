@@ -355,7 +355,7 @@ export default function DashboardLayout({
   useEffect(() => {
     if (onboardingChecked) return;
     if (onboardingCompleted) {
-      setOnboardingChecked(true);
+      queueMicrotask(() => setOnboardingChecked(true));
       return;
     }
     let cancelled = false;
