@@ -289,7 +289,7 @@ export default function TeamWorkloadPlanner() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setLoading(true);
+    queueMicrotask(() => setLoading(true));
     fetch(`/api/dashboard/team-workload?period=${period}`)
       .then((r) => {
         if (!r.ok) throw new Error('Failed to load');
