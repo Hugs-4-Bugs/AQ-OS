@@ -5,6 +5,11 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+const { mockSendMail } = vi.hoisted(() => ({ mockSendMail: vi.fn() }));
+vi.mock('nodemailer', () => ({
+  createTransport: vi.fn(() => ({ sendMail: mockSendMail })),
+}));
+
 describe('email-service', () => {
   const originalEnv = { ...process.env };
 
@@ -149,33 +154,24 @@ describe('email-service', () => {
 
   describe('HTML escaping', () => {
     it('should escape script tags in name field', async () => {
-      // Set up SMTP so sendVerificationEmail doesn't fail with CRITICAL
-      process.env.SMTP_HOST = 'smtp.test.com';
+      // Configure fake SMTP credentials; Nodemailer is mocked above so this
+      // test can never open a network connection.
+      process.env.SMTP_HOST = 'smtp.invalid';
       process.env.SMTP_PORT = '587';
-      process.env.SMTP_USER = 'test@test.com';
-      process.env.SMTP_PASSWORD = 'testpass';
+      process.env.SMTP_USER = 'test@test.invalid';
+      process.env.SMTP_PASSWORD = 'not-a-real-password';
       delete process.env.RESEND_API_KEY;
+      mockSendMail.mockResolvedValue({ messageId: 'test-message-id', response: '250 OK' });
 
       vi.resetModules();
-      const { sendVerificationEmail, sendEmail } = await import('@/lib/email');
+      const { sendVerificationEmail } = await import('@/lib/email');
 
-      // Mock sendEmail to capture the generated HTML
-      const capturedHtml: string[] = [];
-      const originalSend = sendEmail;
+      await sendVerificationEmail('test@test.invalid', '<script>alert(1)</script>', '123456');
 
-      // Call sendVerificationEmail which uses the escapeHtml internally
-      // We'll check the text content contains the escaped name
-      // Since sendEmail will try SMTP, we just check it doesn't crash
-      // and the template generation works
-      try {
-        await sendVerificationEmail('test@test.com', '<script>alert(1)</script>', '123456');
-      } catch {
-        // Expected - SMTP will fail in test env
-      }
-
-      // The important thing is that the template was generated with escaping
-      // We can verify by checking the escapeHtml function directly
-      // via a separate test below
+      expect(mockSendMail).toHaveBeenCalledTimes(1);
+      const mailOptions = mockSendMail.mock.calls[0][0] as { html: string };
+      expect(mailOptions.html).not.toContain('<script>alert(1)</script>');
+      expect(mailOptions.html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
     });
   });
 
