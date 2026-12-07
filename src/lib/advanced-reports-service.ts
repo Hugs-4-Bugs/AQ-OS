@@ -257,8 +257,7 @@ export async function updateReport(
       resource: 'report',
       resourceId: reportId,
     },
-    }).catch(() => {});
-  }
+  }).catch(() => {});
 
   return {
     id: updated.id,
