@@ -47,17 +47,15 @@ interface InvoiceEntry {
   invoiceNumber: string;
   total: number;
   currency: string;
-  subtotal?: number;
-  taxRate?: number;
-  taxAmount?: number;
+  subtotal: number;
+  taxRate: number;
+  taxAmount: number;
   createdAt: string;
   pdfUrl?: string | null;
   status: string;
   plan: string;
   billingCycle: string;
-  // Nested for expanded detail (may not always be present)
-  discountAmount?: number;
-  couponCode?: string | null;
+  paymentOrder: { plan: string; billingCycle: string; status: string; couponCode: string | null; discountAmount: number };
 }
 
 interface InvoiceHistoryProps {
@@ -161,11 +159,11 @@ function InvoiceRow({ invoice, isExpanded, onToggle }: {
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
                     <div>
                       <p className="text-[10px] text-muted-foreground uppercase tracking-wider">Subtotal</p>
-                      <p className="font-medium">{formatCurrency(invoice.subtotal, invoice.currency)}</p>
+                      <p className="font-medium">{formatCurrency(invoice.subtotal ?? 0, invoice.currency)}</p>
                     </div>
                     <div>
-                      <p className="text-[10px] text-muted-foreground uppercase tracking-wider">Tax ({(invoice.taxRate * 100).toFixed(0)}%)</p>
-                      <p className="font-medium">{formatCurrency(invoice.taxAmount, invoice.currency)}</p>
+                      <p className="text-[10px] text-muted-foreground uppercase tracking-wider">Tax ({((invoice.taxRate ?? 0) * 100).toFixed(0)}%)</p>
+                      <p className="font-medium">{formatCurrency(invoice.taxAmount ?? 0, invoice.currency)}</p>
                     </div>
                     <div>
                       <p className="text-[10px] text-muted-foreground uppercase tracking-wider">Total</p>
@@ -287,7 +285,7 @@ function InvoiceCard({ invoice, isExpanded, onToggle }: {
               {invoice.paymentOrder.couponCode && (
                 <div className="flex justify-between text-emerald-500">
                   <span>Coupon ({invoice.paymentOrder.couponCode})</span>
-                  <span>-{formatCurrency(invoice.paymentOrder.discountAmount, invoice.currency)}</span>
+                  <span>-{formatCurrency(invoice.paymentOrder.discountAmount ?? 0, invoice.currency)}</span>
                 </div>
               )}
               <div className="flex gap-2 pt-2">
