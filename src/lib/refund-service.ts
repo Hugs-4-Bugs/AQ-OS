@@ -63,12 +63,12 @@ export async function initiateRefund(params: InitiateRefundParams): Promise<Refu
       return { success: false, error: 'Payment order does not belong to this user' };
     }
 
-    if (order.status !== 'completed') {
-      return { success: false, error: 'Only completed payments can be refunded' };
-    }
-
     if (order.status === 'refunded') {
       return { success: false, error: 'Payment has already been fully refunded' };
+    }
+
+    if (order.status !== 'completed') {
+      return { success: false, error: 'Only completed payments can be refunded' };
     }
 
     // Calculate refund amount
