@@ -72,16 +72,21 @@ vi.mock('@/lib/observability/tracer', () => ({
   ]),
 }));
 
-// Minimal NextResponse shim (route only uses NextResponse.json)
-vi.mock('next/server', () => ({
-  NextResponse: {
-    json: (body: unknown, init?: { status?: number }) => ({
-      __json: true,
-      status: init?.status ?? 200,
-      body,
-    }),
-  },
-}));
+// Preserve NextRequest from Next.js while replacing only NextResponse.json.
+vi.mock('next/server', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('next/server')>();
+  return {
+    ...actual,
+    NextResponse: {
+      ...actual.NextResponse,
+      json: (body: unknown, init?: { status?: number }) => ({
+        __json: true,
+        status: init?.status ?? 200,
+        body,
+      }),
+    },
+  };
+});
 
 import { GET } from '@/app/api/metrics/dashboard/route';
 import { db, dbMonitor } from '@/lib/db';
