@@ -126,7 +126,7 @@ export default function CustomDashboardBuilder() {
   const [dashboards, setDashboards] = useState<string[]>(['My Dashboard', 'Team Sales View']);
 
   useEffect(() => {
-    setMounted(true);
+    queueMicrotask(() => setMounted(true));
   }, []);
 
   const showToast = useCallback((message: string, type: 'success' | 'info' = 'success') => {
