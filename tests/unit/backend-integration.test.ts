@@ -120,7 +120,7 @@ async function ensureTestAdminUser() {
       name: 'Test Workflow for Monitoring',
       triggerType: 'manual',
       status: 'active',
-      workflowSteps: { create: [{ type: 'action', name: 'step1', config: { actionType: 'add_note', content: 'test' }, order: 0 }] },
+      workflowSteps: { create: [{ type: 'action', name: 'step1', config: JSON.stringify({ actionType: 'add_note', content: 'test' }), order: 0 }] },
     },
     update: {},
   }).catch(() => {});
