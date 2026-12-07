@@ -98,12 +98,10 @@ export function LeadScoreGauge({
   const offset = safeCircumference - (clampedScore / 100) * safeCircumference;
 
   const [displayScore, setDisplayScore] = useState(0);
-  const [isAnimating, setIsAnimating] = useState(false);
   const animFrameRef = useRef<number>(0);
   const startTimeRef = useRef<number>(0);
 
   useEffect(() => {
-    setIsAnimating(true);
     startTimeRef.current = performance.now();
 
     const animate = (now: number) => {
@@ -118,7 +116,6 @@ export function LeadScoreGauge({
       if (progress < 1) {
         animFrameRef.current = requestAnimationFrame(animate);
       } else {
-        setIsAnimating(false);
       }
     };
 
@@ -129,6 +126,7 @@ export function LeadScoreGauge({
     };
   }, [clampedScore]);
 
+  const isAnimating = displayScore < clampedScore;
   const gradientId = `gauge-gradient-${size}-${clampedScore}`;
 
   return (
