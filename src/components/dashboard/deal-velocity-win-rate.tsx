@@ -420,12 +420,12 @@ function WinSourceDonut() {
   const innerR = 40;
   const total = WIN_SOURCES.reduce((s, src) => s + src.percentage, 0);
 
-  let currentAngle = -90;
-
-  const segments = WIN_SOURCES.map(src => {
+  const segments = WIN_SOURCES.reduce<Array<{ src: typeof WIN_SOURCES[number]; angle: number; startAngle: number }>>((items, src) => {
     const angle = (src.percentage / total) * 360;
-    const startAngle = currentAngle;
-    currentAngle += angle;
+    const startAngle = items.length === 0 ? -90 : items[items.length - 1].startAngle + items[items.length - 1].angle;
+    items.push({ src, angle, startAngle });
+    return items;
+  }, []).map(({ src, angle, startAngle }) => {
 
     const startRad = (startAngle * Math.PI) / 180;
     const endRad = ((startAngle + angle) * Math.PI) / 180;
