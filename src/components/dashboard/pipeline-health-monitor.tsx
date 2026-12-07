@@ -253,7 +253,6 @@ export default function PipelineHealthMonitor() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setLoading(true);
     fetch('/api/dashboard/pipeline-health')
       .then((r) => {
         if (!r.ok) throw new Error('Failed to load');
