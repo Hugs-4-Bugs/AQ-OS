@@ -276,7 +276,7 @@ export default function LeadScoringMatrix() {
   const [dataLoading, setDataLoading] = useState(true);
 
   useEffect(() => {
-    setMounted(true);
+    queueMicrotask(() => setMounted(true));
     fetch('/api/leads/scoring-matrix')
       .then(r => { if (!r.ok) throw new Error('Failed'); return r.json(); })
       .then(d => {
