@@ -57,10 +57,9 @@ const prismaError = Object.assign(
 
 // The auth lib resolves JWT_SECRET at module load: JWT_SECRET env → AUTH_SECRET
 // → NEXTAUTH_SECRET → dev fallback (allowed when NODE_ENV !== 'production').
-const TEST_SECRET =
-  process.env.JWT_SECRET || process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET
-    ? (process.env.JWT_SECRET || process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET)
-    : 'acquisitionos-dev-secret-change-in-production';
+const TEST_SECRET: string =
+  process.env.JWT_SECRET ?? process.env.AUTH_SECRET ?? process.env.NEXTAUTH_SECRET ??
+  'acquisitionos-dev-secret-change-in-production';
 
 function refreshRequest(refreshToken: string): NextRequest {
   return new NextRequest('http://localhost:3000/api/auth/refresh', {

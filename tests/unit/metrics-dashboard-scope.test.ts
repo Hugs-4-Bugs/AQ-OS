@@ -118,9 +118,8 @@ describe('/api/metrics/dashboard — role-scoped payload', () => {
 
   it('owner: business metrics scoped to own account, no SQL text, no traces', async () => {
     state.user = OWNER_USER;
-    const res = (await GET({ url: 'http://x/api/metrics/dashboard' } as never)) as {
-      body: { businessMetrics: Record<string, number>; traces: unknown[]; dbMetrics: { recentSlowQueries: unknown[] } };
-    };
+    const res = await GET(new NextRequest('http://x/api/metrics/dashboard'));
+    const body = await res.json() as { businessMetrics: Record<string, number>; traces: unknown[]; dbMetrics: { recentSlowQueries: unknown[] } };
 
     expect(res.status).toBe(200);
     // lead/deal/credits queries scoped to the requesting user
@@ -132,8 +131,8 @@ describe('/api/metrics/dashboard — role-scoped payload', () => {
     expect(dbAny.user.count.mock.calls[0][0].where).toEqual({ id: 'owner-1', isActive: true, deletedAt: null });
     // cross-user artifacts stripped
     expect(dbMonitorAny.getRecentSlowQueries).not.toHaveBeenCalled();
-    expect(res.body.dbMetrics.recentSlowQueries).toEqual([]);
-    expect(res.body.traces).toEqual([]);
+    expect(body.dbMetrics.recentSlowQueries).toEqual([]);
+    expect(body.traces).toEqual([]);
   });
 
   it('unauthenticated requests are delegated to withAdmin (401 path preserved)', async () => {

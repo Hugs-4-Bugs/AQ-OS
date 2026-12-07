@@ -430,12 +430,13 @@ describe('Phase 3 — Export Request API (real handler invocation)', () => {
     const exportRecord = await db.dataExport.findFirst({
       where: { userId: user.id, status: 'completed' },
     });
-    expect(exportRecord).toBeTruthy();
-    expect(exportRecord!.fileUrl).toContain('base64');
-    expect(exportRecord!.fileSize).toBeGreaterThan(0);
+    if (!exportRecord?.fileUrl) throw new Error('Completed export did not contain a file URL');
+    expect(exportRecord.fileUrl).toContain('base64');
+    expect(exportRecord.fileSize).toBeGreaterThan(0);
 
     // Decode and verify the export contains the seeded lead
-    const base64Data = exportRecord!.fileUrl.split(',')[1];
+    if (!exportRecord?.fileUrl) throw new Error('Completed export did not contain a file URL');
+    const base64Data = exportRecord.fileUrl.split(',')[1];
     const decoded = JSON.parse(Buffer.from(base64Data, 'base64').toString());
     expect(decoded.user).toBeTruthy();
     expect(decoded.user.email).toBe(user.email);
