@@ -65,7 +65,7 @@ import { WorkflowAIStepConfig, type AIStepConfig } from './workflow-ai-step-conf
 
 type TriggerType = 'stage_entered' | 'lead_reply' | 'score_change' | 'scheduled' | 'manual';
 type NodeType = 'trigger' | 'condition' | 'action' | 'delay';
-type ActionType = 'send_whatsapp' | 'send_telegram' | 'send_email' | 'move_to_stage' | 'add_note' | 'generate_ai_message' | 'create_follow_up';
+type ActionType = 'send_whatsapp' | 'send_telegram' | 'send_email' | 'move_to_stage' | 'add_note' | 'generate_ai_message' | 'create_follow_up' | 'score_lead';
 
 interface WorkflowNode {
   id: string;

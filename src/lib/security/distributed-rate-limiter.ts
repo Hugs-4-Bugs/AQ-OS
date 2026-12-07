@@ -202,7 +202,10 @@ async function getRedisClient(): Promise<RedisLike | null> {
 
     redisClient = {
       // A. Atomic INCR + EXPIRE via Lua script
-      eval: (script, keys, args) => client.eval(script, keys.length, ...keys, ...args),
+      eval: (script, keys, args) => {
+        const evalCommand = client.eval as unknown as (script: string, numKeys: number, ...args: string[]) => Promise<unknown>;
+        return evalCommand(script, keys.length, ...keys, ...args);
+      },
       // #3: Correct SET NX EX — ioredis syntax: client.set(key, val, 'NX', 'EX', ttl)
       setNXEX: (key, value, ttlSeconds) => client.set(key, value, 'NX', 'EX', ttlSeconds),
       ttl: (key) => client.ttl(key),

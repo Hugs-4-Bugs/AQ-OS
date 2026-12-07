@@ -817,7 +817,7 @@ export async function processRetryQueue(): Promise<{
           }, delivery.id);
         } else {
           // Max retries exhausted → dead-letter
-          const dlResult = await moveToDeadLetter(delivery, errorCategory, retryResult.error);
+          const dlResult = await moveToDeadLetter(delivery, errorCategory, retryResult.error || 'Retry failed');
           if (dlResult.success) {
             deadLettered++;
           } else {

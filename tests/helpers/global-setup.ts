@@ -19,7 +19,7 @@ export default function setup() {
   execSync(`npx prisma db push --schema="${schemaPath}" --skip-generate`, {
     stdio: 'inherit',
     timeout: 120000,
-    env: { ...baseEnv, DATABASE_URL: `file:${fixturePath}` },
+    env: { ...baseEnv, DATABASE_URL: `file:${fixturePath}` } as NodeJS.ProcessEnv,
   });
   console.log('[global-setup] Isolated SQLite schema fixture is ready');
 }
