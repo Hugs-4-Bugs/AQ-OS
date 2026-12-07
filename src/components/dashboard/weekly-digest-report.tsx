@@ -182,7 +182,7 @@ export default function WeeklyDigestReport() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setLoading(true);
+    queueMicrotask(() => setLoading(true));
     fetch(`/api/dashboard/weekly-digest?week=${showPrevious ? 'previous' : 'current'}`)
       .then((r) => {
         if (!r.ok) throw new Error('Failed to load');
