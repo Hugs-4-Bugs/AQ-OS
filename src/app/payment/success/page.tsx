@@ -113,7 +113,7 @@ export default function PaymentSuccessPage() {
 
   // Verify payment and activate via confirm-payment endpoint
   useEffect(() => {
-    const sid = sessionId;
+    const sid = sessionId ?? '';
     if (!sid || hasConfirmedRef.current) return;
 
     hasConfirmedRef.current = true;

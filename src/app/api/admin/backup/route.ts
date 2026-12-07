@@ -180,7 +180,7 @@ async function runBackupAsync(recordId: string, type: string, note: string, user
     // Audit log — BLOCKER 2 FIX: use recordAuditEvent (tamper-evident)
     const { recordAuditEvent: _raBk } = await import('@/lib/security/audit-chain');
     await _raBk({
-      actorId: user.id,
+      actorId: userId,
       action: 'backup_created',
       resource: 'backup',
       resourceId: recordId,
