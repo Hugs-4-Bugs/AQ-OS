@@ -72,7 +72,9 @@ export function useFetch<T>(url: string): FetchState<T> & { reload: () => void }
 
   useEffect(() => {
     let cancelled = false;
-    setState((s) => ({ ...s, loading: true, error: null }));
+    queueMicrotask(() => {
+      if (!cancelled) setState((s) => ({ ...s, loading: true, error: null }));
+    });
     fetch(url, { credentials: 'include' })
       .then(async (res) => {
         if (!res.ok) {
@@ -99,7 +101,7 @@ export function usePrefersReducedMotion(): boolean {
   const [reduced, setReduced] = useState(false);
   useEffect(() => {
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setReduced(mq.matches);
+    queueMicrotask(() => setReduced(mq.matches));
     const handler = (e: MediaQueryListEvent) => setReduced(e.matches);
     mq.addEventListener('change', handler);
     return () => mq.removeEventListener('change', handler);
