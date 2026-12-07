@@ -116,3 +116,41 @@ The current PR #131 head has additional test-isolation changes and a new CI run.
 | 2026-12-07 | CI failure evidence added to issues #77 and #82 | GitHub issue comments |
 
 **Do not mark any roadmap item complete based solely on code presence. Completion requires implementation, tests, CI evidence, documentation, and any required operational verification.**
+
+
+## Follow-up audit — 2026-12-07 10:26 IST
+
+The PR #132 head was rechecked after the previous audit. GitHub reports branch `develop` at `ff35900ac80906c884c4653c9d2771c56da632c0` (tree `00adfac1dcbfb0f248c5283c57cbb19344e1e70c`); the feature branch is `fix/aqos-stabilize-ci-and-complete-blockers`. No changes were made to `develop`, `main`, or `master`.
+
+### Latest independently inspected CI evidence
+
+PR #132 run #61, associated with feature commit `4e296bc482173149afcfb99d3074a595f2de9405` (merge ref `704341a33b1c3aff237954f1cc2d719ca1aabb0d`):
+- Production build: **passed**.
+- Vitest: **4 test files failed, 178 passed, 1 skipped; 18 failed tests**.
+- TypeScript: **237 diagnostics**; ESLint was skipped because TypeScript failed.
+- Main failing groups: acquisition lifecycle (5 stages), agent tool dispatcher authorization fixture (11 tests), admin audit permission expectation (1), and model routing (1).
+- The agent-tool test mock omitted the canonical `getEntitlements(plan)` lookup; the fixture has since been updated to mock both user-plan and canonical feature-map lookups without weakening production authorization.
+
+### Additional source corrections committed after run #61
+
+The following changes are on the feature branch and **have not yet been validated by a subsequent CI run**:
+- `0c4a7f4`: fix meeting reminder offset variable shadowing.
+- `76f05b0`: filter nullable lead IDs and remove an undefined `userId` reference when emitting workflow completion.
+- `7381ed2`: resolve email-service configuration from the email module and provide the required plain-text email body in payment recovery.
+- `fe92c9e`: handle missing Telegram reconnect-attempt counts.
+- `e3902fe`: make the already-refunded payment guard reachable before the completed-payment guard.
+- `8f5a474`: ignore null intent values when updating reply-intelligence analytics buckets.
+- `2fadab7`: mock the canonical plan entitlement lookup in agent-tool tests.
+- `a015e84`: do not emit tenant continuation events for system-owned executions without a real tenant owner.
+
+### Remaining blockers
+
+The roadmap remains **INCOMPLETE / RELEASE BLOCKED**. The latest inspected run has 237 TypeScript diagnostics, 18 failing tests across 4 test files, and no ESLint result. The lifecycle HTTP test still needs database/route fixture reconciliation. The admin permission expectation and model-routing test need investigation against intended policy and behavior, not relaxed assertions. Issues #72, #73, #76, #77, #78, #80, #81, and #82 remain open. PR #129 remains open pending encryption verification. No merge, deployment, production DB change, secrets change, or branch-protection change was performed.
+
+### Next steps
+
+1. Obtain a new CI run on the updated PR #132 head and capture exact run/commit evidence.
+2. Fix the lifecycle route/database mismatch and remaining isolated test failures; preserve authorization policy.
+3. Reduce all TypeScript diagnostics in subsystem batches; run ESLint independently after TypeScript is clean.
+4. Remove `typescript.ignoreBuildErrors` only after a clean typecheck, then rerun the production build.
+5. Continue P0/P1/P2 implementation and operational verification in the safety order above.
