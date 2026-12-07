@@ -100,6 +100,18 @@ const { mockEntitlements, mockGetUserEntitlements } = vi.hoisted(() => {
 });
 vi.mock('@/lib/entitlement-service', () => ({
   getUserEntitlements: mockGetUserEntitlements,
+  // The dispatcher resolves feature flags from the canonical plan map as
+  // well as the per-user summary. Keep both authorities deterministic here.
+  getEntitlements: vi.fn((plan: string) => plan === 'elite'
+    ? mockEntitlements.entitlements
+    : {
+        lead_discovery: { enabled: false },
+        deep_analysis: { enabled: false },
+        outreach_messages: { enabled: false },
+        workflow_access: { enabled: false },
+        business_profiles: { enabled: false },
+        autopilot_access: { enabled: false },
+      }),
 }));
 
 vi.mock('@/lib/execution-activity', () => ({
