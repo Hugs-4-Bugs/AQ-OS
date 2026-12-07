@@ -759,7 +759,7 @@ describe('billing invariants (no double billing)', () => {
     // at run acceptance by the engine, untouched here.
     const touched = Object.keys(mockPrisma).filter(
       (k) => Object.values((mockPrisma as Record<string, Record<string, unknown>>)[k] ?? {}).some(
-        (fn) => (fn as { mock?: { calls: unknown[] } }).mock?.calls?.length > 0
+        (fn) => Boolean((fn as { mock?: { calls?: unknown[] } }).mock?.calls?.length)
       )
     );
     expect(touched).toEqual(

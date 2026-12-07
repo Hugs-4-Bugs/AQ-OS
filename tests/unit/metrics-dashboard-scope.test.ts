@@ -12,6 +12,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { NextRequest } from 'next/server';
 
 // ── Shared state for the withAdmin mock ────────────────────────────
 const state = vi.hoisted(() => ({ user: null as null | { id: string; role: string } }));
@@ -102,9 +103,8 @@ beforeEach(() => {
 describe('/api/metrics/dashboard — role-scoped payload', () => {
   it('super_admin: platform-wide queries + SQL text + traces (unchanged behavior)', async () => {
     state.user = PLATFORM_USER;
-    const res = (await GET({ url: 'http://x/api/metrics/dashboard' } as never)) as {
-      body: { businessMetrics: Record<string, number>; traces: unknown[]; dbMetrics: { recentSlowQueries: unknown[] } };
-    };
+    const res = await GET(new NextRequest('http://x/api/metrics/dashboard'));
+    const body = await res.json() as { businessMetrics: Record<string, number>; traces: unknown[]; dbMetrics: { recentSlowQueries: unknown[] } };
 
     expect(res.status).toBe(200);
     // lead/deal queries unscoped (no userId filter)
@@ -112,8 +112,8 @@ describe('/api/metrics/dashboard — role-scoped payload', () => {
     expect(leadWhere).not.toHaveProperty('userId');
     // platform artifacts present
     expect(dbMonitorAny.getRecentSlowQueries).toHaveBeenCalled();
-    expect(res.body.dbMetrics.recentSlowQueries).toHaveLength(1);
-    expect(res.body.traces).toHaveLength(1);
+    expect(body.dbMetrics.recentSlowQueries).toHaveLength(1);
+    expect(body.traces).toHaveLength(1);
   });
 
   it('owner: business metrics scoped to own account, no SQL text, no traces', async () => {

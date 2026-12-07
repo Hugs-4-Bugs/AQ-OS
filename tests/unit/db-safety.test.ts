@@ -42,7 +42,7 @@ describe('Database URL Safety — resolveDatabaseUrl()', () => {
     // Clean slate for each test
     delete process.env.DATABASE_URL;
     delete process.env.__DB_FALLBACK_WARNED;
-    delete process.env['NODE_ENV'];
+    Reflect.deleteProperty(process.env, 'NODE_ENV');
   });
 
   afterEach(() => {
@@ -52,7 +52,7 @@ describe('Database URL Safety — resolveDatabaseUrl()', () => {
 
   describe('Production environment', () => {
     beforeEach(() => {
-      process.env['NODE_ENV'] = 'production';
+      Reflect.set(process.env, 'NODE_ENV', 'production');
     });
 
     it('throws when DATABASE_URL is missing', () => {
@@ -83,7 +83,7 @@ describe('Database URL Safety — resolveDatabaseUrl()', () => {
 
   describe('Development environment', () => {
     beforeEach(() => {
-      process.env['NODE_ENV'] = 'development';
+      Reflect.set(process.env, 'NODE_ENV', 'development');
     });
 
     it('falls back to file:./dev.db when DATABASE_URL is missing', () => {
@@ -107,7 +107,7 @@ describe('Database URL Safety — resolveDatabaseUrl()', () => {
 
   describe('Test environment', () => {
     beforeEach(() => {
-      process.env['NODE_ENV'] = 'test';
+      Reflect.set(process.env, 'NODE_ENV', 'test');
     });
 
     it('falls back to file:./test.db when DATABASE_URL is missing', () => {
@@ -127,7 +127,7 @@ describe('Database URL Safety — resolveDatabaseUrl()', () => {
     it('NEVER returns /home/z/my-project/db/custom.db in any environment', () => {
       // Test all environments
       for (const env of ['production', 'development', 'test', undefined]) {
-        process.env['NODE_ENV'] = env;
+        Reflect.set(process.env, 'NODE_ENV', env);
         delete process.env.DATABASE_URL;
 
         if (env === 'production') {
