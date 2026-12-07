@@ -169,7 +169,6 @@ function EngagementDonut({ categories }: { categories: EngagementCategory[] }) {
   const radius = 36;
   const circumference = 2 * Math.PI * radius;
 
-  let cumulative = 0;
 
   return (
     <div className="flex items-center gap-4">
@@ -178,8 +177,7 @@ function EngagementDonut({ categories }: { categories: EngagementCategory[] }) {
           const pct = cat.value / total;
           const dash = pct * circumference;
           const gap = circumference - dash;
-          const rotation = (cumulative / total) * 360 - 90;
-          cumulative += cat.value;
+          const rotation = (categories.slice(0, i).reduce((sum, item) => sum + item.value, 0) / total) * 360 - 90;
           return (
             <circle
               key={cat.label}
