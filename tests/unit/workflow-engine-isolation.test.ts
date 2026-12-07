@@ -195,6 +195,7 @@ describe('Background workflow execution — tenant isolation via REAL engine', (
       select: { id: true, userId: true, businessName: true },
     });
     expect(result.ok).toBe(false);
+    if (result.ok) throw new Error('Expected cross-tenant lead access to be denied');
     expect(result.reason).toBe('LEAD_ACCESS_DENIED');
     // The lead row itself is untouched and still owned by TENANT_B.
     const stillB = await db.lead.findUnique({
