@@ -160,8 +160,11 @@ describe('Issue 7 — Admin API authorization (regression)', () => {
   });
   it('admin role has audit.read permission (Issue 8 — admin gets full feature access)', () => {
     expect(hasPermission('admin', 'audit.read')).toBe(true);
-    // Operational event access is intentionally super_admin + MFA only.
-    expect(hasPermission('admin', 'system.health.read')).toBe(false);
+    // Operational health visibility is intentionally granted to admins;
+    // RBAC assignment and security-event access remain super_admin-only.
+    expect(hasPermission('admin', 'system.health.read')).toBe(true);
+    expect(hasPermission('admin', 'rbac.assign')).toBe(false);
+    expect(hasPermission('admin', 'security.events.read')).toBe(false);
     expect(hasPermission('admin', 'users.read')).toBe(true);
   });
   it('ordinary users do NOT have admin RBAC permissions', () => {
