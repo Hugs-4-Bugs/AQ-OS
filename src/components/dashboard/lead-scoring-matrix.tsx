@@ -195,7 +195,6 @@ function GradeDonutChart({ breakdown }: { breakdown: GradeBreakdown[] }) {
   const total = breakdown.reduce((s, g) => s + g.count, 0);
   const radius = 40;
   const circumference = 2 * Math.PI * radius;
-  let cumulative = 0;
 
   return (
     <div className="flex items-center gap-4">
@@ -204,8 +203,7 @@ function GradeDonutChart({ breakdown }: { breakdown: GradeBreakdown[] }) {
           const pct = item.count / total;
           const dash = pct * circumference;
           const gap = circumference - dash;
-          const rotation = (cumulative / total) * 360 - 90;
-          cumulative += item.count;
+          const rotation = (breakdown.slice(0, i).reduce((sum, entry) => sum + entry.count, 0) / total) * 360 - 90;
           return (
             <circle
               key={item.grade}
