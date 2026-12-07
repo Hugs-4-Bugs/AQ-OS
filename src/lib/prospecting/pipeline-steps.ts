@@ -49,6 +49,7 @@ export interface LeadContext {
   rating?: number | null;
   reviews?: string | null;
   ownerName?: string | null;
+  bestContactPersonHint?: string | null;
   hasWebsite?: boolean;
 }
 
@@ -73,7 +74,7 @@ export function parseAIJson<T>(content: string, fallback: T): T {
   }
 }
 
-async function aiJson(system: string, user: string, userId: string, action: string, maxTokens = 1600) {
+export async function aiJson(system: string, user: string, userId: string, action: string, maxTokens = 1600) {
   const result = await executeAICompletion(
     {
       messages: [
