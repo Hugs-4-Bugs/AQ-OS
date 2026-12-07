@@ -274,7 +274,6 @@ export default function EngagementScoreCenter() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setLoading(true);
     fetch(`/api/dashboard/engagement-scores?period=${period}`)
       .then((r) => {
         if (!r.ok) throw new Error('Failed to load');
