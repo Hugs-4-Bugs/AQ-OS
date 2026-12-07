@@ -23,6 +23,7 @@ import SupportTicketForm, { type SupportTicketFormPrefill } from './support-tick
 interface SupportRequestDialogProps extends SupportTicketFormPrefill {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onSubmitted?: (ticket: { id: string; ticketNumber: string }) => void;
   /** Dialog title, defaults based on the prefill category. */
   title?: string;
 }
@@ -31,6 +32,7 @@ export default function SupportRequestDialog({
   open,
   onOpenChange,
   title,
+  onSubmitted,
   ...prefill
 }: SupportRequestDialogProps) {
   const [submittedTicket, setSubmittedTicket] = useState<{
@@ -73,7 +75,7 @@ export default function SupportRequestDialog({
           source={prefill.source || 'pricing_modal'}
           onSubmitted={(ticket) => {
             setSubmittedTicket(ticket);
-            prefill.onSubmitted?.(ticket);
+            onSubmitted?.(ticket);
           }}
           hideSuccessScreen={false}
         />

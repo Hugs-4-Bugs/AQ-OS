@@ -28,7 +28,7 @@ import {
 
 /* ===== Types ===== */
 type IntegrationStatus = 'connected' | 'available' | 'coming_soon';
-type IntegrationCategory = 'all' | 'crm' | 'email' | 'analytics' | 'payments' | 'communication' | 'productivity';
+type IntegrationCategory = 'all' | 'crm' | 'email' | 'analytics' | 'payments' | 'communication' | 'productivity' | 'marketing';
 
 interface IntegrationDefinition {
   id: string;
