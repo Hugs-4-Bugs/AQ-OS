@@ -781,6 +781,7 @@ describe('Integration Actions — honest provider validation', () => {
     await db.auditLog.deleteMany({
       where: { userId: TEST_ADMIN.id, action: 'integration_controlled' },
     }).catch(() => {});
+    vi.unstubAllEnvs();
   });
 
   it('REAL: email.smtp_imap validate → CONFIGURATION_ONLY (reachable=false, not conflated with configured)', async () => {
@@ -802,6 +803,10 @@ describe('Integration Actions — honest provider validation', () => {
   });
 
   it('REAL: search.google validate → CONFIGURATION_ONLY (reachable=false, no API call made)', async () => {
+    // Supply dummy configuration so the code exercises configuration-only
+    // classification without making a real Google API call.
+    vi.stubEnv('GOOGLE_SEARCH_API_KEY', 'ci-test-search-key');
+    vi.stubEnv('GOOGLE_SEARCH_CX', 'ci-test-search-cx');
     const req = buildPost('http://localhost:3000/api/admin/operations/integrations/search.google/action', {
       action: 'validate',
       idempotencyKey: 'real-integ-google-' + Date.now(),
