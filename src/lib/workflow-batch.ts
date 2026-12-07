@@ -311,11 +311,11 @@ export async function executeWorkflowBatch(
           select: { id: true, status: true, currentStep: true },
         });
         if (found) {
-          executionRecord.existing = found;
+          existingExecution = found;
           return;
         }
       }
-      executionRecord.created = await client.workflowExecution.create({
+      createdExecution = await client.workflowExecution.create({
         data: {
           workflowId,
           userId,
@@ -1015,10 +1015,10 @@ export async function executeNicheRunWithDiscovery(
       select: { id: true },
     });
     if (found) {
-      existingExecution = found;
+      executionRecord.existing = found;
       return;
     }
-    createdExecution = await client.workflowExecution.create({
+    executionRecord.created = await client.workflowExecution.create({
       data: {
         workflowId,
         userId,

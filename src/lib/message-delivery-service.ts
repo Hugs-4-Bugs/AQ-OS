@@ -786,7 +786,7 @@ export async function processRetryQueue(): Promise<{
         // Decision: retry, dead-letter, or fail?
         if (!isRetryableError(errorCategory)) {
           // Non-retryable error → dead-letter immediately
-          const dlResult = await moveToDeadLetter(delivery, errorCategory, retryResult.error);
+          const dlResult = await moveToDeadLetter(delivery, errorCategory, retryResult.error || 'Retry failed');
           if (dlResult.success) {
             deadLettered++;
           } else {
