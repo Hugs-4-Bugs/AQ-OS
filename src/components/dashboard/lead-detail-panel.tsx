@@ -426,10 +426,9 @@ export default function LeadDetailPanel({ lead, open, onClose }: LeadDetailPanel
   // header, footer, or navigation. Falls back to the default body-portal
   // fixed sheet when the region is absent.
   // (Hooks must run unconditionally — this sits above the early return.)
-  const anchorRef = useRef<HTMLSpanElement>(null);
-  const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(null);
-  useEffect(() => {
-    const region = anchorRef.current?.closest('[data-app-content-region]');
+  const anchorRef = useCallback((node: HTMLSpanElement | null) => {
+    if (!node) return;
+    const region = node.closest('[data-app-content-region]');
     setPortalContainer(region instanceof HTMLElement ? region : null);
   }, []);
 
