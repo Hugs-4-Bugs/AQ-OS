@@ -337,7 +337,7 @@ export default function AdvancedReportingBuilder() {
   const [dataLoading, setDataLoading] = useState(true);
 
   useEffect(() => {
-    setMounted(true);
+    queueMicrotask(() => setMounted(true));
     fetch('/api/dashboard/reports')
       .then(r => { if (!r.ok) throw new Error('Failed'); return r.json(); })
       .then(d => {
