@@ -502,7 +502,8 @@ export async function executeReport(
       resource: 'report',
       resourceId: reportId,
     },
-  }).catch(() => {});
+    }).catch(() => {});
+  }
 
   return {
     reportId,
