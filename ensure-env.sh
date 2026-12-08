@@ -20,7 +20,9 @@
 #     Gmail App Passwords) — see FINAL-SECURITY-HARDENING-REPORT.md.
 # ───────────────────────────────────────────────────────────────────
 
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"\nROOT_DIR="$(cd -- "$SCRIPT_DIR" && pwd)"\nENV_FILE="$ROOT_DIR/.env"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd -- "$SCRIPT_DIR" && pwd)"
+ENV_FILE="$ROOT_DIR/.env"
 
 # ── Auto-recovery of REAL credentials after a sandbox/workspace reset ──
 # Workspace resets can truncate .env to a bare DATABASE_URL line. The real,
@@ -32,7 +34,7 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"\nROOT_DIR="$(cd
 # GOOGLE_CLIENT_ID, this is a no-op.
 if ! grep -q "^GOOGLE_CLIENT_ID=" "$ENV_FILE" 2>/dev/null; then
   echo "[ensure-env] GOOGLE_CLIENT_ID missing from $ENV_FILE — running scripts/recover-credentials.mjs (restores real credentials from git history)"
-  node /home/z/my-project/scripts/recover-credentials.mjs \
+  node "$ROOT_DIR/scripts/recover-credentials.mjs" \
     || echo "[ensure-env] WARN: credential recovery failed — operator must configure real credentials manually"
 fi
 
