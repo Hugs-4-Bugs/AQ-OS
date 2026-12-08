@@ -20,7 +20,9 @@
 #     Gmail App Passwords) — see FINAL-SECURITY-HARDENING-REPORT.md.
 # ───────────────────────────────────────────────────────────────────
 
-ENV_FILE="/home/z/my-project/.env"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd -- "$SCRIPT_DIR" && pwd)"
+ENV_FILE="$ROOT_DIR/.env"
 
 # ── Auto-recovery of REAL credentials after a sandbox/workspace reset ──
 # Workspace resets can truncate .env to a bare DATABASE_URL line. The real,
@@ -32,7 +34,7 @@ ENV_FILE="/home/z/my-project/.env"
 # GOOGLE_CLIENT_ID, this is a no-op.
 if ! grep -q "^GOOGLE_CLIENT_ID=" "$ENV_FILE" 2>/dev/null; then
   echo "[ensure-env] GOOGLE_CLIENT_ID missing from $ENV_FILE — running scripts/recover-credentials.mjs (restores real credentials from git history)"
-  node /home/z/my-project/scripts/recover-credentials.mjs \
+  node "$ROOT_DIR/scripts/recover-credentials.mjs" \
     || echo "[ensure-env] WARN: credential recovery failed — operator must configure real credentials manually"
 fi
 
@@ -52,7 +54,7 @@ set_if_missing() {
   fi
 }
 
-set_if_missing DATABASE_URL "file:/home/z/my-project/db/custom.db"
+set_if_missing DATABASE_URL "file:$ROOT_DIR/db/custom.db"
 # NOTE: NEXTAUTH_URL / NEXT_PUBLIC_APP_URL / APP_URL are intentionally NOT
 # injected. src/lib/app-url.ts resolves the public origin dynamically
 # (PRODUCTION_URL → APP_PUBLIC_URL → Origin/Referer → env → fallback).
@@ -104,7 +106,7 @@ if [ -f "$ENV_FILE" ]; then
   # PART 15: distinguish first-ever setup vs UNEXPECTED missing DB.
   # If snapshots exist (a populated DB existed before) but the live file
   # is gone, this is NOT a fresh setup — scream and point at recovery.
-  if [ ! -f "/home/z/my-project/db/custom.db" ] && ls /home/z/my-project/db-backups/custom-*.db >/dev/null 2>&1; then
+  if [ ! -f "$ROOT_DIR/db/custom.db" ] && compgen -G "$ROOT_DIR/db-backups/custom-*.db" >/dev/null; then
     echo "*** CRITICAL: expected database db/custom.db is MISSING but prior snapshots exist. ***" >&2
     echo "*** This is NOT a fresh setup. DO NOT run prisma db push (would silently init an empty DB). ***" >&2
     echo "*** Recovery: node scripts/db-safety.mjs restore <snapshot> --confirm   (see DATABASE-DR-RUNBOOK.md) ***" >&2

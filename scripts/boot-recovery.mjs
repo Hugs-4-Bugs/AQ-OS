@@ -29,10 +29,11 @@
 
 import { execFileSync, spawnSync } from 'child_process';
 import { existsSync, statSync, readFileSync, readdirSync, copyFileSync, renameSync, unlinkSync, mkdirSync, writeFileSync, chmodSync } from 'fs';
-import { join } from 'path';
+import { dirname, join } from 'path';
+import { fileURLToPath } from 'url';
 import { DatabaseSync } from 'node:sqlite';
 
-const ROOT = '/home/z/my-project';
+const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const ENV_FILE = join(ROOT, '.env');
 const DB_DIR = join(ROOT, 'db');
 const DB_FILE = join(DB_DIR, 'custom.db');
@@ -74,10 +75,12 @@ function ensureCredentials() {
   // preserves every value already present).
   let envHasGoogleId = false;
   let envHasEmail = false;
+  let envHasAuthSecret = false;
   try {
     if (existsSync(ENV_FILE)) {
       const env = readFileSync(ENV_FILE, 'utf8');
       envHasGoogleId = /^GOOGLE_CLIENT_ID=.+/m.test(env);
+      envHasAuthSecret = /^AUTH_SECRET=.+/m.test(env);
       const smtpUser = /^SMTP_USER=.+/m.test(env);
       const smtpSecret = /^(SMTP_PASSWORD|SMTP_PASS|GMAIL_APP_PASSWORD)=.+/m.test(env);
       const resendKey = /^RESEND_API_KEY=.+/m.test(env);
@@ -87,7 +90,7 @@ function ensureCredentials() {
     envHasGoogleId = false;
     envHasEmail = false;
   }
-  if (envHasGoogleId && envHasEmail) return;
+  if (envHasGoogleId && envHasEmail && envHasAuthSecret) return;
 
   banner();
   if (!existsSync(ENV_FILE)) {
@@ -111,7 +114,7 @@ function ensureCredentials() {
 
 function writeMinEnv() {
   if (!existsSync(ENV_FILE)) {
-    writeFileSync(ENV_FILE, 'DATABASE_URL=file:/home/z/my-project/db/custom.db\n', { mode: 0o600 });
+    writeFileSync(ENV_FILE, `DATABASE_URL=file:${DB_FILE}\n`, { mode: 0o600 });
   }
 }
 
