@@ -29,10 +29,11 @@
 
 import { execFileSync, spawnSync } from 'child_process';
 import { existsSync, statSync, readFileSync, readdirSync, copyFileSync, renameSync, unlinkSync, mkdirSync, writeFileSync, chmodSync } from 'fs';
-import { join } from 'path';
+import { dirname, join } from 'path';
+import { fileURLToPath } from 'url';
 import { DatabaseSync } from 'node:sqlite';
 
-const ROOT = '/home/z/my-project';
+const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const ENV_FILE = join(ROOT, '.env');
 const DB_DIR = join(ROOT, 'db');
 const DB_FILE = join(DB_DIR, 'custom.db');
