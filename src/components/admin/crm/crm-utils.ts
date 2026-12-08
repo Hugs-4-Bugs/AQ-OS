@@ -3,7 +3,7 @@
 // Small helpers used across all CRM components: formatting, hooks, etc.
 // ═══════════════════════════════════════════════════════════════════
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useSyncExternalStore } from 'react';
 
 // ── Formatters ────────────────────────────────────────────────────────
 
@@ -72,7 +72,6 @@ export function useFetch<T>(url: string): FetchState<T> & { reload: () => void }
 
   useEffect(() => {
     let cancelled = false;
-    setState((s) => ({ ...s, loading: true, error: null }));
     fetch(url, { credentials: 'include' })
       .then(async (res) => {
         if (!res.ok) {
@@ -96,13 +95,14 @@ export function useFetch<T>(url: string): FetchState<T> & { reload: () => void }
 // ── Reduced-motion check ──────────────────────────────────────────────
 
 export function usePrefersReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setReduced(mq.matches);
-    const handler = (e: MediaQueryListEvent) => setReduced(e.matches);
-    mq.addEventListener('change', handler);
-    return () => mq.removeEventListener('change', handler);
-  }, []);
-  return reduced;
+  const query = '(prefers-reduced-motion: reduce)';
+  return useSyncExternalStore(
+    (callback) => {
+      const mediaQuery = window.matchMedia(query);
+      mediaQuery.addEventListener('change', callback);
+      return () => mediaQuery.removeEventListener('change', callback);
+    },
+    () => window.matchMedia(query).matches,
+    () => false,
+  );
 }

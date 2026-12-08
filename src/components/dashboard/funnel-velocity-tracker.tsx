@@ -308,18 +308,17 @@ function LoadingSkeleton() {
 export default function FunnelVelocityTracker() {
   const [period, setPeriod] = useState<Period>('this-month');
   const [data, setData] = useState<FunnelData | null>(null);
-  const [ready, setReady] = useState(false);
+  const [loadedPeriod, setLoadedPeriod] = useState<Period | null>(null);
 
   useEffect(() => {
-    setReady(false);
     const timer = setTimeout(() => {
       setData(MOCK[period]);
-      setReady(true);
+      setLoadedPeriod(period);
     }, 400);
     return () => clearTimeout(timer);
   }, [period]);
 
-  if (!ready || !data) return <LoadingSkeleton />;
+  if (loadedPeriod !== period || !data) return <LoadingSkeleton />;
 
   const maxDur = Math.max(...data.stageDurations.map(d => d.days), 1);
 

@@ -354,10 +354,7 @@ export default function DashboardLayout({
   const [onboardingChecked, setOnboardingChecked] = useState(false);
   useEffect(() => {
     if (onboardingChecked) return;
-    if (onboardingCompleted) {
-      setOnboardingChecked(true);
-      return;
-    }
+    if (onboardingCompleted) return;
     let cancelled = false;
     (async () => {
       try {
@@ -379,7 +376,7 @@ export default function DashboardLayout({
       } catch {
         // Network/DB unavailable — fall through to the legacy behavior below.
       }
-      if (!cancelled && !onboardingChecked) {
+      if (!cancelled && !onboardingResolved) {
         setOnboardingChecked(true);
         setOnboardingOpen(true);
       }
@@ -389,6 +386,7 @@ export default function DashboardLayout({
     };
   }, [onboardingChecked, onboardingCompleted]);
 
+  const onboardingResolved = onboardingChecked || onboardingCompleted;
   const reminderCheckInterval = useSettingsStore((s) => s.reminderCheckInterval);
 
   const handleShowShortcuts = useCallback(() => setShortcutsOpen(true), []);
