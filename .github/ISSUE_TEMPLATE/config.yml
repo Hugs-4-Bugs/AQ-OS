@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability (private reporting)
+    url: https://github.com/Hugs-4-Bugs/AQ-OS/security/advisories/new
+    about: Do not disclose vulnerabilities, secrets, or exploit details in public issues. If private reporting is unavailable, contact a maintainer privately.
+  - name: Contributor authorization
+    url: https://github.com/Hugs-4-Bugs/AQ-OS/blob/develop/CONTRIBUTOR_AUTHORIZATION.md
+    about: Read the authorization and least-privilege access process before requesting to contribute.
