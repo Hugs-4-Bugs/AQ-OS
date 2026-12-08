@@ -112,7 +112,7 @@ function ensureCredentials() {
 
 function writeMinEnv() {
   if (!existsSync(ENV_FILE)) {
-    writeFileSync(ENV_FILE, 'DATABASE_URL=file:/home/z/my-project/db/custom.db\n', { mode: 0o600 });
+    writeFileSync(ENV_FILE, `DATABASE_URL=file:${DB_FILE}\n`, { mode: 0o600 });
   }
 }
 
