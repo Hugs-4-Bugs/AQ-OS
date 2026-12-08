@@ -1,119 +1,82 @@
 # Contributing to AcquisitionOS
 
-Thank you for your interest in contributing to AcquisitionOS. This repository contains proprietary software. Please read this document and [LICENSE](LICENSE) before accessing, copying, modifying, or submitting any contribution.
+Thank you for your interest in AcquisitionOS. This repository contains proprietary software. Read this guide and [LICENSE](LICENSE) before accessing, copying, modifying, or submitting a contribution.
 
 ## 1. Authorization comes first
 
-- Public repository visibility is not an open-source license and does not grant permission to copy, modify, redistribute, commercially use, or create derivative works from the software.
-- The repository is distributed under the proprietary terms in `LICENSE`. Contributions are accepted only from people who have received prior written authorization from the project owner/maintainers for the relevant scope.
-- Before starting implementation, obtain written approval that identifies the contributor, permitted work, repository access (if any), and applicable confidentiality/IP terms. A GitHub issue, comment, fork, or pull request alone is not that authorization.
-- Do not request or assume direct write access. Most approved external contributors should work in their own fork and submit a pull request. Maintainers grant the minimum access needed, for the minimum period needed.
-- Submission or review of a pull request does not itself grant a license to the project or contributor, transfer ownership, or create an employment/contractor relationship. Any required IP assignment or license grant must be documented separately in writing before acceptance/merge.
+- Public repository visibility is not an open-source license and does not grant permission to copy, modify, redistribute, commercially use, or create derivative works.
+- Contributions are accepted only from people who have received prior written authorization from the project owner/maintainers for the relevant scope.
+- Written approval must identify the contributor, permitted task/files/subsystem, access route, confidentiality and data-handling obligations, and applicable IP terms.
+- A GitHub issue, assignment, comment, fork, or pull request alone is not authorization. Do not start copying or modifying proprietary code until written authorization is explicit.
+- Do not assume direct write access. Approved external contributors should normally work in a fork and submit a PR. Maintainers grant only the minimum access required and revoke it when no longer needed.
+- PR submission, review, or merge does not by itself grant a license, transfer ownership, or create an employment/contractor relationship. Any required IP assignment or license grant must be documented separately in writing before acceptance/merge.
 
-If you do not have written authorization, limit activity to public, non-confidential discussion and do not clone, modify, reproduce, or redistribute proprietary materials. Ask a maintainer about the approved participation route.
+Without written authorization, limit participation to public, non-sensitive discussion. Do not clone, modify, reproduce, or redistribute proprietary materials.
 
-## 2. What contributions are in scope
+## 2. Scope
 
-Work must be tied to an approved issue or written task. Examples include:
-- Reproducible bug fixes and regression tests.
-- Focused improvements to reliability, performance, accessibility, or developer experience.
-- Documentation corrections and narrowly scoped developer tooling.
-- Security fixes coordinated under [SECURITY.md](SECURITY.md).
+Work must be tied to an approved issue or written task. Examples: reproducible bug fixes with regression tests, focused reliability/performance/accessibility improvements, documentation corrections, and narrowly scoped developer tooling.
 
-Before implementing a feature, discuss its user problem, acceptance criteria, API/data impact, rollout, and test plan. Do not start broad refactors or product redesigns without explicit approval.
+Discuss the user problem, acceptance criteria, API/data impact, rollout, and test plan before implementing features. No broad refactors, redesigns, or speculative features without explicit approval.
 
-## 3. Repository and branch model
+## 3. Branch and repository model
 
 - `develop` is the integration branch for approved day-to-day development.
-- `main` is the stable/release branch. Do not target it for ordinary feature work; only maintainers may authorize release or documentation synchronization PRs to `main`.
-- Never push directly to `main` or `develop`. All changes go through pull requests.
-- Use a short-lived branch from the latest `develop`, unless a maintainer explicitly specifies another base:
-  - `feat/<issue>-short-description`
-  - `fix/<issue>-short-description`
-  - `docs/<short-description>`
-  - `test/<short-description>`
-  - `chore/<short-description>`
-- Keep each PR focused. Do not combine unrelated fixes, formatting sweeps, dependency upgrades, or refactors.
-- Do not force-push shared branches or rewrite branch history after review has started without maintainer approval.
+- `main` is the stable/release branch. Ordinary feature work must not target `main`; only maintainers may authorize release or documentation synchronization PRs.
+- Never push directly to `main` or `develop`. All changes go through PRs.
+- Create short-lived branches from latest `develop`: `feat/<issue>-description`, `fix/<issue>-description`, `docs/<description>`, `test/<description>`, or `chore/<description>`.
+- Keep PRs focused. No unrelated fixes, formatting sweeps, dependency upgrades, or refactors.
+- Do not force-push shared branches or rewrite reviewed history without maintainer approval.
 
-Suggested workflow (after authorization):
+Approved workflow:
 1. Read this guide, the issue, relevant architecture/docs, and existing tests.
-2. Ask a maintainer to assign/approve the task and clarify acceptance criteria.
-3. Fork the repository (or use the specifically authorized branch/access arrangement).
-4. Branch from the current `develop`; keep your branch up to date without overwriting other work.
-5. Implement the smallest complete change and add/update tests and docs.
-6. Run the applicable checks locally and record exact results.
+2. Obtain maintainer assignment/approval and written contributor authorization.
+3. Fork or use the explicitly authorized access arrangement.
+4. Branch from current `develop`; do not overwrite others' work.
+5. Implement the smallest complete change with tests and docs.
+6. Run applicable checks locally and report exact results.
 7. Open a PR targeting `develop`, complete the template, and link the issue.
-8. Respond to review feedback; maintainers decide approval and merge.
+8. Address review feedback. Maintainers decide approval and merge.
 
 ## 4. Pull request requirements
 
-Every PR must:
-- Target `develop` unless a maintainer explicitly directs otherwise.
-- Reference the approved issue/task and explain the problem, root cause, solution, scope, and observable behavior change.
-- State what was deliberately not changed.
-- Include test commands and truthful pass/fail results; never claim checks ran if they did not.
-- Include screenshots or a short recording for user-visible changes, where useful.
-- Describe database/schema migrations, backfills, feature flags, config changes, new environment variables, dependencies, and operational risks.
-- Include rollback or mitigation notes for risky changes.
-- Update relevant documentation and tests.
-- Contain no secrets, credentials, personal data, customer data, production exports, or unrelated generated files.
-- Pass required CI checks and receive maintainer review before merge.
+Every PR must target `develop` unless explicitly directed otherwise; reference the approved issue; explain problem, root cause, solution, scope, and behavior change; state what was not changed; report actual test commands/results; include screenshots for UI changes; describe migrations, backfills, flags, config, env vars, dependencies, and operational risks; include rollback/mitigation for risky changes; and update relevant tests/docs.
 
-Do not self-approve or merge your own PR. Do not bypass failing checks, dismiss reviews, or use admin overrides. Maintainers may request changes, close out-of-scope PRs, or require a smaller PR.
+Never include secrets, credentials, personal/customer data, production exports, or unrelated generated files. Required CI must pass and a maintainer must review before merge. Do not self-approve, merge your own PR, bypass failing checks, dismiss required reviews, or use admin overrides. Maintainers may request changes or close out-of-scope PRs.
 
-## 5. Quality and engineering rules
+## 5. Engineering quality
 
-- Follow the patterns and conventions already present in the affected module. Avoid unrelated architectural changes.
-- Preserve existing public behavior and API compatibility unless the approved issue explicitly changes them.
-- Add regression coverage for bug fixes. Test success, failure, validation, authorization, and relevant edge cases.
-- Do not weaken tests, delete meaningful assertions, add blanket lint suppressions, disable CI jobs, or skip tests merely to make CI green.
-- Do not introduce `any`, unsafe casts, swallowed exceptions, silent fallbacks, or TODO-only implementations without a clear technical reason and reviewer approval.
-- Validate inputs at trust boundaries; enforce authorization on the server, not only in the UI.
-- Avoid logging tokens, credentials, personal data, message bodies, or sensitive customer information.
-- Keep dependencies minimal. Explain why a dependency is needed, its maintenance/security posture, bundle/runtime impact, and license. No dependency upgrades or lockfile regeneration unrelated to the task.
-- Do not change the established UI baseline, visual system, navigation, or interaction patterns unless the approved task explicitly requires it. Include responsive and accessibility checks for approved UI changes.
-- Do not claim a provider integration works without testing it against an approved test/sandbox environment.
+- Follow existing module patterns; avoid unrelated architecture changes.
+- Preserve existing API and user-visible behavior unless the approved issue explicitly changes them.
+- Add regression tests for bug fixes; cover success, failure, validation, authorization, and edge cases as relevant.
+- Do not weaken tests, remove meaningful assertions, add blanket lint suppressions, disable CI, or skip tests to obtain a green build.
+- Avoid unsafe casts, swallowed exceptions, silent fallbacks, and TODO-only implementations without justification and review.
+- Validate trust-boundary inputs and enforce authorization server-side.
+- Never log tokens, credentials, personal data, message bodies, or sensitive customer information.
+- Keep dependencies minimal; justify need, maintenance/security posture, license, and runtime/bundle impact. No unrelated lockfile regeneration.
+- Preserve the established UI baseline, design system, navigation, and interaction patterns unless the approved task explicitly requires change. Test responsive behavior and accessibility for approved UI changes.
+- Do not claim provider integrations work without testing in an approved sandbox.
 
-## 6. Restricted changes — maintainer approval required before implementation
+## 6. Restricted work — written maintainer approval required first
 
-The following are not ordinary contributor tasks. Obtain explicit written approval and a scoped issue first:
-- Authentication, authorization, RBAC, session handling, account recovery, billing, payments, credits, subscription entitlements, tenant isolation, or organization membership.
-- Database schema, migrations, data retention/deletion, seed scripts, production data, or database/backup operations.
-- AI prompts, model routing, agent autonomy, RAG ingestion/retrieval, provider credentials, outbound messaging, email/WhatsApp/Telegram/LinkedIn integrations, or rate-limit behavior.
-- Secrets/configuration, CI/CD, deployment, infrastructure, cloud permissions, storage, logging/monitoring, or security controls.
-- Changes to licensing, legal notices, privacy/data handling, telemetry, analytics, or user consent.
-- Large dependency changes, framework upgrades, repository-wide refactors, generated code, or changes affecting release processes.
+This includes authentication, authorization, RBAC, sessions, account recovery, billing/payments/credits/entitlements, tenant isolation, database schema/migrations/backfills/seeds/retention/deletion, AI prompts/model routing/agents/RAG, provider credentials and outbound messaging integrations, CI/CD/deployments/infrastructure/cloud permissions, secrets/configuration, logging/monitoring, licensing/legal/privacy/telemetry/consent, framework upgrades, large dependency changes, repository-wide refactors, and release processes.
 
-Never run destructive database commands or production operations as part of a contribution. Use isolated local/test resources and documented fixtures. Never use real customer data or production credentials.
+Never run destructive database commands or production operations for a contribution. Use isolated test resources and fixtures. Never use production credentials or real customer data.
 
-## 7. Security and confidential information
+## 7. Security and confidentiality
 
-- Never commit `.env` files, tokens, private keys, certificates, passwords, database dumps, customer records, production logs, or private communications.
-- Do not publish vulnerability details, exploit code, credentials, or sensitive architecture in public issues or PRs. Follow [SECURITY.md](SECURITY.md).
-- Do not test against production systems, third-party accounts, or external services without explicit written authorization.
-- Do not add tracking, telemetry, data collection, or outbound network behavior without explicit approval and documentation.
-- Immediately notify a maintainer privately if you accidentally expose a secret or sensitive data; do not attempt to conceal it by rewriting history without coordination.
+Never commit `.env` files, tokens, private keys, certificates, passwords, database dumps, customer records, production logs, or private communications. Do not test production or third-party systems without explicit written authorization. Do not add tracking, telemetry, data collection, or outbound network behavior without approval. Report exposed secrets privately and coordinate remediation; do not conceal an incident by rewriting history.
+
+For vulnerabilities, follow [SECURITY.md](SECURITY.md), not public issue reporting.
 
 ## 8. Commit messages
 
-Use clear, imperative, scoped messages. Conventional Commit prefixes are preferred:
-- `feat: ...`
-- `fix: ...`
-- `docs: ...`
-- `test: ...`
-- `refactor: ...`
-- `chore: ...`
-- `security: ...`
+Use clear imperative messages; Conventional Commit prefixes are preferred: `feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`, `security:`. Keep commits focused.
 
-Keep commits focused and avoid including unrelated files.
+## 9. Review and acceptance
 
-## 9. Review, attribution, and acceptance
-
-Maintainers are responsible for final scope, security, architecture, and merge decisions. Review may include code quality, tests, security, licensing/IP authorization, compatibility, and product fit. A passing CI run is necessary but not sufficient for acceptance.
-
-Do not add another person's name, email, employer, or attribution without permission. Do not submit code or content you do not have the right to contribute. Any separate contributor agreement or written authorization takes precedence where applicable.
+Maintainers decide scope, security, architecture, and merge. Review includes authorization/IP terms, tests, security, compatibility, and product fit. Green CI is necessary but not sufficient. Do not use third-party code/content unless its license permits the intended use. Do not add another person's attribution without permission.
 
 ## 10. Questions
 
-Open a non-sensitive discussion or issue for process questions. For private authorization, access, or security matters, contact a repository maintainer through a private channel. Do not post confidential information publicly.
+Use public discussions/issues only for non-sensitive questions. Contact a maintainer privately for authorization, access, or security matters. Never post confidential information publicly.
