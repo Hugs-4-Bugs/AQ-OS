@@ -26,7 +26,7 @@ OLLAMA_BASE_URL=http://127.0.0.1:11434 \
 npx vitest run tests/live/local-ai-live.test.ts
 ```
 
-The test first verifies three overlapping HTTP inference requests through the real `executeAICompletion` Local adapter. It then runs a real dependency-aware agent graph (two independent agents plus a dependent agent) and the cross-agent synthesis stage. It checks returned content, selected provider/model, request count, and observed network overlap.
+The test first verifies three overlapping HTTP inference requests through the real `executeAICompletion` Local adapter. It then calls the real `POST /api/agents/[id]/run` graph handler, which runs a dependency-aware agent graph (two independent agents plus a dependent agent) and cross-agent synthesis through the real Ollama HTTP adapter. The auth identity, consent decision, Prisma access, and durable invocation/activity persistence are isolated with test doubles; AI inference itself is not mocked. The test checks returned content, selected provider/model, request count, and observed network overlap.
 
 The test uses a synthetic test user ID, mocks consent approval and persistence boundaries, and does not touch the application database, credits, cloud API keys, or outreach integrations. The actual HTTP requests to Ollama are not mocked.
 

@@ -60,7 +60,7 @@ const endpoint = process.env.AQOS_LOCAL_ENDPOINT || 'http://127.0.0.1:11434/v1/c
 const model = process.env.AQOS_LOCAL_MODEL || 'qwen2.5:3b';
 const ollamaBaseUrl = process.env.OLLAMA_BASE_URL || 'http://127.0.0.1:11434';
 
-liveDescribe('LIVE local-provider verification (real Ollama HTTP; no mocks)', () => {
+liveDescribe('LIVE local-provider verification (real Ollama HTTP; isolated auth and persistence)', () => {
   it('proves overlapping inference and runs a dependency graph plus synthesis', async () => {
     const tagsResponse = await fetch(`${ollamaBaseUrl}/api/tags`, {
       signal: AbortSignal.timeout(5000),
@@ -121,6 +121,7 @@ liveDescribe('LIVE local-provider verification (real Ollama HTTP; no mocks)', ()
 
     expect(localRequestCount).toBe(3);
     expect(maxConcurrentRequests).toBeGreaterThan(1);
+    const parallelMaxInFlight = maxConcurrentRequests;
     for (const result of parallelResults) {
       expect(result.success, result.error).toBe(true);
       expect(result.content.trim().length).toBeGreaterThan(0);
@@ -197,11 +198,12 @@ liveDescribe('LIVE local-provider verification (real Ollama HTTP; no mocks)', ()
       provider: 'local',
       model,
       parallelRequests: parallelResults.length,
-      parallelMaxInFlight: maxConcurrentRequests,
+      parallelMaxInFlight,
       parallelDurationMs,
       graphAgents: graph.agents.length,
       graphSynthesis: graph.synthesis?.success,
       graphProviderRequests: localRequestCount,
+      graphMaxInFlight: maxConcurrentRequests,
       correlationId: graph.correlationId,
     });
   }, 300000);
