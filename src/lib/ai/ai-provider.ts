@@ -594,6 +594,42 @@ const PROVIDER_CALL_MAP: Record<ProviderType, typeof callZAI> = {
   local: callLocal,
 };
 
+const PROVIDER_FAILURE_LOG_WINDOW_MS = Math.max(
+  10000,
+  Math.min(10 * 60 * 1000, Number(process.env.AI_PROVIDER_FAILURE_LOG_WINDOW_MS) || 60000)
+);
+const providerFailureLogState = new Map<string, { lastLoggedAt: number; suppressed: number }>();
+
+export function _takeProviderFailureLogSlot(
+  key: string,
+  now: number = Date.now()
+): { shouldLog: boolean; suppressedCount: number } {
+  const current = providerFailureLogState.get(key);
+  if (current && now - current.lastLoggedAt < PROVIDER_FAILURE_LOG_WINDOW_MS) {
+    current.suppressed += 1;
+    return { shouldLog: false, suppressedCount: current.suppressed };
+  }
+
+  const suppressedCount = current?.suppressed ?? 0;
+  providerFailureLogState.set(key, { lastLoggedAt: now, suppressed: 0 });
+  if (providerFailureLogState.size > 500) {
+    const cutoff = now - PROVIDER_FAILURE_LOG_WINDOW_MS * 2;
+    for (const [entryKey, entry] of providerFailureLogState) {
+      if (entry.lastLoggedAt < cutoff) providerFailureLogState.delete(entryKey);
+    }
+    while (providerFailureLogState.size > 500) {
+      const oldestKey = providerFailureLogState.keys().next().value;
+      if (oldestKey === undefined) break;
+      providerFailureLogState.delete(oldestKey);
+    }
+  }
+  return { shouldLog: true, suppressedCount };
+}
+
+export function _resetProviderFailureLogState(): void {
+  providerFailureLogState.clear();
+}
+
 function summarizeProviderFailure(error: unknown): { failureClass: string; statusCode?: number } {
   const message = error instanceof Error ? error.message : String(error);
   const statusMatch = message.match(/(?:status|HTTP)\s*[:=]?\s*(\d{3})/i);
@@ -770,14 +806,25 @@ export async function executeAICompletion(
         lastError = error instanceof Error ? error.message : 'Unknown error';
         const latencyMs = Date.now() - startTime;
 
-        logWarn('AI provider attempt failed', { service: 'ai-provider' }, {
+        const failureSummary = summarizeProviderFailure(error);
+        const failureLog = _takeProviderFailureLogSlot([
           provider,
-          model: config.model || 'unknown',
-          attempt: attempt + 1,
-          maxAttempts: maxRetries + 1,
-          latencyMs,
-          ...summarizeProviderFailure(error),
-        });
+          config.model || 'unknown',
+          failureSummary.failureClass,
+          failureSummary.statusCode ?? 'none',
+        ].join(':'));
+        if (failureLog.shouldLog) {
+          logWarn('AI provider attempt failed', { service: 'ai-provider' }, {
+            provider,
+            model: config.model || 'unknown',
+            action,
+            attempt: attempt + 1,
+            maxAttempts: maxRetries + 1,
+            latencyMs,
+            suppressedIdenticalFailures: failureLog.suppressedCount,
+            ...failureSummary,
+          });
+        }
 
         // Record failed usage
         await recordUsage({
