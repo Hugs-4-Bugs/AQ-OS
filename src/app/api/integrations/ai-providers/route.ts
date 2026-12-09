@@ -43,8 +43,15 @@ export async function POST(request: NextRequest) {
   return withAuth(request, async (user) => {
     // Route dispatch by ?action= query param OR by body.action field.
     let body: Record<string, unknown>;
-    try { body = await request.json(); }
-    catch { return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 }); }
+    try {
+      const parsed: unknown = await request.json();
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return NextResponse.json({ error: 'Request body must be a JSON object' }, { status: 400 });
+      }
+      body = parsed as Record<string, unknown>;
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+    }
 
     const action = (body.action as string) || 'connect';
     const provider = body.provider as string | undefined;
@@ -216,7 +223,7 @@ export async function GET(request: NextRequest) {
           docUrl: 'https://github.com/oobabooga/text-generation-webui',
           supportsStreaming: false,
           supportsTools: false,
-          consumerNote: 'Local LLM endpoints (Ollama, LM Studio, text-generation-webui). Supply the full endpoint URL.',
+          consumerNote: 'Local OpenAI-compatible chat-completions endpoint (for Ollama: http://localhost:11434/v1/chat/completions). Set the model ID separately.',
         },
       ];
 
