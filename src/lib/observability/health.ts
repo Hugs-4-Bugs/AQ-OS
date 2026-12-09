@@ -150,10 +150,10 @@ export async function checkRedis(): Promise<ComponentHealth> {
 }
 
 /**
- * Check memory health based on heap usage ratio.
- * - < 85%: healthy
- * - 85% - 95%: degraded
- * - > 95%: unhealthy
+ * Check memory health against the V8 heap limit and an RSS ceiling.
+ * - < 80% heap limit and < 85% RSS ceiling: healthy
+ * - 80–90% heap limit or 85–100% RSS ceiling: degraded
+ * - > 90% heap limit or > 100% RSS ceiling: unhealthy
  */
 export function checkMemory(): ComponentHealth {
   const mem = process.memoryUsage();
@@ -162,7 +162,8 @@ export function checkMemory(): ComponentHealth {
   const heapLimitMB = heapLimitBytes / (1024 * 1024);
   const rssMB = mem.rss / (1024 * 1024);
   const heapRatio = heapLimitBytes > 0 ? mem.heapUsed / heapLimitBytes : 0;
-  const rssLimitMB = Number(process.env.HEALTH_MAX_RSS_MB || 4096);
+  const configuredRssLimit = Number.parseInt(process.env.HEALTH_MAX_RSS_MB || '4096', 10);
+  const rssLimitMB = Number.isFinite(configuredRssLimit) && configuredRssLimit > 0 ? configuredRssLimit : 4096;
 
   const status: ComponentStatus = heapRatio > 0.90 || rssMB > rssLimitMB
     ? 'unhealthy'
