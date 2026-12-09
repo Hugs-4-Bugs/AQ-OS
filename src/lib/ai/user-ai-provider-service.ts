@@ -143,8 +143,9 @@ export async function resolveProviderApiKey(userId: string, provider: string): P
         return { apiKey: decrypted, source: 'user' };
       }
     } catch (err) {
-      // Decryption failed — fall through to platform
-      console.warn(`[UserAIProvider] decrypt failed for user=${userId} provider=${provider}:`, err instanceof Error ? err.message : String(err));
+      // Never silently route a broken user credential through a shared platform key.
+      console.error(`[UserAIProvider] decrypt failed for user=${userId} provider=${provider}`);
+      throw new Error(`Stored ${provider} credential cannot be decrypted. Reconnect this provider.`);
     }
   }
 
