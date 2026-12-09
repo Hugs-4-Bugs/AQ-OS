@@ -224,11 +224,11 @@ export async function synthesizeResults(
             provider:
               (input.synthesizerProvider as AIProviderConfig['provider'] | undefined) ?? 'z-ai',
             model: input.synthesizerModel,
-            credential: synthesizerCredential,
           },
         },
         context.userId,
-        context.actionType
+        context.actionType,
+        synthesizerCredential ? { credential: synthesizerCredential } : undefined
       )
     );
 
