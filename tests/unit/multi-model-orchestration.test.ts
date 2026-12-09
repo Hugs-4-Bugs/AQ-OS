@@ -714,7 +714,7 @@ describe('model-level tracking', () => {
       .map((c: unknown[]) => c[0] as { data?: Record<string, unknown> })
       .find((c) => c.data?.status === 'FAILED');
     expect(failUpdate).toBeDefined();
-    expect(failUpdate!.data!.error).toContain('rate limited hard');
+    expect(failUpdate!.data!.error).toBe('provider_rate_limited');
 
     const failEvent = mockPrisma.executionActivity.create.mock.calls
       .map((c: unknown[]) => (c[0] as { data: { eventType: string; detail?: string } }).data)
