@@ -16,6 +16,7 @@
 import ZAI from 'z-ai-web-dev-sdk';
 import { readZaiGatewayConfigStatus } from './zai-gateway-config';
 import { getCircuitBreaker, BreakerOpenError } from '@/lib/resilience/circuit-breaker';
+import { warn as logWarn } from '@/lib/logger';
 
 // ===== TYPES =====
 
@@ -593,6 +594,20 @@ const PROVIDER_CALL_MAP: Record<ProviderType, typeof callZAI> = {
   local: callLocal,
 };
 
+function summarizeProviderFailure(error: unknown): { failureClass: string; statusCode?: number } {
+  const message = error instanceof Error ? error.message : String(error);
+  const statusMatch = message.match(/(?:status|HTTP)\s*[:=]?\s*(\d{3})/i);
+  const statusCode = statusMatch ? Number(statusMatch[1]) : undefined;
+  const failureClass = statusCode === 401 || statusCode === 403 ? 'authentication'
+    : statusCode === 429 ? 'rate_limited'
+    : statusCode && statusCode >= 500 ? 'provider_server_error'
+    : /timeout|timed out|abort/i.test(message) ? 'timeout'
+    : /network|fetch failed|econn|enotfound/i.test(message) ? 'network'
+    : /not set|missing|not configured|invalid credential/i.test(message) ? 'configuration'
+    : 'provider_error';
+  return { failureClass, ...(statusCode ? { statusCode } : {}) };
+}
+
 // ===== CORE COMPLETION WITH FAILOVER =====
 
 /**
@@ -682,7 +697,7 @@ export async function executeAICompletion(
   } else {
     chain = envChain;
   }
-  const maxRetries = config.retries || AI_CONFIG.maxRetries;
+  const maxRetries = config.retries ?? AI_CONFIG.maxRetries;
   let lastError: string = '';
   let totalRetries = 0;
 
@@ -709,16 +724,18 @@ export async function executeAICompletion(
           timeoutMs: config.timeout || AI_CONFIG.defaultTimeout,
         });
 
+        const timeoutMs = config.timeout || AI_CONFIG.defaultTimeout;
+        let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+        const timeoutPromise = new Promise<never>((_, reject) => {
+          timeoutHandle = setTimeout(
+            () => reject(new Error(`Provider ${provider} timed out after ${timeoutMs}ms`)),
+            timeoutMs
+          );
+        });
         const result = await aiBreaker.exec(() =>
-          Promise.race([
-            caller(request.messages, config),
-            new Promise<never>((_, reject) =>
-              setTimeout(
-                () => reject(new Error(`Provider ${provider} timed out after ${config.timeout}ms`)),
-                config.timeout || AI_CONFIG.defaultTimeout
-              )
-            ),
-          ])
+          Promise.race([caller(request.messages, config), timeoutPromise]).finally(() => {
+            if (timeoutHandle !== undefined) clearTimeout(timeoutHandle);
+          })
         );
 
         const latencyMs = Date.now() - startTime;
@@ -753,9 +770,14 @@ export async function executeAICompletion(
         lastError = error instanceof Error ? error.message : 'Unknown error';
         const latencyMs = Date.now() - startTime;
 
-        console.warn(
-          `[AIProvider] ${provider} attempt ${attempt + 1}/${maxRetries + 1} failed: ${lastError} (${latencyMs}ms)`
-        );
+        logWarn('AI provider attempt failed', { service: 'ai-provider' }, {
+          provider,
+          model: config.model || 'unknown',
+          attempt: attempt + 1,
+          maxAttempts: maxRetries + 1,
+          latencyMs,
+          ...summarizeProviderFailure(error),
+        });
 
         // Record failed usage
         await recordUsage({
@@ -773,10 +795,10 @@ export async function executeAICompletion(
         // this provider — break out of the per-provider retry loop and
         // move on to the next provider in the fallback chain.
         if (error instanceof BreakerOpenError) {
-          console.warn(
-            `[AIProvider] ${provider} circuit breaker is OPEN — skipping remaining retries, ` +
-            `moving to next provider in fallback chain (breaker reopens in ${Math.round(error.retryAfterMs / 1000)}s)`
-          );
+          logWarn('AI provider circuit breaker is open; skipping retries', { service: 'ai-provider' }, {
+            provider,
+            retryAfterMs: error.retryAfterMs,
+          });
           break;
         }
 
