@@ -16,6 +16,8 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+const mockUserAIProviderFindUnique = vi.hoisted(() => vi.fn().mockResolvedValue(null));
+
 // Save and restore process.env between tests
 const ENV_BACKUP: Record<string, string | undefined> = {};
 function setEnv(key: string, value: string | undefined) {
@@ -56,6 +58,7 @@ vi.mock('@/lib/ai/zai-gateway-config', () => ({
 vi.mock('@/lib/db', () => ({
   db: {
     usageTracking: { upsert: vi.fn().mockResolvedValue({}) },
+    userAIProvider: { findUnique: mockUserAIProviderFindUnique },
   },
 }));
 
@@ -69,6 +72,8 @@ const messages = [{ role: 'user' as const, content: 'Hello' }];
 
 describe('Provider routing (no silent Z-AI fallback)', () => {
   beforeEach(() => {
+    vi.clearAllMocks();
+    mockUserAIProviderFindUnique.mockResolvedValue(null);
     // Clear all provider keys before each test
     setEnv('OPENAI_API_KEY', undefined);
     setEnv('ANTHROPIC_API_KEY', undefined);
@@ -166,8 +171,57 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
     const calledUrl = String(fetchSpy.mock.calls[0][0]);
     expect(calledUrl).toContain('generativelanguage.googleapis.com');
     expect(calledUrl).toContain('models/gemini-1.5-flash:generateContent');
-    // Verify the API key was passed in the URL (Gemini uses ?key=)
-    expect(calledUrl).toContain('key=gem-test-key');
+    // API credentials must stay in headers, never query strings or URLs.
+    expect(calledUrl).not.toContain('gem-test-key');
+    const init = fetchSpy.mock.calls[0][1] as RequestInit;
+    const headers = init.headers as Record<string, string>;
+    expect(headers['x-goog-api-key']).toBe('gem-test-key');
+    fetchSpy.mockRestore();
+  });
+
+  it('uses request-scoped user credentials for concurrent calls without mutating process.env', async () => {
+    const { encryptCredential } = await import('@/lib/crypto/encryption');
+    const rows: Record<string, unknown> = {
+      'user-A': {
+        userId: 'user-A', provider: 'openai', status: 'active',
+        encryptedCredential: encryptCredential('sk-user-A-secret-123'),
+      },
+      'user-B': {
+        userId: 'user-B', provider: 'openai', status: 'active',
+        encryptedCredential: encryptCredential('sk-user-B-secret-456'),
+      },
+    };
+    mockUserAIProviderFindUnique.mockImplementation(async (args: { where: { userId_provider: { userId: string } } }) =>
+      rows[args.where.userId_provider.userId] ?? null
+    );
+    setEnv('OPENAI_API_KEY', undefined);
+    const observed: string[] = [];
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const headers = init?.headers as Record<string, string>;
+      observed.push(headers.Authorization);
+      await new Promise(resolve => setTimeout(resolve, 10));
+      return {
+        ok: true,
+        json: async () => ({
+          choices: [{ message: { content: 'isolated response' } }],
+          usage: { total_tokens: 2 },
+          model: 'gpt-4o',
+        }),
+      } as Response;
+    });
+
+    const [a, b] = await Promise.all([
+      executeAICompletion({ messages, config: { provider: 'openai', model: 'gpt-4o', retries: 0 } }, 'user-A', 'test'),
+      executeAICompletion({ messages, config: { provider: 'openai', model: 'gpt-4o', retries: 0 } }, 'user-B', 'test'),
+    ]);
+
+    expect(a.success).toBe(true);
+    expect(b.success).toBe(true);
+    expect(observed.sort()).toEqual([
+      'Bearer sk-user-A-secret-123',
+      'Bearer sk-user-B-secret-456',
+    ]);
+    expect(process.env.OPENAI_API_KEY).toBeUndefined();
     fetchSpy.mockRestore();
   });
 
