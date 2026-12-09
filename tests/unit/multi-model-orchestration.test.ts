@@ -720,7 +720,7 @@ describe('model-level tracking', () => {
       .map((c: unknown[]) => (c[0] as { data: { eventType: string; detail?: string } }).data)
       .find((d) => d.eventType === 'MODEL_FAILED');
     expect(failEvent).toBeDefined();
-    expect(failEvent!.detail).toContain('rate limited hard');
+    expect(failEvent!.detail).toBe('rate_limited');
   });
 });
 
