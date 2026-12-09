@@ -90,7 +90,19 @@ describe('GET /api/integrations/ai-providers/executions', () => {
       },
     ];
     mockFindMany.mockImplementation(async ({ where }: { where: { userId: string } }) =>
-      rows.filter(row => row.userId === where.userId).map(({ userId: _userId, ...row }) => row)
+      rows.filter(row => row.userId === where.userId).map(row => ({
+        id: row.id,
+        provider: row.provider,
+        model: row.model,
+        role: row.role,
+        status: row.status,
+        actionType: row.actionType,
+        attempt: row.attempt,
+        durationMs: row.durationMs,
+        tokensUsed: row.tokensUsed,
+        createdAt: row.createdAt,
+        finishedAt: row.finishedAt,
+      }))
     );
 
     mockAuthUser.id = 'user-a';
