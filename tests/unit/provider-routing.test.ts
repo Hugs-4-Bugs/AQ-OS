@@ -166,8 +166,32 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
     const calledUrl = String(fetchSpy.mock.calls[0][0]);
     expect(calledUrl).toContain('generativelanguage.googleapis.com');
     expect(calledUrl).toContain('models/gemini-1.5-flash:generateContent');
-    // Verify the API key was passed in the URL (Gemini uses ?key=)
-    expect(calledUrl).toContain('key=gem-test-key');
+    // API credentials must not appear in URLs, which are commonly logged.
+    expect(calledUrl).not.toContain('gem-test-key');
+    const init = fetchSpy.mock.calls[0][1] as RequestInit;
+    expect((init.headers as Record<string, string>)['x-goog-api-key']).toBe('gem-test-key');
+    fetchSpy.mockRestore();
+  });
+
+  it('uses a request-scoped Gemini credential without mutating process.env', async () => {
+    setEnv('GEMINI_API_KEY', undefined);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        candidates: [{ content: { parts: [{ text: 'Request scoped response' }] } }],
+        usageMetadata: { promptTokenCount: 2, candidatesTokenCount: 2 },
+        modelVersion: 'gemini-test',
+      }),
+    } as Response);
+    const result = await executeAICompletion({
+      messages,
+      config: { provider: 'gemini', model: 'gemini-test', credential: 'per-user-secret' },
+    }, 'user-a', 'request-scope-test');
+    expect(result.success).toBe(true);
+    expect(process.env.GEMINI_API_KEY).toBeUndefined();
+    const init = fetchSpy.mock.calls[0][1] as RequestInit;
+    expect((init.headers as Record<string, string>)['x-goog-api-key']).toBe('per-user-secret');
+    expect(String(fetchSpy.mock.calls[0][0])).not.toContain('per-user-secret');
     fetchSpy.mockRestore();
   });
 
