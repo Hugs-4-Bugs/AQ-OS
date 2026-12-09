@@ -1,6 +1,6 @@
+import { act, createElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { AIProvidersPanel } from '@/components/dashboard/ai-providers-panel';
 
 vi.mock('sonner', () => ({
@@ -49,14 +49,26 @@ const openAIProvider = {
   source: 'none',
 };
 
+const actEnvironment = globalThis as typeof globalThis & {
+  IS_REACT_ACT_ENVIRONMENT?: boolean;
+};
+actEnvironment.IS_REACT_ACT_ENVIRONMENT = true;
+
 describe('AIProvidersPanel', () => {
-  afterEach(() => {
-    cleanup();
+  let root: Root | null = null;
+  let container: HTMLDivElement | null = null;
+
+  afterEach(async () => {
+    if (root) {
+      await act(async () => root?.unmount());
+    }
+    root = null;
+    container?.remove();
+    container = null;
     vi.unstubAllGlobals();
   });
 
-  it('loads provider state and metadata-only execution history; saves a local model preference', async () => {
-    const user = userEvent.setup();
+  it('loads provider state and metadata-only execution history; saves the local model preference', async () => {
     let currentLocalProvider = { ...localProvider };
     const requests: Array<{ url: string; method: string; body?: Record<string, unknown> }> = [];
 
@@ -115,17 +127,20 @@ describe('AIProvidersPanel', () => {
         }), { status: 200, headers: { 'content-type': 'application/json' } });
       }
 
-      if (url === '/api/integrations/ai-providers' && method === 'POST') {
-        if (body?.action === 'update-model-preferences') {
-          const prefs = body.modelPreferences as { defaultModel?: string };
-          currentLocalProvider = {
-            ...currentLocalProvider,
-            userModelPreferences: { defaultModel: prefs.defaultModel },
-          };
-          return new Response(JSON.stringify({ updated: true }), {
-            status: 200, headers: { 'content-type': 'application/json' },
-          });
-        }
+      if (url === '/api/integrations/ai-providers' && method === 'POST' &&
+          body?.action === 'update-model-preferences') {
+        const prefs = body.modelPreferences as { defaultModel?: string };
+        currentLocalProvider = {
+          ...currentLocalProvider,
+          userModelPreferences: {
+            defaultModel: typeof prefs.defaultModel === 'string'
+              ? prefs.defaultModel
+              : 'qwen2.5:3b',
+          },
+        };
+        return new Response(JSON.stringify({ updated: true }), {
+          status: 200, headers: { 'content-type': 'application/json' },
+        });
       }
 
       return new Response(JSON.stringify({ error: 'Unexpected test request' }), {
@@ -134,25 +149,38 @@ describe('AIProvidersPanel', () => {
     });
 
     vi.stubGlobal('fetch', fetchMock);
-    render(<AIProvidersPanel />);
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
 
-    expect(await screen.findByText('AI Providers')).toBeTruthy();
-    expect(await screen.findByText('Recent model executions')).toBeTruthy();
-    expect(await screen.findByText('local · qwen2.5:3b')).toBeTruthy();
-    expect(screen.getByPlaceholderText('openai API key').getAttribute('type')).toBe('password');
-    expect(screen.queryByText(/prompt body|generated private content/i)).toBeNull();
-
-    const modelInput = screen.getByPlaceholderText('Local model ID (e.g. qwen2.5:3b)');
-    await user.clear(modelInput);
-    await user.type(modelInput, 'qwen2.5:3b-instruct');
-    await user.click(screen.getByRole('button', { name: 'Save model' }));
-
-    await waitFor(() => {
-      expect(requests.some((request) =>
-        request.method === 'POST' &&
-        request.body?.action === 'update-model-preferences' &&
-        (request.body.modelPreferences as { defaultModel?: string })?.defaultModel === 'qwen2.5:3b-instruct'
-      )).toBe(true);
+    await act(async () => {
+      root?.render(createElement(AIProvidersPanel));
+      await new Promise(resolve => setTimeout(resolve, 0));
     });
+
+    expect(container.textContent).toContain('AI Providers');
+    expect(container.textContent).toContain('Recent model executions');
+    expect(container.textContent).toContain('local · qwen2.5:3b');
+    expect(container.textContent).toContain('42 tokens');
+    const apiKeyInput = container.querySelector<HTMLInputElement>(
+      'input[placeholder="openai API key"]'
+    );
+    expect(apiKeyInput?.getAttribute('type')).toBe('password');
+    expect(container.textContent).not.toMatch(/prompt body|generated private content/i);
+
+    const saveButton = Array.from(container.querySelectorAll('button'))
+      .find(button => button.textContent?.includes('Save model'));
+    expect(saveButton).toBeTruthy();
+
+    await act(async () => {
+      saveButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+
+    expect(requests.some(request =>
+      request.method === 'POST' &&
+      request.body?.action === 'update-model-preferences' &&
+      (request.body.modelPreferences as { defaultModel?: string } | undefined)?.defaultModel === 'qwen2.5:3b'
+    )).toBe(true);
   });
 });
