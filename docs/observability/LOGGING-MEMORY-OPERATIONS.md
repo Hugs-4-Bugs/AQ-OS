@@ -64,6 +64,10 @@ Memory metrics and alerts compare `heapUsed` against Node/V8's `heap_size_limit`
 
 The hysteresis prevents alert flapping near a single threshold. It does not replace load testing or prove a memory leak has been fixed.
 
+## Notification polling
+
+The notification bell is mounted in multiple shell locations. Initial notification fetches are throttled across instances, and the 30-second polling fallback is reference-counted so there is only one active poller per browser session rather than one timer per mounted bell. The SSE connection remains the primary real-time path; polling is retained as a fallback.
+
 ## Optional alert delivery
 
 Telegram and WhatsApp are optional delivery channels. When a channel is not configured, the delivery audit records `not configured` without emitting a repeated error for every alert. Once configured, actual delivery failures remain logged with bounded summaries.
