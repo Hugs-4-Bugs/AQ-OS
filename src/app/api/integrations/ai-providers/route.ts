@@ -31,6 +31,7 @@ import {
   connectUserAIProvider,
   disconnectUserAIProvider,
   listUserAIProviders,
+  updateUserAIProviderModelPreferences,
 } from '@/lib/ai/user-ai-provider-service';
 import { readZaiGatewayConfigStatus } from '@/lib/ai/zai-gateway-config';
 
@@ -70,6 +71,27 @@ export async function POST(request: NextRequest) {
       } catch (err) {
         return NextResponse.json({
           error: err instanceof Error ? err.message : 'connect failed',
+        }, { status: 400 });
+      }
+    }
+
+    if (action === 'update-model-preferences') {
+      const preferences = body.modelPreferences as
+        | { defaultModel?: string; allowedModels?: string[] }
+        | undefined;
+      if (!preferences || (preferences.defaultModel === undefined && preferences.allowedModels === undefined)) {
+        return NextResponse.json({ error: 'modelPreferences.defaultModel or allowedModels is required' }, { status: 400 });
+      }
+      try {
+        const row = await updateUserAIProviderModelPreferences({
+          userId: user.id,
+          provider,
+          modelPreferences: preferences,
+        });
+        return NextResponse.json({ updated: true, provider: row });
+      } catch (err) {
+        return NextResponse.json({
+          error: err instanceof Error ? err.message : 'model preference update failed',
         }, { status: 400 });
       }
     }
