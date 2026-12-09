@@ -66,6 +66,36 @@ describe('Ops Alerting Dispatcher', () => {
     expect(isAcknowledged('ack-test-key')).toBe(false);
   });
 
+  it('does not emit repeated errors when optional alert channels are not configured', async () => {
+    const keys = [
+      'ALERT_TELEGRAM_BOT_TOKEN', 'ALERT_TELEGRAM_CHAT_ID',
+      'ALERT_WHATSAPP_TOKEN', 'ALERT_WHATSAPP_PHONE_ID', 'ALERT_WHATSAPP_RECIPIENT',
+    ];
+    const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+    for (const key of keys) delete process.env[key];
+    const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    vi.useFakeTimers();
+    try {
+      const payload = samplePayload({ severity: 'critical', dedupKey: 'optional-channels-unset' });
+      expect(checkEscalation(payload)).toBe(false);
+      vi.setSystemTime(Date.now() + 31 * 60 * 1000);
+      expect(checkEscalation(payload)).toBe(true);
+      await vi.waitFor(() => expect(getDeliveryAudit().length).toBe(1));
+      expect(sendOpsAlertToTelegram).not.toHaveBeenCalled();
+      expect(sendOpsAlertToWhatsApp).not.toHaveBeenCalled();
+      expect(stderrSpy).not.toHaveBeenCalled();
+      expect(getDeliveryAudit()[0].telegram?.error).toBe('not configured');
+      expect(getDeliveryAudit()[0].whatsapp?.error).toBe('not configured');
+    } finally {
+      vi.useRealTimers();
+      stderrSpy.mockRestore();
+      for (const key of keys) {
+        if (previous[key] === undefined) delete process.env[key];
+        else process.env[key] = previous[key];
+      }
+    }
+  });
+
   it('escalation re-dispatches after 30 min', () => {
     const r1 = checkEscalation(samplePayload({ dedupKey: 'esc-test' }));
     expect(r1).toBe(false);
