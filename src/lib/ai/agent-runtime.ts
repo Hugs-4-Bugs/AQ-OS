@@ -189,7 +189,7 @@ export async function runAgent(opts: AgentRunOptions): Promise<AgentRunResult> {
   // gateway configuration; other adapters receive an explicit credential.
   let apiKey: string | undefined;
   let credentialSource: 'user' | 'platform' | undefined;
-  if (agent.provider !== 'z-ai') {
+  if (modelStrategy.strategy === 'single' && agent.provider !== 'z-ai') {
     try {
       const resolved = await resolveProviderApiKey(opts.userId, agent.provider);
       apiKey = resolved.apiKey;
