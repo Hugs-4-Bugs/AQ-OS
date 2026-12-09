@@ -128,7 +128,7 @@ export async function logExecutionActivity(
         detail: boundedActivityDetail([
           params.detail ? boundedActivityDetail(params.detail) : null,
           params.metadata ? `metadata=${boundedActivityMetadata(params.metadata)}` : null,
-        ].filter(Boolean).join('\\n') || '') || null,
+        ].filter(Boolean).join(' | ') || '') || null,
         userId: params.userId,
       },
     });
