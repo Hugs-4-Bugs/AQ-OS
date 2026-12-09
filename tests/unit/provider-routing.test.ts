@@ -32,6 +32,10 @@ function restoreEnv() {
 }
 
 const mockHasConsent = vi.hoisted(() => vi.fn().mockResolvedValue(true));
+const mockCheckConsent = vi.hoisted(() => vi.fn().mockResolvedValue({
+  granted: true, purpose: 'ai_data_usage', status: 'granted',
+}));
+const mockRequireConsent = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 
 // Mock ZAI SDK so we can detect if any provider silently falls back to Z-AI.
 vi.mock('z-ai-web-dev-sdk', () => ({
@@ -63,6 +67,8 @@ vi.mock('@/lib/db', () => ({
 
 vi.mock('@/lib/compliance/consent-enforcement', () => ({
   hasConsent: mockHasConsent,
+  checkConsent: mockCheckConsent,
+  requireConsent: mockRequireConsent,
 }));
 
 import { executeAICompletion } from '@/lib/ai/ai-provider';
@@ -75,6 +81,10 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
   beforeEach(() => {
     _resetAllBreakers();
     mockHasConsent.mockResolvedValue(true);
+    mockCheckConsent.mockResolvedValue({
+      granted: true, purpose: 'ai_data_usage', status: 'granted',
+    });
+    mockRequireConsent.mockResolvedValue(undefined);
     vi.mocked(db.usageTracking.upsert).mockResolvedValue({} as never);
     // Clear all provider keys before each test
     setEnv('OPENAI_API_KEY', undefined);
