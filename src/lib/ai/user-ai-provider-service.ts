@@ -91,6 +91,48 @@ export async function connectUserAIProvider(params: {
 }
 
 /**
+ * Update non-secret model preferences without requiring the user to resubmit
+ * or expose their encrypted provider credential.
+ */
+export async function updateUserAIProviderModelPreferences(params: {
+  userId: string;
+  provider: string;
+  modelPreferences: { defaultModel?: string; allowedModels?: string[] };
+}): Promise<UserAIProviderRow> {
+  const { userId, provider, modelPreferences } = params;
+  if (!userId || !PROVIDER_ENV_KEYS[provider]) throw new Error('Unknown provider or missing userId');
+
+  const defaultModel = modelPreferences.defaultModel?.trim();
+  if (defaultModel && (defaultModel.length === 0 || defaultModel.length > 160)) {
+    throw new Error('defaultModel must be between 1 and 160 characters');
+  }
+  const allowedModels = modelPreferences.allowedModels;
+  if (allowedModels && (
+    !Array.isArray(allowedModels) ||
+    allowedModels.length > 100 ||
+    allowedModels.some((model) => typeof model !== 'string' || model.length === 0 || model.length > 160)
+  )) {
+    throw new Error('allowedModels must contain at most 100 model IDs of 1–160 characters');
+  }
+
+  const existing = await db.userAIProvider.findUnique({
+    where: { userId_provider: { userId, provider } },
+  });
+  if (!existing) throw new Error('Connect this provider before updating its model preferences');
+
+  const updated = await db.userAIProvider.update({
+    where: { userId_provider: { userId, provider } },
+    data: {
+      modelPreferences: JSON.stringify({
+        ...(defaultModel ? { defaultModel } : {}),
+        ...(allowedModels ? { allowedModels: Array.from(new Set(allowedModels)) } : {}),
+      }),
+    },
+  });
+  return toApiShape(updated);
+}
+
+/**
  * Disconnect (delete) a user's AI provider credential.
  * Removes the encrypted credential entirely.
  */
