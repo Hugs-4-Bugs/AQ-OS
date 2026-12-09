@@ -441,6 +441,41 @@ describe('model-discovery service', () => {
     expect(mockDb.userAIProvider.findUnique).not.toHaveBeenCalled();
   });
 
+  it('sends Gemini model-discovery credentials in a header, never the URL', async () => {
+    const { encryptCredential } = await import('@/lib/crypto/encryption');
+    mockDb.userAIProvider.findUnique.mockResolvedValue({
+      id: 'uap-gemini', userId: 'test-user-gemini', provider: 'gemini',
+      encryptedCredential: encryptCredential('gemini-test-key-123456789'),
+      status: 'active',
+    });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({
+        models: [{
+          name: 'models/gemini-2.5-flash',
+          displayName: 'Gemini 2.5 Flash',
+          supportedGenerationMethods: ['generateContent'],
+          inputTokenLimit: 1000000,
+          outputTokenLimit: 8192,
+        }],
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    );
+
+    const { discoverModelsForProvider } = await import('@/lib/ai/model-discovery');
+    const result = await discoverModelsForProvider({
+      userId: 'test-user-gemini',
+      provider: 'gemini',
+    });
+
+    expect(result.source).toBe('live');
+    expect(result.exercisedCredential).toBe(true);
+    expect(result.models).toHaveLength(1);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [requestUrl, requestInit] = fetchSpy.mock.calls[0];
+    expect(String(requestUrl)).toBe('https://generativelanguage.googleapis.com/v1beta/models');
+    expect(String(requestUrl)).not.toContain('gemini-test-key-123456789');
+    expect((requestInit?.headers as Record<string, string>)['x-goog-api-key']).toBe('gemini-test-key-123456789');
+  });
+
   it('returns source=none when credential cannot be resolved for live provider', async () => {
     mockDb.userAIProvider.findUnique.mockResolvedValue(null);
 
