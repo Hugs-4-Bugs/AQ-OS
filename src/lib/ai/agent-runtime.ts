@@ -72,6 +72,7 @@ import type { ToolContext } from '@/lib/ai/agent-tools';
 import { evaluateAuthorization, authorizeAndInvokeTool, type AgentToolAuthContext } from '@/lib/ai/agent-authz';
 import { escalateApproval } from '@/lib/ai/approval-escalation';
 import { executeAICompletion } from '@/lib/ai/ai-provider';
+import { debug as logDebug } from '@/lib/logger';
 import { resolveProviderApiKey, markProviderInvalid } from '@/lib/ai/user-ai-provider-service';
 import {
   appendMemoryScoped,
@@ -498,7 +499,10 @@ export async function runAgent(opts: AgentRunOptions): Promise<AgentRunResult> {
         invocationId: run.id,
         log: (event) => {
           // Authorization details can contain user-supplied tool arguments.
-          console.info('[AgentRun]', run.id, String(event).slice(0, 120));
+          logDebug('Agent authorization event', { service: 'agent-runtime' }, {
+            runId: run.id,
+            event: String(event).slice(0, 120),
+          });
         },
       };
 
