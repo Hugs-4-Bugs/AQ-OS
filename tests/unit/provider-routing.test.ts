@@ -241,6 +241,7 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
       ),
     ]);
 
+    expect(mockHasConsent).toHaveBeenCalledTimes(2);
     expect(userA.success, userA.error).toBe(true);
     expect(userB.success, userB.error).toBe(true);
     expect(observed.sort()).toEqual(['user-A-secret', 'user-B-secret']);
