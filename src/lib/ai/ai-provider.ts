@@ -511,10 +511,10 @@ async function callGemini(
       parts: [{ text: m.content }],
     }));
 
-  const url = `${baseUrl}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const url = `${baseUrl}/models/${encodeURIComponent(model)}:generateContent`;
   const response = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
     body: JSON.stringify({
       contents,
       ...(systemMessage ? { systemInstruction: { parts: [{ text: systemMessage }] } } : {}),
