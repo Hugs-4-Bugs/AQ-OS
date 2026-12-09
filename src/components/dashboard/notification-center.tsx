@@ -743,7 +743,7 @@ function NotificationCenter() {
 
 
   // Fetch real notifications from API on mount. Initial items are added to the
-  // store AND to seenNotifIdsRef so they don't trigger toast popups on the
+  // store AND to the shared seen-ID set so they don't trigger toast popups on the
   // first polling cycle (only polling-detected new notifications toast).
   useEffect(() => {
     if (initialized.current) return;
