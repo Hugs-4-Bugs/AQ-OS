@@ -33,8 +33,8 @@ import {
 // CONFIGURATION
 // ═══════════════════════════════════════════════════════════════════
 
-const OTEL_ENABLED = process.env.OTEL_ENABLED !== 'false'; // enabled by default
-const OTEL_EXPORTER = process.env.OTEL_EXPORTER || 'console'; // 'console' | 'otlp'
+const OTEL_EXPORTER = process.env.OTEL_EXPORTER || 'none'; // 'none' | 'console' | 'otlp'
+const OTEL_ENABLED = process.env.OTEL_ENABLED === 'true' && ['console', 'otlp'].includes(OTEL_EXPORTER);
 const OTEL_EXPORTER_OTLP_ENDPOINT = process.env.OTEL_EXPORTER_OTLP_ENDPOINT || 'http://localhost:4318';
 const SERVICE_NAME = process.env.OTEL_SERVICE_NAME || 'acquisitionos';
 const SERVICE_VERSION = process.env.npm_package_version || '0.2.0';
@@ -66,7 +66,7 @@ function initializeTracing(): void {
           url: `${OTEL_EXPORTER_OTLP_ENDPOINT}/v1/traces`,
           headers: {},
         })
-      : new ConsoleSpanExporter();
+      : OTEL_EXPORTER === 'console' ? new ConsoleSpanExporter() : undefined;
 
     // Configure metric exporter
     const metricExporter = OTEL_EXPORTER === 'otlp'
@@ -89,7 +89,7 @@ function initializeTracing(): void {
     // Create SDK instance
     sdk = new NodeSDK({
       resource,
-      traceExporter,
+      ...(traceExporter ? { traceExporter } : {}),
       metricReader,
       instrumentations: [
         getNodeAutoInstrumentations({
