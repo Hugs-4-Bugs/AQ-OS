@@ -76,14 +76,16 @@ const MAX_MEMORY_QUERY_ITEMS = 100;
 
 function truncateUtf8Bytes(value: string, maxBytes: number): string {
   if (Buffer.byteLength(value, 'utf8') <= maxBytes) return value;
+  const suffix = '\n[TRUNCATED: memory item byte limit]';
+  const contentBudget = Math.max(0, maxBytes - Buffer.byteLength(suffix, 'utf8'));
   let low = 0;
   let high = value.length;
   while (low < high) {
     const mid = Math.ceil((low + high) / 2);
-    if (Buffer.byteLength(value.slice(0, mid), 'utf8') <= maxBytes - 24) low = mid;
+    if (Buffer.byteLength(value.slice(0, mid), 'utf8') <= contentBudget) low = mid;
     else high = mid - 1;
   }
-  return value.slice(0, low) + '\n[TRUNCATED: memory item byte limit]';
+  return value.slice(0, low) + suffix;
 }
 
 // ─── Public API ────────────────────────────────────────────────────────
