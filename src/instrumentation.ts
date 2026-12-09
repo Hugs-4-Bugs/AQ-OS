@@ -273,13 +273,12 @@ export async function register() {
     // Wires up the existing tracing.ts which was defined but never called.
     // Without this, the OTel Collector container receives NO telemetry.
     try {
-      if (process.env.OTEL_ENABLED !== 'false') {
+      const otelEnabled = process.env.OTEL_ENABLED === 'true';
+      const otelExporter = process.env.OTEL_EXPORTER || 'none';
+      if (otelEnabled && (otelExporter === 'otlp' || otelExporter === 'console')) {
         const { initializeTracing } = await import('@/lib/observability/tracing');
         initializeTracing();
-        console.warn(
-          `[instrumentation] OpenTelemetry initialized (exporter=${process.env.OTEL_EXPORTER || 'console'}, ` +
-          `endpoint=${process.env.OTEL_EXPORTER_OTLP_ENDPOINT || 'http://localhost:4318'})`
-        );
+        console.info(`[instrumentation] OpenTelemetry enabled (exporter=${otelExporter})`);
       }
     } catch (otelErr) {
       console.error(
