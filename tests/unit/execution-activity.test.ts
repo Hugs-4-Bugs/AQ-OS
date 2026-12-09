@@ -102,15 +102,37 @@ describe('logExecutionActivity', () => {
     })).resolves.toBeUndefined();
   });
 
-  it('logs a warning on DB failure (non-fatal)', async () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    mockPrisma.executionActivity.create.mockRejectedValue(new Error('table missing'));
+  it('logs a bounded warning on DB failure without exposing raw error detail', async () => {
+    const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    mockPrisma.executionActivity.create.mockRejectedValue(new Error('table missing with private payload'));
     await logExecutionActivity({ eventType: 'RUN_FAILED', userId: 'u1' });
-    expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining('[ExecutionActivity]'),
-      expect.any(String)
-    );
-    warnSpy.mockRestore();
+    expect(stderrSpy).toHaveBeenCalled();
+    const output = String(stderrSpy.mock.calls[0][0]);
+    expect(output).toContain('Execution activity persistence failed');
+    expect(output).not.toContain('private payload');
+    stderrSpy.mockRestore();
+  });
+
+  it('redacts sensitive metadata and caps persisted detail size', async () => {
+    await logExecutionActivity({
+      eventType: 'MODEL_FAILED',
+      userId: 'u1',
+      detail: 'Bearer top-secret ' + 'x'.repeat(12000),
+      metadata: {
+        provider: 'gemini',
+        model: 'gemini-test',
+        prompt: 'private customer prompt',
+        apiKey: 'secret-api-key',
+        durationMs: 123,
+      },
+    });
+    const detail = mockPrisma.executionActivity.create.mock.calls[0][0].data.detail as string;
+    expect(Buffer.byteLength(detail, 'utf8')).toBeLessThanOrEqual(4 * 1024);
+    expect(detail).not.toContain('top-secret');
+    expect(detail).not.toContain('private customer prompt');
+    expect(detail).not.toContain('secret-api-key');
+    expect(detail).toContain('gemini-test');
+    expect(detail).toContain('[REDACTED]');
   });
 });
 
