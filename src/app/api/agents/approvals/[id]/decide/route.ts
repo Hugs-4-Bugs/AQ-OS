@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
 import { authorizeAndInvokeTool, type AgentToolAuthContext } from '@/lib/ai/agent-authz';
+import { debug as logDebug } from '@/lib/logger';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   return withAuth(request, async (user) => {
@@ -86,7 +87,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       approvalPolicy: 'autonomous', // already approved — no further approval needed
       permissionCategoriesJson: (agent as { permissionCategories?: string | null }).permissionCategories ?? null,
       invocationId: `approval:${approval.id}`,
-      log: (event, details) => console.log(`[Approval ${approval.id}] ${event}`, details || ''),
+      log: (event) => logDebug('Approval authorization event', { service: 'agent-approval' }, {
+        approvalId: approval.id,
+        event: String(event).slice(0, 120),
+      }),
     };
 
     const toolResult = await authorizeAndInvokeTool(approval.toolName, toolInput, authzCtx);
