@@ -153,6 +153,21 @@ describe('UserAIProvider resolution order', () => {
     await expect(resolveProviderApiKey('user-1', 'openai')).rejects.toThrow(ExplicitProviderUnavailableError);
   });
 
+  it('fails closed when an active user credential is undecryptable, even if a platform key exists', async () => {
+    process.env.OPENAI_API_KEY = 'sk-platform-key-12345';
+    mockDb.userAIProvider.findUnique.mockResolvedValueOnce({
+      id: 'uap-corrupt',
+      userId: 'user-1',
+      provider: 'openai',
+      encryptedCredential: 'not-a-valid-encrypted-payload',
+      status: 'active',
+    });
+
+    const { resolveProviderApiKey } = await import('@/lib/ai/user-ai-provider-service');
+    await expect(resolveProviderApiKey('user-1', 'openai')).rejects.toThrow(/cannot be decrypted/i);
+    delete process.env.OPENAI_API_KEY;
+  });
+
   it('isolates credentials per user — user A cannot read user B credentials', async () => {
     const { encryptCredential } = await import('@/lib/crypto/encryption');
     const userBKey = 'sk-user-B-key-12345';
