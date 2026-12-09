@@ -12,8 +12,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   return withAuth(request, async (user) => {
     const { id } = await params;
     let body: Record<string, unknown> = {};
-    try { body = await request.json(); }
-    catch { /* allow empty body */ }
+    try {
+      const parsed: unknown = await request.json();
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return NextResponse.json({ error: 'Request body must be a JSON object' }, { status: 400 });
+      }
+      body = parsed as Record<string, unknown>;
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+    }
 
     // Explicit graph mode exposes bounded multi-agent execution through the
     // authenticated product API. Task definitions are treated as untrusted input.
@@ -33,6 +40,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       }
       const allowedModes: OrchestrationMode[] = ['SINGLE', 'SEQUENTIAL', 'PARALLEL', 'FALLBACK'];
       const tasks: AgentTask[] = [];
+      const taskIds = new Set<string>();
+      let totalPromptChars = 0;
       for (const [index, raw] of rawTasks.entries()) {
         if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
           return NextResponse.json({ error: `Task ${index} must be an object` }, { status: 400 });
@@ -57,6 +66,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         if (models.some((model) => model === null)) {
           return NextResponse.json({ error: `Task ${index} contains an invalid provider/model slot` }, { status: 400 });
         }
+        if (taskIds.has(task.id as string)) {
+          return NextResponse.json({ error: `Duplicate task id: ${String(task.id)}` }, { status: 400 });
+        }
+        taskIds.add(task.id as string);
+        totalPromptChars += (task.basePrompt as string).length;
+        if (totalPromptChars > 24000) {
+          return NextResponse.json({ error: 'Combined graph prompts exceed the 24,000-character limit' }, { status: 413 });
+        }
         const dependsOn = task.dependsOn === undefined ? [] : task.dependsOn;
         if (!Array.isArray(dependsOn) || dependsOn.length > 8 || dependsOn.some((dep) => typeof dep !== 'string')) {
           return NextResponse.json({ error: `Task ${index} has invalid dependencies` }, { status: 400 });
@@ -74,11 +91,48 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
             : undefined,
         });
       }
+      for (const task of tasks) {
+        const unknownDependency = (task.dependsOn ?? []).find((dependency) => !taskIds.has(dependency));
+        if (unknownDependency) {
+          return NextResponse.json({ error: `Task ${task.id} depends on unknown task ${unknownDependency}` }, { status: 400 });
+        }
+      }
+
+      let executionId = randomUUID();
+      if (typeof body.executionId === 'string') {
+        const ownedExecution = await db.workflowExecution.findFirst({
+          where: { id: body.executionId, userId: user.id },
+          select: { id: true },
+        });
+        if (!ownedExecution) {
+          return NextResponse.json({ error: 'Workflow execution not found or not owned by caller' }, { status: 404 });
+        }
+        executionId = ownedExecution.id;
+      }
+
+      let leadId: string | null = null;
+      if (typeof body.leadId === 'string') {
+        const ownedLead = await db.lead.findFirst({
+          where: { id: body.leadId, userId: user.id },
+          select: { id: true },
+        });
+        if (!ownedLead) {
+          return NextResponse.json({ error: 'Lead not found or not owned by caller' }, { status: 404 });
+        }
+        leadId = ownedLead.id;
+      }
+
+      if (body.synthesizerModel !== undefined &&
+          (typeof body.synthesizerModel !== 'string' || body.synthesizerModel.length > 160)) {
+        return NextResponse.json({ error: 'Invalid synthesizerModel' }, { status: 400 });
+      }
+
       const result = await executeAgentGraph(tasks, {
         parent: {
-          executionId: typeof body.executionId === 'string' ? body.executionId : randomUUID(),
-          runId: typeof body.runId === 'string' ? body.runId : undefined,
-          leadId: typeof body.leadId === 'string' ? body.leadId : null,
+          executionId,
+          // Standalone graph runs are not attached to arbitrary caller-supplied run IDs.
+          runId: undefined,
+          leadId,
           stepName: 'manual-agent-graph',
           userId: user.id,
           actionType: 'agent:graph',
