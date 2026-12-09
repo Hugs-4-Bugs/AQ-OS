@@ -71,15 +71,20 @@ export interface ExecutionActivityRecord {
 
 const MAX_ACTIVITY_DETAIL_BYTES = 4 * 1024;
 const MAX_ACTIVITY_METADATA_BYTES = 2 * 1024;
-const SENSITIVE_ACTIVITY_KEY = /api.?key|credential|secret|password|authorization|prompt|content|raw.?response|headers|tool.?input|tool.?output|access.?token|refresh.?token|stack/i;
+const SAFE_ACTIVITY_METADATA_KEYS = new Set([
+  'provider', 'model', 'attempt', 'maxAttempts', 'durationMs', 'latencyMs',
+  'tokensUsed', 'status', 'fromStatus', 'toStatus', 'errorCode', 'reasonCode',
+  'httpStatus', 'correlationId', 'stepName', 'source', 'count', 'checked',
+  'advanced', 'processed', 'failed', 'retried', 'duplicates', 'skipped',
+  'skippedInFlight', 'triggered', 'expired', 'queueDepth',
+]);
 
 function boundedActivityMetadata(metadata: Record<string, unknown>): string {
   const safe: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(metadata).slice(0, 30)) {
-    if (SENSITIVE_ACTIVITY_KEY.test(key)) safe[key] = '[REDACTED]';
-    else if (typeof value === 'string') safe[key] = value.slice(0, 300);
+  for (const [key, value] of Object.entries(metadata)) {
+    if (!SAFE_ACTIVITY_METADATA_KEYS.has(key)) continue;
+    if (typeof value === 'string') safe[key] = value.replace(/[\r\n]/g, ' ').slice(0, 120);
     else if (typeof value === 'number' || typeof value === 'boolean' || value === null) safe[key] = value;
-    else safe[key] = '[OMITTED]';
   }
   const serialized = JSON.stringify(safe);
   return Buffer.byteLength(serialized, 'utf8') <= MAX_ACTIVITY_METADATA_BYTES
@@ -88,18 +93,19 @@ function boundedActivityMetadata(metadata: Record<string, unknown>): string {
 }
 
 function boundedActivityDetail(value: string): string {
-  const sanitized = value
-    .replace(/(Bearer\s+)[A-Za-z0-9._~+\/-]+=*/gi, '$1[REDACTED]')
-    .replace(/([?&](?:key|api_key|token|access_token)=)[^&\s]+/gi, '$1[REDACTED]');
-  if (Buffer.byteLength(sanitized, 'utf8') <= MAX_ACTIVITY_DETAIL_BYTES) return sanitized;
-  let low = 0;
-  let high = sanitized.length;
-  while (low < high) {
-    const mid = Math.ceil((low + high) / 2);
-    if (Buffer.byteLength(sanitized.slice(0, mid), 'utf8') <= MAX_ACTIVITY_DETAIL_BYTES - 24) low = mid;
-    else high = mid - 1;
-  }
-  return sanitized.slice(0, low) + '\n[TRUNCATED]';
+  const lower = value.toLowerCase();
+  if (/insufficient credits/.test(lower)) return 'insufficient_credits';
+  if (/timeout|timed out/.test(lower)) return 'timeout';
+  if (/cancel/.test(lower)) return 'cancelled';
+  if (/unauthoriz|permission denied|forbidden/.test(lower)) return 'authorization_denied';
+  if (/not found/.test(lower)) return 'not_found';
+  if (/rate.?limit|\b429\b/.test(lower)) return 'rate_limited';
+  if (/network|fetch failed|econn|enotfound/.test(lower)) return 'network_error';
+  if (/invalid|validation/.test(lower)) return 'validation_error';
+  if (/manual/.test(lower)) return 'manual_trigger';
+  // Free-form details can contain prompts, outputs, tool arguments or raw
+  // provider bodies. Keep only a reason code, never persist the raw text.
+  return 'detail_omitted';
 }
 
 // ===== Logging (best-effort — never throws) =====
@@ -125,10 +131,12 @@ export async function logExecutionActivity(
         eventType: params.eventType,
         fromStatus: params.fromStatus || null,
         toStatus: params.toStatus || null,
-        detail: boundedActivityDetail([
-          params.detail ? boundedActivityDetail(params.detail) : null,
-          params.metadata ? `metadata=${boundedActivityMetadata(params.metadata)}` : null,
-        ].filter(Boolean).join(' | ') || '') || null,
+        detail: params.detail || params.metadata
+          ? [
+              params.detail ? boundedActivityDetail(params.detail) : null,
+              params.metadata ? `metadata=${boundedActivityMetadata(params.metadata)}` : null,
+            ].filter(Boolean).join(' | ').slice(0, MAX_ACTIVITY_DETAIL_BYTES)
+          : null,
         userId: params.userId,
       },
     });
