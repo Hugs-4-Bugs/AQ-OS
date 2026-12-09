@@ -24,6 +24,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { executeAICompletion, type AIProviderConfig } from '@/lib/ai/ai-provider';
+import { resolveProviderApiKey } from '@/lib/ai/user-ai-provider-service';
 import { withAiRateLimitRetry } from '@/lib/workflow-ai-retry';
 import { logExecutionActivity } from '@/lib/execution-activity';
 import {
@@ -208,8 +209,13 @@ export async function synthesizeResults(
     userId: context.userId,
   }).catch(() => {});
 
-  // Invoke synthesizer through the canonical provider abstraction
+  // Resolve the synthesizer's own credential in this request scope.
   try {
+    const synthesizerCredential = input.synthesizerProvider && input.synthesizerProvider !== 'z-ai'
+      ? (await resolveProviderApiKey(context.userId, input.synthesizerProvider)).apiKey
+      : undefined;
+
+    // Invoke synthesizer through the canonical provider abstraction
     const completion = await withAiRateLimitRetry(() =>
       executeAICompletion(
         {
@@ -218,6 +224,7 @@ export async function synthesizeResults(
             provider:
               (input.synthesizerProvider as AIProviderConfig['provider'] | undefined) ?? 'z-ai',
             model: input.synthesizerModel,
+            credential: synthesizerCredential,
           },
         },
         context.userId,
