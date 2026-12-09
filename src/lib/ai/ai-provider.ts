@@ -29,7 +29,15 @@ export interface AIProviderConfig {
   temperature?: number;
   timeout?: number;
   retries?: number;
-  /** Request-scoped secret or local endpoint; never persist or log. */
+}
+
+/** Internal adapter config; credential is never accepted in a client request body. */
+interface ProviderRuntimeConfig extends AIProviderConfig {
+  credential?: string;
+}
+
+/** Server-only, request-scoped credential passed separately from user configuration. */
+export interface AIProviderExecutionOptions {
   credential?: string;
 }
 
@@ -215,7 +223,7 @@ async function recordUsage(params: {
 
 async function callZAI(
   messages: AIMessage[],
-  config: AIProviderConfig
+  config: ProviderRuntimeConfig
 ): Promise<{ content: string; tokensUsed: number; model: string }> {
   // Pre-flight credential check (RCA 2026-09-26: 401 "missing X-Token header").
   // The gateway requires the X-Token header on every request; the SDK only
@@ -286,7 +294,7 @@ async function callZAI(
  */
 async function callOpenAI(
   messages: AIMessage[],
-  config: AIProviderConfig
+  config: ProviderRuntimeConfig
 ): Promise<{ content: string; tokensUsed: number; model: string }> {
   const apiKey = config.credential || process.env.OPENAI_API_KEY;
   // Phase 26 v2: explicit error instead of silent Z-AI fallback — the
@@ -342,7 +350,7 @@ async function callOpenAI(
  */
 async function callAnthropic(
   messages: AIMessage[],
-  config: AIProviderConfig
+  config: ProviderRuntimeConfig
 ): Promise<{ content: string; tokensUsed: number; model: string }> {
   const apiKey = config.credential || process.env.ANTHROPIC_API_KEY;
   // Phase 26 v2: explicit error instead of silent Z-AI fallback.
@@ -395,7 +403,7 @@ async function callAnthropic(
  */
 async function callOpenRouter(
   messages: AIMessage[],
-  config: AIProviderConfig
+  config: ProviderRuntimeConfig
 ): Promise<{ content: string; tokensUsed: number; model: string }> {
   const apiKey = config.credential || process.env.OPENROUTER_API_KEY;
   // Phase 26 v2: explicit error instead of silent Z-AI fallback.
@@ -445,7 +453,7 @@ async function callOpenRouter(
  */
 async function callLocal(
   messages: AIMessage[],
-  config: AIProviderConfig
+  config: ProviderRuntimeConfig
 ): Promise<{ content: string; tokensUsed: number; model: string }> {
   const endpoint = config.credential || process.env.AI_LOCAL_ENDPOINT;
   // Phase 26 v2: explicit error instead of silent Z-AI fallback.
@@ -490,7 +498,7 @@ async function callLocal(
  */
 async function callGemini(
   messages: AIMessage[],
-  config: AIProviderConfig
+  config: ProviderRuntimeConfig
 ): Promise<{ content: string; tokensUsed: number; model: string }> {
   const apiKey = config.credential || process.env.GEMINI_API_KEY;
   if (!apiKey || apiKey.trim().length === 0) {
@@ -545,7 +553,7 @@ async function callGemini(
  */
 async function callDeepSeek(
   messages: AIMessage[],
-  config: AIProviderConfig
+  config: ProviderRuntimeConfig
 ): Promise<{ content: string; tokensUsed: number; model: string }> {
   const apiKey = config.credential || process.env.DEEPSEEK_API_KEY;
   if (!apiKey || apiKey.trim().length === 0) {
@@ -608,9 +616,11 @@ const PROVIDER_CALL_MAP: Record<ProviderType, typeof callZAI> = {
 export async function executeAICompletion(
   request: AICompletionRequest,
   userId: string,
-  action: string
+  action: string,
+  options: AIProviderExecutionOptions = {}
 ): Promise<AICompletionResult> {
   const config = { ...DEFAULT_CONFIG, ...request.config };
+  const runtimeConfig: ProviderRuntimeConfig = { ...config, credential: options.credential };
 
   // ── Phase 7 — Consent enforcement for AI processing ────────────
   // Check the initiating user's ai_processing consent before sending
@@ -684,7 +694,7 @@ export async function executeAICompletion(
   } else {
     chain = envChain;
   }
-  const maxRetries = config.retries || AI_CONFIG.maxRetries;
+  const maxRetries = config.retries ?? AI_CONFIG.maxRetries;
   let lastError: string = '';
   let totalRetries = 0;
 
@@ -711,17 +721,19 @@ export async function executeAICompletion(
           timeoutMs: config.timeout || AI_CONFIG.defaultTimeout,
         });
 
-        const result = await aiBreaker.exec(() =>
-          Promise.race([
-            caller(request.messages, config),
-            new Promise<never>((_, reject) =>
-              setTimeout(
-                () => reject(new Error(`Provider ${provider} timed out after ${config.timeout}ms`)),
-                config.timeout || AI_CONFIG.defaultTimeout
-              )
-            ),
-          ])
-        );
+        const timeoutMs = config.timeout || AI_CONFIG.defaultTimeout;
+        const result = await aiBreaker.exec(() => {
+          let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+          const timeout = new Promise<never>((_, reject) => {
+            timeoutHandle = setTimeout(
+              () => reject(new Error(`Provider ${provider} timed out after ${timeoutMs}ms`)),
+              timeoutMs
+            );
+          });
+          return Promise.race([caller(request.messages, runtimeConfig), timeout]).finally(() => {
+            if (timeoutHandle !== undefined) clearTimeout(timeoutHandle);
+          });
+        });
 
         const latencyMs = Date.now() - startTime;
 
