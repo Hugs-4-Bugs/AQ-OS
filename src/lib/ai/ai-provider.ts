@@ -615,7 +615,7 @@ const PROVIDER_CALL_MAP: Record<ProviderType, typeof callZAI> = {
  * - Error recovery
  */
 function isNonRetryableProviderConfigurationError(message: string): boolean {
-  return /(?:API[_ ]?KEY|API key|credential|endpoint).*(?:not set|missing|not configured|invalid|unavailable)|(?:not set|missing|not configured|invalid|unavailable).*(?:API[_ ]?KEY|API key|credential|endpoint)|\\b(?:401|403)\\b/i.test(message);
+  return /(?:API[_ ]?KEY|API key|credential|endpoint).*(?:not set|missing|not configured|invalid|unavailable)|(?:not set|missing|not configured|invalid|unavailable).*(?:API[_ ]?KEY|API key|credential|endpoint)|\b(?:401|403)\b/i.test(message);
 }
 
 export async function executeAICompletion(
