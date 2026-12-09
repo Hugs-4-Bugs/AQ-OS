@@ -300,14 +300,16 @@ describe('model routing', () => {
     });
 
     const routed = mockExecuteAICompletion.mock.calls.map(
-      (c: unknown[]) => (c[0] as { config: { provider?: string; model?: string } }).config
+      (call: unknown[]) => ({
+        config: (call[0] as { config: { provider?: string; model?: string } }).config,
+        options: call[3] as { credential?: string } | undefined,
+      })
     );
-    expect(routed).toEqual(
-      expect.arrayContaining([
-        { provider: 'openai', model: 'gpt-4o' },
-        { provider: 'anthropic', model: 'claude-sonnet-4' },
-      ])
-    );
+    expect(routed).toEqual(expect.arrayContaining([
+      expect.objectContaining({ config: { provider: 'openai', model: 'gpt-4o' } }),
+      expect.objectContaining({ config: { provider: 'anthropic', model: 'claude-sonnet-4' } }),
+    ]));
+    expect(routed.every(r => r.options?.credential)).toBe(true);
   });
 });
 
