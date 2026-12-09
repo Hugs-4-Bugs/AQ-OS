@@ -10,6 +10,7 @@ import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getErrorCounts } from '@/lib/observability/error-tracker';
 import logger from '@/lib/logger';
+import { getHeapStatistics } from 'node:v8';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,15 +36,17 @@ export async function GET() {
   // ── Memory check ────────────────────────────────────────────────
   const mem = process.memoryUsage();
   const heapUsedMB = Math.round((mem.heapUsed / (1024 * 1024)) * 100) / 100;
-  const heapTotalMB = Math.round((mem.heapTotal / (1024 * 1024)) * 100) / 100;
-  const heapUsageRatio = mem.heapUsed / mem.heapTotal;
-  const memoryOk = heapUsageRatio < 0.95;
+  const heapLimitBytes = getHeapStatistics().heap_size_limit;
+  const heapLimitMB = Math.round((heapLimitBytes / (1024 * 1024)) * 100) / 100;
+  const heapUsageRatio = heapLimitBytes > 0 ? mem.heapUsed / heapLimitBytes : 0;
+  const rssMB = Math.round((mem.rss / (1024 * 1024)) * 100) / 100;
+  const memoryOk = heapUsageRatio < 0.90 && rssMB < Number(process.env.HEALTH_MAX_RSS_MB || 4096);
 
   const memory: { status: string; used: string; total: string; error?: string } = {
     status: memoryOk ? 'healthy' : 'unhealthy',
     used: `${heapUsedMB}MB`,
-    total: `${heapTotalMB}MB`,
-    ...(memoryOk ? {} : { error: `Heap usage critical: ${(heapUsageRatio * 100).toFixed(1)}%` }),
+    total: `${heapLimitMB}MB V8 limit`,
+    ...(memoryOk ? {} : { error: `Heap: ${(heapUsageRatio * 100).toFixed(1)}% of V8 limit; RSS: ${rssMB}MB` }),
   };
 
   // ── Error tracking check ───────────────────────────────────────
