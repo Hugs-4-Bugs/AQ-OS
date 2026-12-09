@@ -66,7 +66,23 @@ export async function connectUserAIProvider(params: {
 
   const encrypted = encryptCredential(apiKey.trim());
   const hint = maskCredential(apiKey.trim());
-  const modelPrefs = JSON.stringify(params.modelPreferences || {});
+  const preferences = params.modelPreferences || {};
+  const defaultModel = preferences.defaultModel?.trim();
+  if (preferences.defaultModel !== undefined && (!defaultModel || defaultModel.length > 160)) {
+    throw new Error('defaultModel must be between 1 and 160 characters');
+  }
+  const allowedModels = preferences.allowedModels;
+  if (allowedModels && (
+    !Array.isArray(allowedModels) ||
+    allowedModels.length > 100 ||
+    allowedModels.some((model) => typeof model !== 'string' || model.length === 0 || model.length > 160)
+  )) {
+    throw new Error('allowedModels must contain at most 100 model IDs of 1–160 characters');
+  }
+  const modelPrefs = JSON.stringify({
+    ...(defaultModel ? { defaultModel } : {}),
+    ...(allowedModels ? { allowedModels: Array.from(new Set(allowedModels)) } : {}),
+  });
 
   const row = await db.userAIProvider.upsert({
     where: { userId_provider: { userId, provider } },
