@@ -169,7 +169,7 @@ export async function resolveProviderApiKey(userId: string, provider: string): P
   // 3. Explicit error
   throw new ExplicitProviderUnavailableError(
     provider,
-    `Provider "${provider}" is not configured. Connect it in Settings → Integrations → AI Providers, or ask the platform operator to set ${envKey || 'the env var'}.`,
+    `Provider "${provider}" is not configured: ${envKey ? `${envKey} is not set` : 'no credential source is configured'}. Connect it in Settings → Integrations → AI Providers, or ask the platform operator to configure it.`,
   );
 }
 
