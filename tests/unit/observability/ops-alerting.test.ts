@@ -80,7 +80,7 @@ describe('Ops Alerting Dispatcher', () => {
       expect(checkEscalation(payload)).toBe(false);
       vi.setSystemTime(Date.now() + 31 * 60 * 1000);
       expect(checkEscalation(payload)).toBe(true);
-      await vi.waitFor(() => expect(getDeliveryAudit().length).toBe(1));
+      expect(getDeliveryAudit().length).toBe(1);
       expect(sendOpsAlertToTelegram).not.toHaveBeenCalled();
       expect(sendOpsAlertToWhatsApp).not.toHaveBeenCalled();
       expect(stderrSpy).not.toHaveBeenCalled();
