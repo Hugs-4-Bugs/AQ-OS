@@ -64,11 +64,13 @@ vi.mock('@/lib/compliance/consent-enforcement', () => ({
 }));
 
 import { executeAICompletion } from '@/lib/ai/ai-provider';
+import { _resetAllBreakers } from '@/lib/resilience/circuit-breaker';
 
 const messages = [{ role: 'user' as const, content: 'Hello' }];
 
 describe('Provider routing (no silent Z-AI fallback)', () => {
   beforeEach(() => {
+    _resetAllBreakers();
     // Clear all provider keys before each test
     setEnv('OPENAI_API_KEY', undefined);
     setEnv('ANTHROPIC_API_KEY', undefined);
@@ -80,6 +82,7 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     restoreEnv();
   });
 
@@ -223,43 +226,8 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
       ),
     ]);
 
-    expect(userA.success).toBe(true);
-    expect(userB.success).toBe(true);
-    expect(observed.sort()).toEqual(['user-A-secret', 'user-B-secret']);
-    expect(process.env.GEMINI_API_KEY).toBeUndefined();
-    fetchSpy.mockRestore();
-  });
-
-  it('isolates two users concurrent provider credentials at the HTTP boundary', async () => {
-    setEnv('GEMINI_API_KEY', undefined);
-    const observed: string[] = [];
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
-      const headers = init?.headers as Record<string, string>;
-      observed.push(headers['x-goog-api-key']);
-      await new Promise(resolve => setTimeout(resolve, 10));
-      return {
-        ok: true,
-        json: async () => ({
-          candidates: [{ content: { parts: [{ text: 'isolated' }] } }],
-          usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1 },
-          modelVersion: 'gemini-test',
-        }),
-      } as Response;
-    });
-
-    const [userA, userB] = await Promise.all([
-      executeAICompletion(
-        { messages, config: { provider: 'gemini', model: 'gemini-test', retries: 0 } },
-        'user-A', 'parallel-isolation', { credential: 'user-A-secret' }
-      ),
-      executeAICompletion(
-        { messages, config: { provider: 'gemini', model: 'gemini-test', retries: 0 } },
-        'user-B', 'parallel-isolation', { credential: 'user-B-secret' }
-      ),
-    ]);
-
-    expect(userA.success).toBe(true);
-    expect(userB.success).toBe(true);
+    expect(userA.success, userA.error).toBe(true);
+    expect(userB.success, userB.error).toBe(true);
     expect(observed.sort()).toEqual(['user-A-secret', 'user-B-secret']);
     expect(process.env.GEMINI_API_KEY).toBeUndefined();
     fetchSpy.mockRestore();
