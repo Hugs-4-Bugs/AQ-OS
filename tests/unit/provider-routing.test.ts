@@ -185,8 +185,8 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
     } as Response);
     const result = await executeAICompletion({
       messages,
-      config: { provider: 'gemini', model: 'gemini-test', credential: 'per-user-secret' },
-    }, 'user-a', 'request-scope-test');
+      config: { provider: 'gemini', model: 'gemini-test' },
+    }, 'user-a', 'request-scope-test', { credential: 'per-user-secret' });
     expect(result.success).toBe(true);
     expect(process.env.GEMINI_API_KEY).toBeUndefined();
     const init = fetchSpy.mock.calls[0][1] as RequestInit;
