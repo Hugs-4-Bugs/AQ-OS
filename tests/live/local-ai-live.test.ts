@@ -2,10 +2,22 @@ import { describe, expect, it, vi } from 'vitest';
 
 const mockDb = vi.hoisted(() => ({
   usageTracking: { upsert: vi.fn().mockResolvedValue({}) },
-  workflowExecution: { findUnique: vi.fn().mockResolvedValue(null) },
+  agent: { findFirst: vi.fn(async () => ({ id: 'agent-1' })) },
+  workflowExecution: {
+    findUnique: vi.fn().mockResolvedValue(null),
+    findFirst: vi.fn(async () => null),
+  },
+  lead: { findFirst: vi.fn(async () => null) },
 }));
 
 vi.mock('@/lib/db', () => ({ db: mockDb }));
+vi.mock('@/lib/auth-middleware', () => ({
+  withAuth: async (_request: unknown, handler: (user: { id: string }) => unknown) =>
+    handler({ id: 'aqos-live-local-verification' }),
+}));
+vi.mock('@/lib/ai/agent-runtime', () => ({
+  runAgent: vi.fn(),
+}));
 vi.mock('@/lib/compliance/consent-enforcement', () => ({
   hasConsent: vi.fn().mockResolvedValue(true),
 }));
@@ -39,7 +51,8 @@ vi.mock('@/lib/execution-activity', () => ({
 }));
 
 import { executeAICompletion } from '@/lib/ai/ai-provider';
-import { executeAgentGraph, type AgentTask } from '@/lib/ai/agent-orchestrator';
+import { POST as runAgentRoute } from '@/app/api/agents/[id]/run/route';
+import { NextRequest } from 'next/server';
 
 const enabled = process.env.AQOS_LIVE_PROVIDER_TESTS === '1';
 const liveDescribe = enabled ? describe : describe.skip;
@@ -117,7 +130,7 @@ liveDescribe('LIVE local-provider verification (real Ollama HTTP; no mocks)', ()
 
     localRequestCount = 0;
     maxConcurrentRequests = 0;
-    const tasks: AgentTask[] = [
+    const tasks = [
       {
         id: 'research',
         name: 'Research agent',
@@ -145,19 +158,33 @@ liveDescribe('LIVE local-provider verification (real Ollama HTTP; no mocks)', ()
       },
     ];
 
-    const graph = await executeAgentGraph(tasks, {
-      parent: {
-        executionId: `aqos-live-${Date.now()}`,
-        stepName: 'local-live-agent-graph',
-        userId: 'aqos-live-local-verification',
-        actionType: 'live_agent_graph',
-      },
-      synthesize: true,
-      synthesizerProvider: 'local',
-      synthesizerModel: model,
-      agentConcurrency: 2,
+    const graphRequest = new NextRequest('http://localhost/api/agents/agent-1/run', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        mode: 'graph',
+        tasks,
+        synthesize: true,
+        synthesizerProvider: 'local',
+        synthesizerModel: model,
+        agentConcurrency: 2,
+      }),
     });
+    const graphResponse = await runAgentRoute(graphRequest, {
+      params: Promise.resolve({ id: 'agent-1' }),
+    });
+    const graphPayload = await graphResponse.json() as {
+      graph: {
+        success: boolean;
+        agents: unknown[];
+        skippedTaskIds: string[];
+        synthesis?: { success: boolean; content?: string };
+        correlationId: string;
+      };
+    };
+    const graph = graphPayload.graph;
 
+    expect(graphResponse.status).toBe(200);
     expect(graph.success).toBe(true);
     expect(graph.agents).toHaveLength(3);
     expect(graph.skippedTaskIds).toEqual([]);
