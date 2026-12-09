@@ -137,6 +137,7 @@ const ALERT_RULES: AlertRule[] = [
       };
     },
   },
+  {
     id: 'critical-memory-usage',
     name: 'Critical Memory Usage',
     description: 'Process heap usage approaches the V8 heap limit — risk of OOM',
@@ -156,6 +157,7 @@ const ALERT_RULES: AlertRule[] = [
       };
     },
   },
+  {
     id: 'credit-anomaly-detection',
     name: 'Credit System Anomaly',
     description: 'Unusual credit consumption pattern detected',
