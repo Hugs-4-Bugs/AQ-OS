@@ -49,8 +49,8 @@ const SENSITIVE_FIELD = /^(?:authorization|proxy-authorization|api[_-]?key|acces
 
 function sanitizeText(value: string): string {
   return value
-    .replace(/(Bearer\\s+)[A-Za-z0-9._~+\\/-]+=*/gi, '$1[REDACTED]')
-    .replace(/([?&](?:key|api_key|token|access_token)=)[^&\\s]+/gi, '$1[REDACTED]')
+    .replace(/(Bearer\s+)[A-Za-z0-9._~+\/-]+=*/gi, '$1[REDACTED]')
+    .replace(/([?&](?:key|api_key|token|access_token)=)[^&\s]+/gi, '$1[REDACTED]')
     .slice(0, MAX_LOG_STRING_LENGTH);
 }
 
