@@ -614,6 +614,10 @@ const PROVIDER_CALL_MAP: Record<ProviderType, typeof callZAI> = {
  * - Usage tracking (in-memory + DB)
  * - Error recovery
  */
+function isNonRetryableProviderConfigurationError(message: string): boolean {
+  return /(?:API[_ ]?KEY|API key|credential|endpoint).*(?:not set|missing|not configured|invalid|unavailable)|(?:not set|missing|not configured|invalid|unavailable).*(?:API[_ ]?KEY|API key|credential|endpoint)|\\b(?:401|403)\\b/i.test(message);
+}
+
 export async function executeAICompletion(
   request: AICompletionRequest,
   userId: string,
@@ -760,10 +764,9 @@ export async function executeAICompletion(
           model: result.model,
           tokensUsed: result.tokensUsed,
           latencyMs,
-          retries: attempt,
+          retries: totalRetries + attempt,
         };
       } catch (error) {
-        totalRetries++;
         lastError = error instanceof Error ? error.message : 'Unknown error';
         const latencyMs = Date.now() - startTime;
 
@@ -794,8 +797,16 @@ export async function executeAICompletion(
           break;
         }
 
-        // Exponential backoff before retry (skip on last attempt)
+        // Missing/rejected credentials and endpoint configuration errors are
+        // deterministic. Retrying them only adds latency and noisy logs.
+        if (isNonRetryableProviderConfigurationError(lastError)) {
+          console.warn(`[AIProvider] ${provider} configuration/authentication failed; retries skipped`);
+          break;
+        }
+
+        // Count only actual retries, not the initial failed attempt.
         if (attempt < maxRetries) {
+          totalRetries++;
           const backoffMs = Math.min(1000 * Math.pow(2, attempt), 10000);
           await new Promise((resolve) => setTimeout(resolve, backoffMs));
         }
