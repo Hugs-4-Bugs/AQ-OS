@@ -65,12 +65,16 @@ vi.mock('@/lib/compliance/consent-enforcement', () => ({
 
 import { executeAICompletion } from '@/lib/ai/ai-provider';
 import { _resetAllBreakers } from '@/lib/resilience/circuit-breaker';
+import { hasConsent } from '@/lib/compliance/consent-enforcement';
+import { db } from '@/lib/db';
 
 const messages = [{ role: 'user' as const, content: 'Hello' }];
 
 describe('Provider routing (no silent Z-AI fallback)', () => {
   beforeEach(() => {
     _resetAllBreakers();
+    vi.mocked(hasConsent).mockResolvedValue(true);
+    vi.mocked(db.usageTracking.upsert).mockResolvedValue({} as never);
     // Clear all provider keys before each test
     setEnv('OPENAI_API_KEY', undefined);
     setEnv('ANTHROPIC_API_KEY', undefined);
