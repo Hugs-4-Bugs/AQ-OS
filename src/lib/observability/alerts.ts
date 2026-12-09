@@ -221,6 +221,13 @@ const ALERT_RULES: AlertRule[] = [
   },
 ];
 
+/** Reset in-memory alert state for isolated unit tests only. */
+export function _resetAlertStateForTests(): void {
+  activeAlerts.clear();
+  alertHistory = [];
+  lastFireTime.clear();
+}
+
 // ===== ALERT ENGINE =====
 
 class AlertEngine {
