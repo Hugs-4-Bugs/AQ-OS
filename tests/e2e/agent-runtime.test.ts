@@ -48,6 +48,14 @@ const state = vi.hoisted(() => ({
   modelResponses: new Map<string, string>(),
 }));
 
+// Provider credentials are deterministic test fixtures; never use shared process.env keys.
+vi.mock('@/lib/ai/user-ai-provider-service', () => ({
+  resolveProviderApiKey: vi.fn(async (userId: string, provider: string) => ({
+    apiKey: `test-secret-${userId}-${provider}`,
+    source: 'user',
+  })),
+}));
+
 // ── Mock the DB with all tables ──
 vi.mock('@/lib/db', () => ({
   db: {
