@@ -122,7 +122,7 @@ export async function completeInvocation(
 function safeInvocationErrorCode(error: string): string {
   const status = error.match(/(?:status|HTTP)\s*[:=]?\s*(\d{3})/i)?.[1];
   if (status === '401' || status === '403') return 'provider_authentication';
-  if (status === '429') return 'provider_rate_limited';
+  if (status === '429' || /rate.?limit/i.test(error)) return 'provider_rate_limited';
   if (status && Number(status) >= 500) return 'provider_server_error';
   if (/timeout|timed out|abort/i.test(error)) return 'provider_timeout';
   if (/network|fetch failed|econn|enotfound/i.test(error)) return 'provider_network_error';
