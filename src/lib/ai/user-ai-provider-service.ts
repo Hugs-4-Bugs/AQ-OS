@@ -137,14 +137,23 @@ export async function resolveProviderApiKey(userId: string, provider: string): P
     where: { userId_provider: { userId, provider } },
   });
   if (userRow && userRow.status === 'active') {
+    // An active user credential is authoritative. If it cannot be decrypted,
+    // fail closed instead of silently substituting a platform-wide key.
+    if (!canDecrypt(userRow.encryptedCredential)) {
+      throw new ExplicitProviderUnavailableError(
+        provider,
+        `The stored ${provider} credential cannot be decrypted. Reconnect this provider before retrying.`,
+      );
+    }
     try {
       const decrypted = decryptCredential(userRow.encryptedCredential);
-      if (decrypted && canDecrypt(userRow.encryptedCredential)) {
-        return { apiKey: decrypted, source: 'user' };
-      }
-    } catch (err) {
-      // Decryption failed — fall through to platform
-      console.warn(`[UserAIProvider] decrypt failed for user=${userId} provider=${provider}:`, err instanceof Error ? err.message : String(err));
+      if (!decrypted) throw new Error('Decryption returned an empty credential');
+      return { apiKey: decrypted, source: 'user' };
+    } catch {
+      throw new ExplicitProviderUnavailableError(
+        provider,
+        `The stored ${provider} credential cannot be decrypted. Reconnect this provider before retrying.`,
+      );
     }
   }
 
@@ -175,8 +184,10 @@ export async function isProviderAvailable(userId: string, provider: string): Pro
   const userRow = await db.userAIProvider.findUnique({
     where: { userId_provider: { userId, provider } },
   });
-  if (userRow && userRow.status === 'active' && canDecrypt(userRow.encryptedCredential)) {
-    return { available: true, source: 'user' };
+  if (userRow && userRow.status === 'active') {
+    return canDecrypt(userRow.encryptedCredential)
+      ? { available: true, source: 'user' }
+      : { available: false, source: 'none' };
   }
   const envKey = PROVIDER_ENV_KEYS[provider];
   if (envKey && process.env[envKey] && process.env[envKey]!.trim().length > 0) {
