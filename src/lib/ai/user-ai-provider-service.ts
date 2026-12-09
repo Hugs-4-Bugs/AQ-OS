@@ -14,6 +14,7 @@
 import { db } from '@/lib/db';
 import { encryptCredential, decryptCredential, maskCredential, canDecrypt } from '@/lib/crypto/encryption';
 import type { ProviderType } from '@/lib/ai/ai-provider';
+import { readZaiGatewayConfigStatus } from '@/lib/ai/zai-gateway-config';
 
 export interface UserAIProviderRow {
   id: string;
@@ -217,6 +218,13 @@ export async function isProviderAvailable(userId: string, provider: string): Pro
   available: boolean;
   source: 'user' | 'platform' | 'none';
 }> {
+  if (provider === 'z-ai') {
+    const gateway = readZaiGatewayConfigStatus();
+    return gateway.resolved && gateway.hasToken
+      ? { available: true, source: 'platform' }
+      : { available: false, source: 'none' };
+  }
+
   const userRow = await db.userAIProvider.findUnique({
     where: { userId_provider: { userId, provider } },
   });
