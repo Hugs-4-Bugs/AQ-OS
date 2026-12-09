@@ -31,6 +31,16 @@ export interface AIProviderConfig {
   retries?: number;
 }
 
+/** Internal, request-scoped provider runtime options. Never accepted from API request bodies. */
+interface ProviderRuntimeConfig extends AIProviderConfig {
+  credential?: string;
+}
+
+/** Server-only credential resolved for one execution; never serialize or log it. */
+export interface AIProviderExecutionOptions {
+  credential?: string;
+}
+
 export interface AICompletionRequest {
   messages: AIMessage[];
   config?: AIProviderConfig;
@@ -213,7 +223,7 @@ async function recordUsage(params: {
 
 async function callZAI(
   messages: AIMessage[],
-  config: AIProviderConfig
+  config: ProviderRuntimeConfig
 ): Promise<{ content: string; tokensUsed: number; model: string }> {
   // Pre-flight credential check (RCA 2026-09-26: 401 "missing X-Token header").
   // The gateway requires the X-Token header on every request; the SDK only
@@ -284,9 +294,9 @@ async function callZAI(
  */
 async function callOpenAI(
   messages: AIMessage[],
-  config: AIProviderConfig
+  config: ProviderRuntimeConfig
 ): Promise<{ content: string; tokensUsed: number; model: string }> {
-  const apiKey = process.env.OPENAI_API_KEY;
+  const apiKey = config.credential || process.env.OPENAI_API_KEY;
   // Phase 26 v2: explicit error instead of silent Z-AI fallback — the
   // selected provider must determine the real API invocation (per user
   // spec Part 3). The orchestrator's failover chain handles fallback;
@@ -340,9 +350,9 @@ async function callOpenAI(
  */
 async function callAnthropic(
   messages: AIMessage[],
-  config: AIProviderConfig
+  config: ProviderRuntimeConfig
 ): Promise<{ content: string; tokensUsed: number; model: string }> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
+  const apiKey = config.credential || process.env.ANTHROPIC_API_KEY;
   // Phase 26 v2: explicit error instead of silent Z-AI fallback.
   if (!apiKey || apiKey.trim().length === 0) {
     throw new Error('Anthropic provider selected but ANTHROPIC_API_KEY is not set. Configure the key in environment or select a different provider.');
@@ -393,9 +403,9 @@ async function callAnthropic(
  */
 async function callOpenRouter(
   messages: AIMessage[],
-  config: AIProviderConfig
+  config: ProviderRuntimeConfig
 ): Promise<{ content: string; tokensUsed: number; model: string }> {
-  const apiKey = process.env.OPENROUTER_API_KEY;
+  const apiKey = config.credential || process.env.OPENROUTER_API_KEY;
   // Phase 26 v2: explicit error instead of silent Z-AI fallback.
   if (!apiKey || apiKey.trim().length === 0) {
     throw new Error('OpenRouter provider selected but OPENROUTER_API_KEY is not set. Configure the key in environment or select a different provider.');
@@ -443,9 +453,9 @@ async function callOpenRouter(
  */
 async function callLocal(
   messages: AIMessage[],
-  config: AIProviderConfig
+  config: ProviderRuntimeConfig
 ): Promise<{ content: string; tokensUsed: number; model: string }> {
-  const endpoint = process.env.AI_LOCAL_ENDPOINT;
+  const endpoint = config.credential || process.env.AI_LOCAL_ENDPOINT;
   // Phase 26 v2: explicit error instead of silent Z-AI fallback.
   if (!endpoint || endpoint.trim().length === 0) {
     throw new Error('Local LLM provider selected but AI_LOCAL_ENDPOINT is not set. Configure the endpoint URL in environment or select a different provider.');
@@ -488,9 +498,9 @@ async function callLocal(
  */
 async function callGemini(
   messages: AIMessage[],
-  config: AIProviderConfig
+  config: ProviderRuntimeConfig
 ): Promise<{ content: string; tokensUsed: number; model: string }> {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = config.credential || process.env.GEMINI_API_KEY;
   if (!apiKey || apiKey.trim().length === 0) {
     throw new Error('Gemini provider selected but GEMINI_API_KEY is not set. Configure the key in environment or select a different provider.');
   }
@@ -509,10 +519,10 @@ async function callGemini(
       parts: [{ text: m.content }],
     }));
 
-  const url = `${baseUrl}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const url = `${baseUrl}/models/${encodeURIComponent(model)}:generateContent`;
   const response = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
     body: JSON.stringify({
       contents,
       ...(systemMessage ? { systemInstruction: { parts: [{ text: systemMessage }] } } : {}),
@@ -543,9 +553,9 @@ async function callGemini(
  */
 async function callDeepSeek(
   messages: AIMessage[],
-  config: AIProviderConfig
+  config: ProviderRuntimeConfig
 ): Promise<{ content: string; tokensUsed: number; model: string }> {
-  const apiKey = process.env.DEEPSEEK_API_KEY;
+  const apiKey = config.credential || process.env.DEEPSEEK_API_KEY;
   if (!apiKey || apiKey.trim().length === 0) {
     throw new Error('DeepSeek provider selected but DEEPSEEK_API_KEY is not set. Configure the key in environment or select a different provider.');
   }
@@ -606,9 +616,11 @@ const PROVIDER_CALL_MAP: Record<ProviderType, typeof callZAI> = {
 export async function executeAICompletion(
   request: AICompletionRequest,
   userId: string,
-  action: string
+  action: string,
+  options: AIProviderExecutionOptions = {}
 ): Promise<AICompletionResult> {
   const config = { ...DEFAULT_CONFIG, ...request.config };
+  let runtimeConfig: ProviderRuntimeConfig = { ...config, credential: options.credential };
 
   // ── Phase 7 — Consent enforcement for AI processing ────────────
   // Check the initiating user's ai_processing consent before sending
@@ -682,7 +694,30 @@ export async function executeAICompletion(
   } else {
     chain = envChain;
   }
-  const maxRetries = config.retries || AI_CONFIG.maxRetries;
+
+  // Resolve the selected user's credential for this invocation only.
+  // Never mutate process.env: concurrent users must not share credential state.
+  if (configured && configured !== 'z-ai' && !options.credential) {
+    try {
+      const { resolveProviderApiKey } = await import('@/lib/ai/user-ai-provider-service');
+      const resolved = await resolveProviderApiKey(userId, configured);
+      runtimeConfig = { ...config, credential: resolved.apiKey };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Provider credential unavailable';
+      return {
+        success: false,
+        content: '',
+        provider: configured,
+        model: config.model || 'unknown',
+        tokensUsed: 0,
+        latencyMs: 0,
+        retries: 0,
+        error: message,
+      };
+    }
+  }
+
+  const maxRetries = config.retries ?? AI_CONFIG.maxRetries;
   let lastError: string = '';
   let totalRetries = 0;
 
@@ -709,17 +744,19 @@ export async function executeAICompletion(
           timeoutMs: config.timeout || AI_CONFIG.defaultTimeout,
         });
 
-        const result = await aiBreaker.exec(() =>
-          Promise.race([
-            caller(request.messages, config),
-            new Promise<never>((_, reject) =>
-              setTimeout(
-                () => reject(new Error(`Provider ${provider} timed out after ${config.timeout}ms`)),
-                config.timeout || AI_CONFIG.defaultTimeout
-              )
-            ),
-          ])
-        );
+        const timeoutMs = config.timeout || AI_CONFIG.defaultTimeout;
+        const result = await aiBreaker.exec(() => {
+          let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+          const timeout = new Promise<never>((_, reject) => {
+            timeoutHandle = setTimeout(
+              () => reject(new Error(`Provider ${provider} timed out after ${timeoutMs}ms`)),
+              timeoutMs
+            );
+          });
+          return Promise.race([caller(request.messages, runtimeConfig), timeout]).finally(() => {
+            if (timeoutHandle !== undefined) clearTimeout(timeoutHandle);
+          });
+        });
 
         const latencyMs = Date.now() - startTime;
 
