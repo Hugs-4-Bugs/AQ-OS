@@ -580,11 +580,11 @@ async function executeOneModelCall(
           config: {
             provider: spec.provider as AIProviderConfig['provider'] | undefined,
             model: spec.model,
-            credential: slotCredential,
           },
         },
         context.userId,
-        context.actionType
+        context.actionType,
+        slotCredential ? { credential: slotCredential } : undefined
       )
     );
 
