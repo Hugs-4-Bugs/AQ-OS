@@ -18,7 +18,7 @@ describe('structured logger safety defaults', () => {
   afterEach(() => {
     stdoutWrite.mockRestore();
     stderrWrite.mockRestore();
-    if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+    if (originalNodeEnv === undefined) delete mutableEnv.NODE_ENV;
     else mutableEnv.NODE_ENV = originalNodeEnv;
     if (originalLogLevel === undefined) delete mutableEnv.LOG_LEVEL;
     else mutableEnv.LOG_LEVEL = originalLogLevel;
