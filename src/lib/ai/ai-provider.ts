@@ -764,7 +764,7 @@ export async function executeAICompletion(
           model: result.model,
           tokensUsed: result.tokensUsed,
           latencyMs,
-          retries: totalRetries + attempt,
+          retries: totalRetries,
         };
       } catch (error) {
         lastError = error instanceof Error ? error.message : 'Unknown error';
