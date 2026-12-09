@@ -45,12 +45,13 @@ const MIN_LOG_LEVEL: LogLevel = configuredLogLevel && VALID_LOG_LEVELS.has(confi
   : process.env.NODE_ENV === 'production' ? 'warn' : 'info';
 
 const MAX_LOG_STRING_LENGTH = 1000;
-const SENSITIVE_FIELD = /^(?:authorization|proxy-authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password|credential|headers|prompt|messages|generated[_-]?content|raw[_-]?response|tool[_-]?(?:input|output))$/i;
+const SENSITIVE_FIELD = /authorization|proxy.?authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|secret|password|credential|headers|prompt|messages|generated.?content|raw.?response|tool.?(?:input|output)/i;
 
 function sanitizeText(value: string): string {
   return value
     .replace(/(Bearer\s+)[A-Za-z0-9._~+\/-]+=*/gi, '$1[REDACTED]')
     .replace(/([?&](?:key|api_key|token|access_token)=)[^&\s]+/gi, '$1[REDACTED]')
+    .replace(/(?:sk-(?:proj-)?|sk-ant-|gsk_|AIza)[A-Za-z0-9_-]{12,}/gi, '[REDACTED_KEY]')
     .slice(0, MAX_LOG_STRING_LENGTH);
 }
 
@@ -229,9 +230,9 @@ export function fatal(message: string, options?: LoggerOptions, extra?: Record<s
   const entry = createEntry('fatal', message, options, extra);
 
   if (extra?.error instanceof Error) {
-    entry.stack = extra.error.stack;
+    entry.stack = extra.error.stack ? sanitizeText(extra.error.stack) : undefined;
     entry.errorName = extra.error.name;
-    entry.errorMessage = extra.error.message;
+    entry.errorMessage = sanitizeText(extra.error.message);
     delete entry.error;
   }
 
