@@ -635,6 +635,7 @@ export default // This component is mounted in multiple shell locations. Share t
 let lastInitialNotificationFetchAt = 0;
 let notificationPollerRefCount = 0;
 let notificationPollerTimer: ReturnType<typeof setInterval> | null = null;
+let notificationPollInFlight = false;
 let markAllReadAt = 0;
 const seenNotificationIds = new Set<string>();
 
@@ -819,7 +820,8 @@ function NotificationCenter() {
     if (!notificationPollerTimer) {
       notificationPollerTimer = setInterval(async () => {
         const store = useNotificationStore.getState();
-        if (store.isMuted()) return;
+        if (store.isMuted() || notificationPollInFlight) return;
+        notificationPollInFlight = true;
 
         try {
           const res = await fetch('/api/notifications?limit=5&unreadOnly=true', {
@@ -886,6 +888,8 @@ function NotificationCenter() {
           }
         } catch {
           // Polling is a fallback; a transient network failure must not spam logs.
+        } finally {
+          notificationPollInFlight = false;
         }
       }, 30000);
     }
