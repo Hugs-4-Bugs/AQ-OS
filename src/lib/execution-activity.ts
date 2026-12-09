@@ -136,7 +136,8 @@ export async function logExecutionActivity(
     // Best-effort — tracking must NEVER break execution.
     logWarn('Execution activity persistence failed (non-fatal)', { service: 'execution-activity' }, {
       errorName: error instanceof Error ? error.name : 'UnknownError',
-    });  }
+    });
+  }
 }
 
 // ===== Query helpers =====
