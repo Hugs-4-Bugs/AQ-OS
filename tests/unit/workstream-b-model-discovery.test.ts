@@ -57,6 +57,13 @@ vi.mock('@/lib/compliance/consent-enforcement', () => ({
   hasConsent: vi.fn().mockResolvedValue(true),
 }));
 
+vi.mock('@/lib/ai/zai-gateway-config', () => ({
+  readZaiGatewayConfigStatus: vi.fn(() => ({
+    resolved: true, path: '/mock/.z-ai-config',
+    hasBaseUrl: true, hasApiKey: true, hasToken: true, reason: null,
+  })),
+}));
+
 // ─── Reset mocks between tests ───────────────────────────────────────
 
 beforeEach(() => {
@@ -418,6 +425,20 @@ describe('model-discovery service', () => {
     expect(mockDb.discoveredModel.upsert.mock.calls.length).toBe(result.models.length);
 
     delete process.env.ANTHROPIC_API_KEY;
+  });
+
+  it('returns the Z-AI catalog from a valid SDK gateway config without requiring ZAI_API_KEY', async () => {
+    delete process.env.ZAI_API_KEY;
+    const { discoverModelsForProvider } = await import('@/lib/ai/model-discovery');
+    const result = await discoverModelsForProvider({
+      userId: 'test-user-zai',
+      provider: 'z-ai',
+    });
+
+    expect(result.source).toBe('catalog');
+    expect(result.models.length).toBeGreaterThan(0);
+    expect(result.exercisedCredential).toBe(false);
+    expect(mockDb.userAIProvider.findUnique).not.toHaveBeenCalled();
   });
 
   it('returns source=none when credential cannot be resolved for live provider', async () => {
