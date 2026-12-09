@@ -396,10 +396,11 @@ describe('model-discovery service', () => {
   });
 
   it('returns catalog for Anthropic when user credential is active', async () => {
-    process.env.ANTHROPIC_API_KEY = 'sk-ant-test-key-min-len-1234';
+    const { encryptCredential } = await import('@/lib/crypto/encryption');
+    const userCredential = encryptCredential('sk-ant-test-key-min-len-1234');
     mockDb.userAIProvider.findUnique.mockResolvedValue({
-      id: 'uap1', userId: 'test-user', provider: 'anthropic',
-      encryptedCredential: 'v1:0000:0000:0000',
+      id: 'uap1', userId: 'test-user-1', provider: 'anthropic',
+      encryptedCredential: userCredential,
       status: 'active',
     });
 
