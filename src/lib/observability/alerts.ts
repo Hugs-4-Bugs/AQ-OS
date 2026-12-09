@@ -13,6 +13,7 @@
 import { apiMonitor } from './api-monitor';
 import { logger } from './logger';
 import { metricsCollector } from './metrics-collector';
+import { getHeapStatistics } from 'node:v8';
 
 // ===== TYPES =====
 
@@ -117,39 +118,44 @@ const ALERT_RULES: AlertRule[] = [
   {
     id: 'high-memory-usage',
     name: 'High Memory Usage',
-    description: 'Process heap usage exceeds 85% of allocated heap',
+    description: 'Process heap usage approaches the V8 heap limit',
     severity: 'high',
     cooldownMs: 300000,
     evaluate: () => {
       const mem = process.memoryUsage();
-      const heapUsagePercent = (mem.heapUsed / mem.heapTotal) * 100;
+      const heapLimit = getHeapStatistics().heap_size_limit;
+      const heapUsagePercent = heapLimit > 0 ? (mem.heapUsed / heapLimit) * 100 : 0;
       const rssMB = mem.rss / (1024 * 1024);
+      const alreadyFiring = activeAlerts.get('high-memory-usage')?.status === 'firing';
       return {
-        firing: heapUsagePercent > 85,
-        currentValue: `${heapUsagePercent.toFixed(1)}% (${rssMB.toFixed(0)}MB RSS)`,
-        threshold: '>85% heap usage',
-        details: `Heap: ${(mem.heapUsed / 1024 / 1024).toFixed(0)}MB / ${(mem.heapTotal / 1024 / 1024).toFixed(0)}MB, RSS: ${rssMB.toFixed(0)}MB`,
+        firing: heapUsagePercent > (alreadyFiring ? 70 : 80),
+        currentValue: heapUsagePercent.toFixed(1) + '% of V8 limit (' + rssMB.toFixed(0) + 'MB RSS)',
+        threshold: alreadyFiring ? 'resolve below 70% of V8 heap limit' : '>80% of V8 heap limit',
+        details: 'Heap used: ' + (mem.heapUsed / 1024 / 1024).toFixed(0) + 'MB / ' +
+          (heapLimit / 1024 / 1024).toFixed(0) + 'MB V8 limit; allocated: ' +
+          (mem.heapTotal / 1024 / 1024).toFixed(0) + 'MB; RSS: ' + rssMB.toFixed(0) + 'MB',
       };
     },
   },
-  {
     id: 'critical-memory-usage',
     name: 'Critical Memory Usage',
-    description: 'Process heap usage exceeds 95% — risk of OOM',
+    description: 'Process heap usage approaches the V8 heap limit — risk of OOM',
     severity: 'critical',
     cooldownMs: 60000,
     evaluate: () => {
       const mem = process.memoryUsage();
-      const heapUsagePercent = (mem.heapUsed / mem.heapTotal) * 100;
+      const heapLimit = getHeapStatistics().heap_size_limit;
+      const heapUsagePercent = heapLimit > 0 ? (mem.heapUsed / heapLimit) * 100 : 0;
+      const alreadyFiring = activeAlerts.get('critical-memory-usage')?.status === 'firing';
       return {
-        firing: heapUsagePercent > 95,
-        currentValue: `${heapUsagePercent.toFixed(1)}%`,
-        threshold: '>95% heap usage',
-        details: `Heap: ${(mem.heapUsed / 1024 / 1024).toFixed(0)}MB / ${(mem.heapTotal / 1024 / 1024).toFixed(0)}MB`,
+        firing: heapUsagePercent > (alreadyFiring ? 80 : 90),
+        currentValue: heapUsagePercent.toFixed(1) + '% of V8 limit',
+        threshold: alreadyFiring ? 'resolve below 80% of V8 heap limit' : '>90% of V8 heap limit',
+        details: 'Heap used: ' + (mem.heapUsed / 1024 / 1024).toFixed(0) + 'MB / ' +
+          (heapLimit / 1024 / 1024).toFixed(0) + 'MB V8 limit',
       };
     },
   },
-  {
     id: 'credit-anomaly-detection',
     name: 'Credit System Anomaly',
     description: 'Unusual credit consumption pattern detected',
