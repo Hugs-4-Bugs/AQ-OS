@@ -82,8 +82,8 @@ import {
   type MemoryScope,
 } from '@/lib/ai/agent-memory-service';
 
-const MAX_AGENT_PROMPT_BYTES = 24 * 1024;
-const MAX_AGENT_MEMORY_BYTES = 24 * 1024;
+const MAX_AGENT_PROMPT_BYTES = 16 * 1024;
+const MAX_AGENT_MEMORY_BYTES = 16 * 1024;
 const MAX_AGENT_MEMORY_ITEM_BYTES = 6 * 1024;
 const MAX_AGENT_TOOL_RESULT_BYTES = 4 * 1024;
 const MAX_AGENT_STORED_TOOL_INPUT_BYTES = 4 * 1024;
@@ -224,7 +224,7 @@ export async function runAgent(opts: AgentRunOptions): Promise<AgentRunResult> {
   const boundedInitialPrompt = truncateUtf8(opts.initialPrompt || '', MAX_AGENT_PROMPT_BYTES);
   const boundedObjective = truncateUtf8(agent.objective || agent.description || '', 6000);
   const maxIterations = Math.max(1, Math.min(50, agent.maxIterations));
-  const timeoutMs = agent.timeoutMs;
+  const timeoutMs = Math.max(1000, Math.min(300000, Number(agent.timeoutMs) || 300000));
 
   // Build the tool definitions for the system prompt.
   const registeredTools = listTools();
@@ -334,6 +334,7 @@ export async function runAgent(opts: AgentRunOptions): Promise<AgentRunResult> {
     let aiTokens: number;
     let aiProvider: string;
     let aiModel: string;
+    const boundedMemory = boundMemoryContext(memory);
     try {
       // Temporarily set the resolved API key in process.env so the
       // provider call function (callOpenAI, etc.) can read it.
@@ -351,7 +352,7 @@ export async function runAgent(opts: AgentRunOptions): Promise<AgentRunResult> {
             {
               messages: [
                 { role: 'system', content: systemPrompt },
-                ...memory.map(m => ({ role: m.role as 'user' | 'assistant' | 'system', content: m.content })),
+                ...boundedMemory.map(m => ({ role: m.role as 'user' | 'assistant' | 'system', content: m.content })),
               ],
               config: {
                 provider: agent.provider as never,
@@ -382,7 +383,7 @@ export async function runAgent(opts: AgentRunOptions): Promise<AgentRunResult> {
           const { orchestrateAIAction } = await import('@/lib/ai/orchestrator');
           const orchestrationResult = await orchestrateAIAction({
             actionType: `agent:${agent.id}:run:${run.id}`,
-            basePrompt: buildMultiModelPrompt(systemPrompt, memory),
+            basePrompt: truncateUtf8(buildMultiModelPrompt(systemPrompt, boundedMemory), MAX_AGENT_PROMPT_BYTES),
             config: {
               orchestration: modelStrategy.strategy,
               models: modelStrategy.models,
