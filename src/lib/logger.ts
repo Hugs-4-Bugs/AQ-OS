@@ -38,8 +38,41 @@ const LOG_LEVEL_PRIORITY: Record<LogLevel, number> = {
 };
 
 const DEFAULT_SERVICE = 'acquisitionos';
-const MIN_LOG_LEVEL: LogLevel =
-  (process.env.LOG_LEVEL as LogLevel) || (process.env.NODE_ENV === 'production' ? 'info' : 'debug');
+const VALID_LOG_LEVELS = new Set<LogLevel>(['debug', 'info', 'warn', 'error', 'fatal']);
+const configuredLogLevel = process.env.LOG_LEVEL?.toLowerCase() as LogLevel | undefined;
+const MIN_LOG_LEVEL: LogLevel = configuredLogLevel && VALID_LOG_LEVELS.has(configuredLogLevel)
+  ? configuredLogLevel
+  : process.env.NODE_ENV === 'production' ? 'warn' : 'info';
+
+const MAX_LOG_STRING_LENGTH = 1000;
+const SENSITIVE_FIELD = /^(?:authorization|proxy-authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password|credential|headers|prompt|messages|generated[_-]?content|raw[_-]?response|tool[_-]?(?:input|output))$/i;
+
+function sanitizeText(value: string): string {
+  return value
+    .replace(/(Bearer\\s+)[A-Za-z0-9._~+\\/-]+=*/gi, '$1[REDACTED]')
+    .replace(/([?&](?:key|api_key|token|access_token)=)[^&\\s]+/gi, '$1[REDACTED]')
+    .slice(0, MAX_LOG_STRING_LENGTH);
+}
+
+function sanitizeValue(value: unknown, depth = 0): unknown {
+  if (depth > 4) return '[TRUNCATED_DEPTH]';
+  if (typeof value === 'string') return sanitizeText(value);
+  if (value instanceof Error) {
+    return {
+      name: value.name,
+      message: sanitizeText(value.message),
+    };
+  }
+  if (Array.isArray(value)) return value.slice(0, 10).map(item => sanitizeValue(item, depth + 1));
+  if (value && typeof value === 'object') {
+    const result: Record<string, unknown> = {};
+    for (const [key, child] of Object.entries(value as Record<string, unknown>).slice(0, 30)) {
+      result[key] = SENSITIVE_FIELD.test(key) ? '[REDACTED]' : sanitizeValue(child, depth + 1);
+    }
+    return result;
+  }
+  return value;
+}
 
 // ===== COLOR HELPERS (development pretty-print) =====
 
@@ -103,11 +136,11 @@ function createEntry(
   return {
     timestamp: new Date().toISOString(),
     level,
-    message,
+    message: sanitizeText(message),
     service: options?.service || DEFAULT_SERVICE,
     userId: options?.userId,
     requestId: options?.requestId,
-    ...extra,
+    ...(extra ? sanitizeValue(extra) as Record<string, unknown> : {}),
   };
 }
 
@@ -177,9 +210,9 @@ export function error(
 
   // If an Error object is passed in extra, extract stack trace
   if (extra?.error instanceof Error) {
-    entry.stack = extra.error.stack;
+    entry.stack = extra.error.stack ? sanitizeText(extra.error.stack) : undefined;
     entry.errorName = extra.error.name;
-    entry.errorMessage = extra.error.message;
+    entry.errorMessage = sanitizeText(extra.error.message);
     // Remove the raw error object to keep JSON serializable
     delete entry.error;
   }
