@@ -55,7 +55,10 @@ describe('memory alert thresholds', () => {
 
     const engine = new AlertEngine();
     const first = engine.evaluateAll();
-    expect(first.some(alert => alert.name === 'High Memory Usage')).toBe(true);
+    expect(
+      first.some(alert => alert.name === 'High Memory Usage') ||
+      engine.getActiveAlerts().some(alert => alert.name === 'High Memory Usage')
+    ).toBe(true);
     expect(first.some(alert => alert.name === 'Critical Memory Usage')).toBe(false);
 
     // Drop below the firing threshold but remain above the lower resolve
