@@ -2,10 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
 const mockFindMany = vi.hoisted(() => vi.fn());
+const mockAuthUser = vi.hoisted(() => ({ id: 'user-1' }));
 
 vi.mock('@/lib/auth-middleware', () => ({
   withAuth: async (_request: unknown, handler: (user: { id: string }) => unknown) =>
-    handler({ id: 'user-1' }),
+    handler({ id: mockAuthUser.id }),
 }));
 
 vi.mock('@/lib/db', () => ({
@@ -21,6 +22,7 @@ function request(query = '') {
 describe('GET /api/integrations/ai-providers/executions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockAuthUser.id = 'user-1';
     mockFindMany.mockResolvedValue([{
       id: 'mi-1',
       provider: 'openai',
@@ -54,6 +56,54 @@ describe('GET /api/integrations/ai-providers/executions', () => {
       take: 20,
       select: expect.not.objectContaining({ result: true, error: true }),
     }));
+  });
+
+  it('isolates execution history between two authenticated users', async () => {
+    const rows = [
+      {
+        id: 'user-a-run',
+        userId: 'user-a',
+        provider: 'local',
+        model: 'qwen2.5:3b',
+        role: 'researcher',
+        status: 'COMPLETED',
+        actionType: 'agent_graph',
+        attempt: 1,
+        durationMs: 100,
+        tokensUsed: 20,
+        createdAt: new Date('2026-12-09T05:00:00.000Z'),
+        finishedAt: new Date('2026-12-09T05:00:00.100Z'),
+      },
+      {
+        id: 'user-b-run',
+        userId: 'user-b',
+        provider: 'openai',
+        model: 'gpt-4o',
+        role: 'analyst',
+        status: 'COMPLETED',
+        actionType: 'lead_analysis',
+        attempt: 1,
+        durationMs: 200,
+        tokensUsed: 40,
+        createdAt: new Date('2026-12-09T06:00:00.000Z'),
+        finishedAt: new Date('2026-12-09T06:00:00.200Z'),
+      },
+    ];
+    mockFindMany.mockImplementation(async ({ where }: { where: { userId: string } }) =>
+      rows.filter(row => row.userId === where.userId).map(({ userId: _userId, ...row }) => row)
+    );
+
+    mockAuthUser.id = 'user-a';
+    const userAResponse = await GET(request());
+    const userAData = await userAResponse.json();
+
+    mockAuthUser.id = 'user-b';
+    const userBResponse = await GET(request());
+    const userBData = await userBResponse.json();
+
+    expect(userAData.executions.map((row: { id: string }) => row.id)).toEqual(['user-a-run']);
+    expect(userBData.executions.map((row: { id: string }) => row.id)).toEqual(['user-b-run']);
+    expect(mockFindMany.mock.calls.map(([arg]) => arg.where.userId)).toEqual(['user-a', 'user-b']);
   });
 
   it('clamps the requested limit and rejects invalid cursors', async () => {
