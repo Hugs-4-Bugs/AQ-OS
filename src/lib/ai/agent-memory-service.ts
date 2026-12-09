@@ -71,6 +71,21 @@ export interface AppendMemoryParams {
   leadId?: string | null; // when scope='lead'
 }
 
+const MAX_MEMORY_ITEM_BYTES = 8 * 1024;
+const MAX_MEMORY_QUERY_ITEMS = 100;
+
+function truncateUtf8Bytes(value: string, maxBytes: number): string {
+  if (Buffer.byteLength(value, 'utf8') <= maxBytes) return value;
+  let low = 0;
+  let high = value.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (Buffer.byteLength(value.slice(0, mid), 'utf8') <= maxBytes - 24) low = mid;
+    else high = mid - 1;
+  }
+  return value.slice(0, low) + '\n[TRUNCATED: memory item byte limit]';
+}
+
 // ─── Public API ────────────────────────────────────────────────────────
 
 /**
@@ -93,11 +108,12 @@ export async function appendMemoryScoped(params: AppendMemoryParams): Promise<Me
     params.scope = 'agent';
   }
 
+  const boundedContent = truncateUtf8Bytes(params.content, MAX_MEMORY_ITEM_BYTES);
   const row = await db.agentMemory.create({
     data: {
       agentId: params.agentId,
       role: params.role,
-      content: params.content,
+      content: boundedContent,
       tokensUsed: params.tokensUsed ?? 0,
       runId: params.runId ?? null,
       scope: params.scope ?? 'agent',
@@ -147,7 +163,7 @@ export async function readMemoryScoped(params: {
   const rows = await db.agentMemory.findMany({
     where,
     orderBy: { createdAt: 'asc' },
-    take: params.limit ?? 100,
+    take: Math.max(1, Math.min(params.limit ?? 100, MAX_MEMORY_QUERY_ITEMS)),
   });
   return rows.map(toApiShape);
 }
@@ -181,7 +197,7 @@ export async function readLeadScopedMemoryForUser(params: {
       ...(params.scopes && params.scopes.length > 0 ? { scope: { in: params.scopes } } : {}),
     },
     orderBy: { createdAt: 'asc' },
-    take: params.limit ?? 100,
+    take: Math.max(1, Math.min(params.limit ?? 100, MAX_MEMORY_QUERY_ITEMS)),
   });
   return rows.map(toApiShape);
 }
@@ -199,7 +215,7 @@ export async function updateMemoryItem(params: {
   const updated = await db.agentMemory.update({
     where: { id: params.memoryId },
     data: {
-      content: params.content,
+      content: truncateUtf8Bytes(params.content, MAX_MEMORY_ITEM_BYTES),
       ...(params.freshness ? { freshness: params.freshness } : {}),
       ...(params.confidence !== undefined ? { confidence: params.confidence } : {}),
       version: { increment: 1 },
@@ -215,9 +231,10 @@ export async function updateMemoryItem(params: {
 export async function trimMemoryToWindow(agentId: string, windowSize: number): Promise<{
   trimmed: number;
 }> {
+  const boundedWindowSize = Math.max(1, Math.min(Math.floor(windowSize) || 20, MAX_MEMORY_QUERY_ITEMS));
   const count = await db.agentMemory.count({ where: { agentId } });
-  if (count <= windowSize) return { trimmed: 0 };
-  const excess = count - windowSize;
+  if (count <= boundedWindowSize) return { trimmed: 0 };
+  const excess = count - boundedWindowSize;
   // Find the oldest (excess) items and delete them.
   const old = await db.agentMemory.findMany({
     where: { agentId },
