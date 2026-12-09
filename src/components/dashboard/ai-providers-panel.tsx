@@ -91,6 +91,7 @@ interface ValidationResponse {
   models: DiscoveredModel[];
   message: string;
   error?: string;
+  exercisedCredential?: boolean;
 }
 
 // ─── UX state machine ───────────────────────────────────────────────
@@ -146,6 +147,7 @@ export function AIProvidersPanel() {
   const [loading, setLoading] = useState(true);
   const [connectingProvider, setConnectingProvider] = useState<string | null>(null);
   const [apiKeyInput, setApiKeyInput] = useState<Record<string, string>>({});
+  const [modelInput, setModelInput] = useState<Record<string, string>>({});
   const [validating, setValidating] = useState<Set<string>>(new Set());
   const [discoveredModels, setDiscoveredModels] = useState<Record<string, DiscoveredModel[]>>({});
   const [validatingModels, setValidatingModels] = useState<Set<string>>(new Set());
@@ -156,7 +158,17 @@ export function AIProvidersPanel() {
       const res = await fetch('/api/integrations/ai-providers', { credentials: 'include' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      setProviders(data.providers || []);
+      const providerList: AIProvider[] = data.providers || [];
+      setProviders(providerList);
+      setModelInput(prev => {
+        const next = { ...prev };
+        for (const provider of providerList) {
+          if (provider.userModelPreferences?.defaultModel) {
+            next[provider.id] = provider.userModelPreferences.defaultModel;
+          }
+        }
+        return next;
+      });
     } catch (err) {
       toast.error('Failed to load AI providers', {
         description: err instanceof Error ? err.message : String(err),
@@ -212,7 +224,14 @@ export function AIProvidersPanel() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ action: 'connect', provider: providerId, apiKey }),
+        body: JSON.stringify({
+          action: 'connect',
+          provider: providerId,
+          apiKey,
+          ...(modelInput[providerId]?.trim()
+            ? { modelPreferences: { defaultModel: modelInput[providerId].trim() } }
+            : {}),
+        }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -231,6 +250,34 @@ export function AIProvidersPanel() {
       });
     } finally {
       setConnectingProvider(null);
+    }
+  };
+
+  const handleSaveModelPreference = async (providerId: string) => {
+    const defaultModel = modelInput[providerId]?.trim();
+    if (!defaultModel || defaultModel.length > 160) {
+      toast.error('Enter a model ID between 1 and 160 characters');
+      return;
+    }
+    try {
+      const res = await fetch('/api/integrations/ai-providers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          action: 'update-model-preferences',
+          provider: providerId,
+          modelPreferences: { defaultModel },
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      toast.success(`${providerId} model preference saved`);
+      await loadProviders();
+    } catch (err) {
+      toast.error('Failed to save model preference', {
+        description: err instanceof Error ? err.message : String(err),
+      });
     }
   };
 
@@ -267,7 +314,7 @@ export function AIProvidersPanel() {
       const data: ValidationResponse = await res.json();
       if (data.valid) {
         if (!silent) toast.success(`${providerId} credential valid`, {
-          description: data.message || 'Credential accepted by provider',
+          description: data.message || (data.exercisedCredential ? 'Credential exercised successfully.' : 'Credential was not exercised by a provider request.'),
         });
         // Persist discovered models in UI state
         if (data.models.length > 0) {
@@ -334,7 +381,22 @@ export function AIProvidersPanel() {
                   {/* consumerNote — surfaces OpenAI API vs ChatGPT distinction (Workstream B §3) */}
                   <div className="text-xs text-muted-foreground space-y-0.5">
                     <div className="text-amber-700 dark:text-amber-300 italic">{p.consumerNote}</div>
-                    <div>Default model: <code className="text-foreground">{p.defaultModel}</code></div>
+                    <div>Default model: <code className="text-foreground">{p.userModelPreferences?.defaultModel || p.defaultModel}</code></div>
+                    {p.id === 'local' && (
+                      <div className="mt-2 flex items-center gap-2">
+                        <Input
+                          type="text"
+                          placeholder="Local model ID (e.g. qwen2.5:3b)"
+                          value={modelInput[p.id] || ''}
+                          onChange={(e) => setModelInput(prev => ({ ...prev, [p.id]: e.target.value }))}
+                        />
+                        {p.userConnected && (
+                          <Button size="sm" variant="outline" onClick={() => handleSaveModelPreference(p.id)}>
+                            Save model
+                          </Button>
+                        )}
+                      </div>
+                    )}
                     {p.userConnected && p.userCredentialHint && (
                       <div>Connected key: <code className="text-foreground">{p.userCredentialHint}</code></div>
                     )}
@@ -396,8 +458,8 @@ export function AIProvidersPanel() {
                       </div>
                       <div className="w-56">
                         <Input
-                          type="password"
-                          placeholder="Update API key (optional)"
+                          type={p.id === 'local' ? 'url' : 'password'}
+                          placeholder={p.id === 'local' ? 'Update Ollama-compatible endpoint URL' : 'Update API key (optional)'}
                           value={apiKeyInput[p.id] || ''}
                           onChange={(e) => setApiKeyInput(prev => ({ ...prev, [p.id]: e.target.value }))}
                         />
@@ -426,8 +488,10 @@ export function AIProvidersPanel() {
                   ) : (
                     <div className="w-56">
                       <Input
-                        type="password"
-                        placeholder={`${p.id} API key`}
+                        type={p.id === 'local' ? 'url' : 'password'}
+                        placeholder={p.id === 'local'
+                          ? 'http://localhost:11434/v1/chat/completions'
+                          : `${p.id} API key`}
                         value={apiKeyInput[p.id] || ''}
                         onChange={(e) => setApiKeyInput(prev => ({ ...prev, [p.id]: e.target.value }))}
                       />
