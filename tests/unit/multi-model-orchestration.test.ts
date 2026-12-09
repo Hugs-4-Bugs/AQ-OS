@@ -257,6 +257,27 @@ describe('model routing', () => {
     expect(req.messages[0].content).toBe('analyze');
   });
 
+  it('resolves a separate request-scoped credential for every configured provider slot', async () => {
+    await orchestrateModelCalls({
+      specs: [
+        { provider: 'openai', model: 'gpt-test' },
+        { provider: 'anthropic', model: 'claude-test' },
+      ],
+      mode: 'PARALLEL',
+      basePrompt: 'credential isolation',
+      context: CTX,
+    });
+    const routed = mockExecuteAICompletion.mock.calls.map(
+      (call: unknown[]) => (call[0] as { config: { provider: string; credential: string } }).config
+    );
+    expect(routed).toEqual(expect.arrayContaining([
+      expect.objectContaining({ provider: 'openai', credential: 'test-secret-user-1-openai' }),
+      expect.objectContaining({ provider: 'anthropic', credential: 'test-secret-user-1-anthropic' }),
+    ]));
+    expect(process.env.OPENAI_API_KEY).toBeUndefined();
+    expect(process.env.ANTHROPIC_API_KEY).toBeUndefined();
+  });
+
   it('no configured provider → undefined (env default chain decides)', async () => {
     await orchestrateModelCalls({
       specs: [{}],
