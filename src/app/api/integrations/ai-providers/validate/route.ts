@@ -50,7 +50,7 @@ import {
   type DiscoveredModelInfo,
 } from '@/lib/ai/model-discovery';
 import { providerSupportsLiveDiscovery, getProviderCatalog } from '@/lib/ai/model-catalog';
-import { executeAICompletion } from '@/lib/ai/ai-provider';
+import { executeAICompletion, type ProviderType } from '@/lib/ai/ai-provider';
 import { readZaiGatewayConfigStatus } from '@/lib/ai/zai-gateway-config';
 
 export const dynamic = 'force-dynamic';
@@ -69,6 +69,7 @@ interface ValidateResponse {
   source: 'user' | 'platform' | 'none';
   failureCategory: FailureCategory | null;
   models: DiscoveredModelInfo[];
+  exercisedCredential?: boolean;
   message: string;
   error?: string;
 }
@@ -162,7 +163,7 @@ export async function POST(request: NextRequest) {
         const ping = await executeAICompletion({
           messages: [{ role: 'user', content: 'Reply with exactly: OK' }],
           config: {
-            provider: provider as Parameters<typeof executeAICompletion>[0]['config']['provider'],
+            provider: provider as ProviderType,
             model,
             maxTokens: 8,
             temperature: 0,
@@ -172,7 +173,7 @@ export async function POST(request: NextRequest) {
         }, user.id, 'provider_validation',
         apiKey && provider !== 'z-ai' ? { credential: apiKey } : undefined);
 
-        exercisedCredential = true;
+        exercisedCredential = !/consent/i.test(ping.error || '');
         valid = ping.success && ping.content.trim().length > 0;
         if (!valid) {
           errorMessage = ping.error || 'Provider validation completion returned no content';
