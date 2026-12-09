@@ -629,7 +629,7 @@ class NotificationErrorBoundary extends React.Component<
 
 // ===== Main Notification Center Component =====
 
-export default // This component is mounted in multiple shell locations. Share the initial
+// This component is mounted in multiple shell locations. Share the initial
 // fetch and fallback poller across instances so one user session does not
 // multiply identical API requests by the number of mounted bells.
 let lastInitialNotificationFetchAt = 0;
@@ -647,7 +647,7 @@ function capSeenNotificationIds(): void {
   }
 }
 
-function NotificationCenter() {
+export default function NotificationCenter() {
   const {
     notifications,
     addNotification,
