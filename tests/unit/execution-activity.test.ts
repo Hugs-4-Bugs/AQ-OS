@@ -68,7 +68,7 @@ describe('logExecutionActivity', () => {
         eventType: 'RUN_STARTED',
         fromStatus: 'QUEUED',
         toStatus: 'RUNNING',
-        detail: 'manual trigger',
+        detail: 'manual_trigger',
         userId: 'u1',
       },
     });
@@ -132,7 +132,7 @@ describe('logExecutionActivity', () => {
     expect(detail).not.toContain('private customer prompt');
     expect(detail).not.toContain('secret-api-key');
     expect(detail).toContain('gemini-test');
-    expect(detail).toContain('[REDACTED]');
+    expect(detail).toContain('detail_omitted');
   });
 });
 
@@ -163,9 +163,9 @@ describe('state type coverage', () => {
   });
 
   it('FAILED → logs RUN_FAILED event with detail (failure reason)', async () => {
-    await logExecutionActivity({ runId: 'r1', eventType: 'RUN_FAILED', fromStatus: 'RUNNING', toStatus: 'FAILED', detail: 'insufficient_credits', userId: 'u1' });
+    await logExecutionActivity({ runId: 'r1', eventType: 'RUN_FAILED', fromStatus: 'RUNNING', toStatus: 'FAILED', detail: 'Insufficient credits', userId: 'u1' });
     expect(mockPrisma.executionActivity.create).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ eventType: 'RUN_FAILED', detail: 'Insufficient credits' }) })
+      expect.objectContaining({ data: expect.objectContaining({ eventType: 'RUN_FAILED', detail: 'insufficient_credits' }) })
     );
   });
 
@@ -282,9 +282,9 @@ describe('per-lead tracking', () => {
   });
 
   it('logs LEAD_FAILED with leadId + detail (failure reason)', async () => {
-    await logExecutionActivity({ runId: 'r1', executionId: 'e1', leadId: 'lead2', eventType: 'LEAD_FAILED', toStatus: 'EXEC_FAILED', detail: 'detail_omitted', userId: 'u1' });
+    await logExecutionActivity({ runId: 'r1', executionId: 'e1', leadId: 'lead2', eventType: 'LEAD_FAILED', toStatus: 'EXEC_FAILED', detail: 'send failed', userId: 'u1' });
     expect(mockPrisma.executionActivity.create).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ leadId: 'lead2', eventType: 'LEAD_FAILED', detail: 'send failed' }) })
+      expect.objectContaining({ data: expect.objectContaining({ leadId: 'lead2', eventType: 'LEAD_FAILED', detail: 'detail_omitted' }) })
     );
   });
 
