@@ -104,7 +104,7 @@ export async function updateUserAIProviderModelPreferences(params: {
   if (!userId || !PROVIDER_ENV_KEYS[provider]) throw new Error('Unknown provider or missing userId');
 
   const defaultModel = modelPreferences.defaultModel?.trim();
-  if (defaultModel && (defaultModel.length === 0 || defaultModel.length > 160)) {
+  if (modelPreferences.defaultModel !== undefined && (!defaultModel || defaultModel.length > 160)) {
     throw new Error('defaultModel must be between 1 and 160 characters');
   }
   const allowedModels = modelPreferences.allowedModels;
