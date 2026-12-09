@@ -629,7 +629,14 @@ class NotificationErrorBoundary extends React.Component<
 
 // ===== Main Notification Center Component =====
 
-export default function NotificationCenter() {
+export default // This component is mounted in multiple shell locations. Share the initial
+// fetch and fallback poller across instances so one user session does not
+// multiply identical API requests by the number of mounted bells.
+let lastInitialNotificationFetchAt = 0;
+let notificationPollerRefCount = 0;
+let notificationPollerTimer: ReturnType<typeof setInterval> | null = null;
+
+function NotificationCenter() {
   const {
     notifications,
     addNotification,
@@ -744,6 +751,8 @@ export default function NotificationCenter() {
   useEffect(() => {
     if (initialized.current) return;
     initialized.current = true;
+    if (Date.now() - lastInitialNotificationFetchAt < 15000) return;
+    lastInitialNotificationFetchAt = Date.now();
 
     async function fetchNotifications() {
       try {
@@ -805,103 +814,94 @@ export default function NotificationCenter() {
     fetchNotifications();
   }, [addNotification, capSeenSet, setServerUnreadCount]);
 
-  // Poll for new notifications every 30 seconds.
-  // The 30-second interval is the minimum required cadence — do NOT make it
-  // shorter. This is the fallback when WebSocket is unavailable.
-  // Uses unreadOnly=true (the GET /api/notifications contract reads this param,
-  // not `unread=true` which the previous code passed and the API silently
-  // ignored).
+  // One shared 30-second polling fallback for all mounted NotificationCenter
+  // instances. The SSE singleton is preferred; polling remains active as a
+  // recovery path while EventSource reconnects or is unavailable.
   useEffect(() => {
-    const interval = setInterval(async () => {
-      const muted = isMuted();
-      if (muted) return;
+    notificationPollerRefCount += 1;
+    if (!notificationPollerTimer) {
+      notificationPollerTimer = setInterval(async () => {
+        const store = useNotificationStore.getState();
+        if (store.isMuted()) return;
 
-      try {
-        const res = await fetch('/api/notifications?limit=5&unreadOnly=true', {
-          credentials: 'include',
-        });
-        if (!res.ok) {
-          if (res.status === 401) {
-            // Not logged in — silently skip (don't toast)
+        try {
+          const res = await fetch('/api/notifications?limit=5&unreadOnly=true', {
+            credentials: 'include',
+          });
+          if (!res.ok) {
+            if (res.status >= 500) {
+              console.warn('[NotificationCenter] Polling fetch returned', res.status, '— skipping this cycle');
+            }
             return;
           }
-          if (res.status >= 500) {
-            // Server error — log warning but don't spam toast
-            console.warn(
-              '[NotificationCenter] Polling fetch returned',
-              res.status,
-              '— skipping this cycle'
-            );
+
+          let data: unknown;
+          try {
+            data = await res.json();
+          } catch {
+            console.warn('[NotificationCenter] Polling response was not valid JSON');
+            return;
           }
-          return;
-        }
-        let data: unknown;
-        try {
-          data = await res.json();
-        } catch (parseErr) {
-          // Malformed JSON — silently skip without crashing the interval
-          console.warn('[NotificationCenter] Polling JSON parse failed:', parseErr);
-          return;
-        }
-        // Defensive: handle null/undefined/malformed data without crashing
-        const items = Array.isArray((data as any)?.notifications)
-          ? (data as any).notifications
-          : Array.isArray(data)
-            ? data
-            : [];
-        const newItems = (items as Array<{ id?: string; createdAt?: string; type?: string; title?: string; message?: string; read?: boolean; actionUrl?: string | null }>).filter(
-          (item) => {
-            if (!item || typeof item !== 'object') return false;
-            const id = item.id ? String(item.id) : '';
-            // Treat as new only if it has a server ID we haven't seen yet
-            return id && !seenNotifIdsRef.current.has(id);
+
+          const items = Array.isArray((data as any)?.notifications)
+            ? (data as any).notifications
+            : Array.isArray(data) ? data : [];
+          if (typeof (data as { unreadCount?: number })?.unreadCount === 'number') {
+            store.setServerUnreadCount((data as { unreadCount: number }).unreadCount);
           }
-        );
-        if (data && typeof (data as { unreadCount?: number }).unreadCount === 'number') {
-          setServerUnreadCount((data as { unreadCount: number }).unreadCount);
-        }
-        for (const item of newItems) {
-          const notifType = (item.type || 'info') as NotificationType;
-          const id = String(item.id);
-          // Cap the seen-IDs set to prevent unbounded memory growth
-          seenNotifIdsRef.current = capSeenSet(seenNotifIdsRef.current);
-          seenNotifIdsRef.current.add(id);
-          const itemCreatedMs = item.createdAt ? new Date(item.createdAt).getTime() : Date.now();
-          // An item older than the last "mark all as read" click arrives as
-          // already-read — it must NOT resurrect as unread (race guard).
-          const wasReadBeforeMarkAll = itemCreatedMs <= markAllReadAtRef.current;
-          addNotification({
-            id,
-            type: notifType,
-            title: item.title || 'Notification',
-            message: item.message || '',
-            timestamp: item.createdAt ? new Date(item.createdAt) : new Date(),
-            read: wasReadBeforeMarkAll || !!item.read,
-            actionUrl: item.actionUrl ?? null,
+
+          const newItems = (items as Array<{
+            id?: string;
+            createdAt?: string;
+            type?: string;
+            title?: string;
+            message?: string;
+            read?: boolean;
+            actionUrl?: string | null;
+          }>).filter(item => {
+            if (!item || typeof item !== 'object' || !item.id) return false;
+            return !seenNotifIdsRef.current.has(String(item.id));
           });
 
-          // Play sound if tab is not focused and sound is enabled
-          if (preferences.soundEnabled && !document.hasFocus()) {
-            playNotificationSound();
+          for (const item of newItems) {
+            const notifType = (item.type || 'info') as NotificationType;
+            const id = String(item.id);
+            seenNotifIdsRef.current = capSeenSet(seenNotifIdsRef.current);
+            seenNotifIdsRef.current.add(id);
+            const itemCreatedMs = item.createdAt ? new Date(item.createdAt).getTime() : Date.now();
+            const wasReadBeforeMarkAll = itemCreatedMs <= markAllReadAtRef.current;
+
+            store.addNotification({
+              id,
+              type: notifType,
+              title: item.title || 'Notification',
+              message: item.message || '',
+              timestamp: item.createdAt ? new Date(item.createdAt) : new Date(),
+              read: wasReadBeforeMarkAll || !!item.read,
+              actionUrl: item.actionUrl ?? null,
+            });
+
+            const current = useNotificationStore.getState();
+            if (current.preferences.soundEnabled && !document.hasFocus()) {
+              playNotificationSound();
+            }
+            showToastForType(notifType, item.title || 'New Notification', item.message);
           }
-
-          // Show toast popup for polling-detected new notifications only.
-          // (Initial-fetch items are pre-seeded into seenNotifIdsRef so they
-          // never reach this branch.)
-          showToastForType(
-            notifType,
-            item.title || 'New Notification',
-            item.message
-          );
+        } catch {
+          // Polling is a fallback; a transient network failure must not spam logs.
         }
-      } catch (e) {
-        // Silent fail for polling — don't spam toasts on network errors
-        console.warn('[NotificationCenter] Polling cycle error:', e);
-      }
-    }, 30000);
+      }, 30000);
+    }
 
-    return () => clearInterval(interval);
-  }, [addNotification, preferences.soundEnabled, isMuted, showToastForType, capSeenSet, setServerUnreadCount]);
+    return () => {
+      notificationPollerRefCount = Math.max(0, notificationPollerRefCount - 1);
+      if (notificationPollerRefCount === 0 && notificationPollerTimer) {
+        clearInterval(notificationPollerTimer);
+        notificationPollerTimer = null;
+      }
+    };
+  }, [showToastForType, capSeenSet]);
+
 
   // ===== Real-time delivery (SSE — shared singleton) =====
   // This component is mounted THREE times in the layout (mobile header,
