@@ -16,6 +16,17 @@ The structured logger accepts `debug`, `info`, `warn`, `error`, and `fatal`.
 
 Do not add prompt text, generated model content, tool arguments/results, authorization headers, API keys, or raw provider bodies to logs.
 
+## OpenTelemetry
+
+OpenTelemetry instrumentation is opt-in to avoid producing a large stream of console span records or adding HTTP auto-instrumentation overhead during ordinary local development.
+
+To enable it deliberately, set:
+- `OTEL_ENABLED=true`
+- `OTEL_EXPORTER=otlp` for OTLP export, or `OTEL_EXPORTER=console` only for short-lived local debugging.
+- `OTEL_EXPORTER_OTLP_ENDPOINT` when using OTLP (defaults to `http://localhost:4318`).
+
+The default exporter is `none`; the SDK is not initialized unless both the enable flag and a supported exporter are explicitly configured.
+
 ## Development log files
 
 The development script no longer pipes all output into `dev.log`. This prevents the repository root from accumulating an unbounded log file during long-running sessions.
