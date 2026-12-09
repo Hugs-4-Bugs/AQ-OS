@@ -137,14 +137,16 @@ export async function resolveProviderApiKey(userId: string, provider: string): P
     where: { userId_provider: { userId, provider } },
   });
   if (userRow && userRow.status === 'active') {
+    // Active user credentials are authoritative. A corrupt value must fail
+    // closed; it must never fall through to a platform-wide credential.
+    if (!canDecrypt(userRow.encryptedCredential)) {
+      throw new Error(`Stored ${provider} credential cannot be decrypted. Reconnect this provider.`);
+    }
     try {
       const decrypted = decryptCredential(userRow.encryptedCredential);
-      if (decrypted && canDecrypt(userRow.encryptedCredential)) {
-        return { apiKey: decrypted, source: 'user' };
-      }
-    } catch (err) {
-      // Never silently route a broken user credential through a shared platform key.
-      console.error(`[UserAIProvider] decrypt failed for user=${userId} provider=${provider}`);
+      if (!decrypted) throw new Error('Decryption returned an empty credential');
+      return { apiKey: decrypted, source: 'user' };
+    } catch {
       throw new Error(`Stored ${provider} credential cannot be decrypted. Reconnect this provider.`);
     }
   }
@@ -176,8 +178,10 @@ export async function isProviderAvailable(userId: string, provider: string): Pro
   const userRow = await db.userAIProvider.findUnique({
     where: { userId_provider: { userId, provider } },
   });
-  if (userRow && userRow.status === 'active' && canDecrypt(userRow.encryptedCredential)) {
-    return { available: true, source: 'user' };
+  if (userRow && userRow.status === 'active') {
+    return canDecrypt(userRow.encryptedCredential)
+      ? { available: true, source: 'user' }
+      : { available: false, source: 'none' };
   }
   const envKey = PROVIDER_ENV_KEYS[provider];
   if (envKey && process.env[envKey] && process.env[envKey]!.trim().length > 0) {
