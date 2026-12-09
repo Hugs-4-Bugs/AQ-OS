@@ -1,15 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 describe('structured logger safety defaults', () => {
-  const originalNodeEnv = process.env.NODE_ENV;
-  const originalLogLevel = process.env.LOG_LEVEL;
+  const mutableEnv = process.env as Record<string, string | undefined>;
+  const originalNodeEnv = mutableEnv.NODE_ENV;
+  const originalLogLevel = mutableEnv.LOG_LEVEL;
   let stdoutWrite: ReturnType<typeof vi.spyOn>;
   let stderrWrite: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
     vi.resetModules();
-    process.env.NODE_ENV = 'production';
-    delete process.env.LOG_LEVEL;
+    mutableEnv.NODE_ENV = 'production';
+    delete mutableEnv.LOG_LEVEL;
     stdoutWrite = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     stderrWrite = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
   });
@@ -18,9 +19,9 @@ describe('structured logger safety defaults', () => {
     stdoutWrite.mockRestore();
     stderrWrite.mockRestore();
     if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
-    else process.env.NODE_ENV = originalNodeEnv;
-    if (originalLogLevel === undefined) delete process.env.LOG_LEVEL;
-    else process.env.LOG_LEVEL = originalLogLevel;
+    else mutableEnv.NODE_ENV = originalNodeEnv;
+    if (originalLogLevel === undefined) delete mutableEnv.LOG_LEVEL;
+    else mutableEnv.LOG_LEVEL = originalLogLevel;
   });
 
   it('defaults production logs to warn and suppresses info/debug output', async () => {
@@ -61,7 +62,7 @@ describe('structured logger safety defaults', () => {
   });
 
   it('falls back to a safe default for an invalid LOG_LEVEL', async () => {
-    process.env.LOG_LEVEL = 'verbose';
+    mutableEnv.LOG_LEVEL = 'verbose';
     vi.resetModules();
     const logger = await import('@/lib/logger');
     logger.info('must-not-log-in-production');
