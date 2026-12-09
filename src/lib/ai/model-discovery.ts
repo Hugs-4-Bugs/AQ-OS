@@ -33,6 +33,7 @@ import {
   providerSupportsLiveDiscovery,
   type CatalogModel,
 } from '@/lib/ai/model-catalog';
+import { readZaiGatewayConfigStatus } from '@/lib/ai/zai-gateway-config';
 
 // ─── Types ───────────────────────────────────────────────────────────
 
@@ -381,15 +382,29 @@ export async function discoverModelsForProvider(params: {
     // resolvable credential (so we don't surface a "model list" for
     // a provider the user cannot actually invoke). But catalog
     // entries do not require a real API call to enumerate.
-    try {
-      await resolveProviderApiKey(userId, provider);
-    } catch (err) {
-      return {
-        provider, source: 'catalog', models: [],
-        exercisedCredential: false,
-        message: `Catalog available but credential not resolved for ${provider}`,
-        error: err instanceof Error ? err.message : 'credential unavailable',
-      };
+    if (provider === 'z-ai') {
+      const gateway = readZaiGatewayConfigStatus();
+      if (!gateway.resolved || !gateway.hasToken) {
+        return {
+          provider, source: 'catalog', models: [],
+          exercisedCredential: false,
+          message: 'Z-AI gateway is not configured for authenticated requests',
+          error: gateway.resolved
+            ? 'Z-AI gateway config is missing the required token field'
+            : gateway.reason || 'Z-AI gateway config unavailable',
+        };
+      }
+    } else {
+      try {
+        await resolveProviderApiKey(userId, provider);
+      } catch (err) {
+        return {
+          provider, source: 'catalog', models: [],
+          exercisedCredential: false,
+          message: `Catalog available but credential not resolved for ${provider}`,
+          error: err instanceof Error ? err.message : 'credential unavailable',
+        };
+      }
     }
     await persistDiscoveredModels({
       userId, provider, source: 'catalog',
