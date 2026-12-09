@@ -635,6 +635,16 @@ export default // This component is mounted in multiple shell locations. Share t
 let lastInitialNotificationFetchAt = 0;
 let notificationPollerRefCount = 0;
 let notificationPollerTimer: ReturnType<typeof setInterval> | null = null;
+let markAllReadAt = 0;
+const seenNotificationIds = new Set<string>();
+
+function capSeenNotificationIds(): void {
+  if (seenNotificationIds.size > 200) {
+    const keep = Array.from(seenNotificationIds).slice(-100);
+    seenNotificationIds.clear();
+    for (const id of keep) seenNotificationIds.add(id);
+  }
+}
 
 function NotificationCenter() {
   const {
@@ -657,10 +667,7 @@ function NotificationCenter() {
     setDesktopOpen(false);
     setMobileOpen(false);
   }, []);
-  // Timestamp of the last "mark all as read" — poll/SSE items created BEFORE
-  // this moment must not re-enter the store as unread (prevents the classic
-  // race where an in-flight poll resurrects just-read notifications).
-  const markAllReadAtRef = useRef<number>(0);
+  // Mark-all-read timestamp and seen IDs are shared across the three mounted bells.
 
   // Responsive breakpoint detection using useSyncExternalStore
   const isLg = useSyncExternalStore(
@@ -673,10 +680,7 @@ function NotificationCenter() {
     () => true // Server: assume desktop
   );
 
-  // Track which server-side notification IDs we've already added to the store
-  // (and/or fired a toast for). Using stable server IDs avoids duplicate
-  // toasts when the same notification title appears more than once.
-  const seenNotifIdsRef = useRef<Set<string>>(new Set());
+
 
   // Map notification type → sonner toast method. Positive events (deal_won,
   // payment_success, etc.) use `success`; warnings use `warning`; errors use
@@ -736,14 +740,7 @@ function NotificationCenter() {
     []
   );
 
-  // Helper: cap a Set to prevent unbounded memory growth
-  const capSeenSet = useCallback((set: Set<string>) => {
-    if (set.size > 200) {
-      const entries = Array.from(set);
-      return new Set(entries.slice(-100));
-    }
-    return set;
-  }, []);
+
 
   // Fetch real notifications from API on mount. Initial items are added to the
   // store AND to seenNotifIdsRef so they don't trigger toast popups on the
@@ -790,8 +787,8 @@ function NotificationCenter() {
           if (!item || typeof item !== 'object') continue;
           // Mark server ID as seen so first poll doesn't toast for it
           if (item.id) {
-            seenNotifIdsRef.current = capSeenSet(seenNotifIdsRef.current);
-            seenNotifIdsRef.current.add(String(item.id));
+            capSeenNotificationIds();
+            seenNotificationIds.add(String(item.id));
           }
           addNotification({
             // Pass the server/DB id through so markAsRead(id) can PATCH the
@@ -812,7 +809,7 @@ function NotificationCenter() {
       }
     }
     fetchNotifications();
-  }, [addNotification, capSeenSet, setServerUnreadCount]);
+  }, [addNotification, setServerUnreadCount]);
 
   // One shared 30-second polling fallback for all mounted NotificationCenter
   // instances. The SSE singleton is preferred; polling remains active as a
@@ -860,16 +857,16 @@ function NotificationCenter() {
             actionUrl?: string | null;
           }>).filter(item => {
             if (!item || typeof item !== 'object' || !item.id) return false;
-            return !seenNotifIdsRef.current.has(String(item.id));
+            return !seenNotificationIds.has(String(item.id));
           });
 
           for (const item of newItems) {
             const notifType = (item.type || 'info') as NotificationType;
             const id = String(item.id);
-            seenNotifIdsRef.current = capSeenSet(seenNotifIdsRef.current);
-            seenNotifIdsRef.current.add(id);
+            capSeenNotificationIds();
+            seenNotificationIds.add(id);
             const itemCreatedMs = item.createdAt ? new Date(item.createdAt).getTime() : Date.now();
-            const wasReadBeforeMarkAll = itemCreatedMs <= markAllReadAtRef.current;
+            const wasReadBeforeMarkAll = itemCreatedMs <= markAllReadAt;
 
             store.addNotification({
               id,
@@ -900,7 +897,7 @@ function NotificationCenter() {
         notificationPollerTimer = null;
       }
     };
-  }, [showToastForType, capSeenSet]);
+  }, [showToastForType]);
 
 
   // ===== Real-time delivery (SSE — shared singleton) =====
@@ -983,7 +980,7 @@ function NotificationCenter() {
             size="sm"
             className="h-7 px-2 text-xs text-primary hover:text-primary"
             onClick={() => {
-              markAllReadAtRef.current = Date.now();
+              markAllReadAt = Date.now();
               markAllAsRead();
             }}
           >
