@@ -57,7 +57,7 @@ describe('logExecutionActivity', () => {
       eventType: 'RUN_STARTED',
       fromStatus: 'QUEUED',
       toStatus: 'RUNNING',
-      detail: 'manual_trigger',
+      detail: 'manual trigger',
       userId: 'u1',
     });
     expect(mockPrisma.executionActivity.create).toHaveBeenCalledWith({
