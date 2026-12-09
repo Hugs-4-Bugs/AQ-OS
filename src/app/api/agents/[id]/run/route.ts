@@ -98,7 +98,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         }
       }
 
-      let executionId = randomUUID();
+      let executionId: string = randomUUID();
       if (typeof body.executionId === 'string') {
         const ownedExecution = await db.workflowExecution.findFirst({
           where: { id: body.executionId, userId: user.id },
