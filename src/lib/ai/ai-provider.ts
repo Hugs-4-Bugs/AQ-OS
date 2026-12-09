@@ -29,6 +29,8 @@ export interface AIProviderConfig {
   temperature?: number;
   timeout?: number;
   retries?: number;
+  /** Request-scoped secret or local endpoint; never persist or log. */
+  credential?: string;
 }
 
 export interface AICompletionRequest {
@@ -286,7 +288,7 @@ async function callOpenAI(
   messages: AIMessage[],
   config: AIProviderConfig
 ): Promise<{ content: string; tokensUsed: number; model: string }> {
-  const apiKey = process.env.OPENAI_API_KEY;
+  const apiKey = config.credential || process.env.OPENAI_API_KEY;
   // Phase 26 v2: explicit error instead of silent Z-AI fallback — the
   // selected provider must determine the real API invocation (per user
   // spec Part 3). The orchestrator's failover chain handles fallback;
@@ -342,7 +344,7 @@ async function callAnthropic(
   messages: AIMessage[],
   config: AIProviderConfig
 ): Promise<{ content: string; tokensUsed: number; model: string }> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
+  const apiKey = config.credential || process.env.ANTHROPIC_API_KEY;
   // Phase 26 v2: explicit error instead of silent Z-AI fallback.
   if (!apiKey || apiKey.trim().length === 0) {
     throw new Error('Anthropic provider selected but ANTHROPIC_API_KEY is not set. Configure the key in environment or select a different provider.');
@@ -395,7 +397,7 @@ async function callOpenRouter(
   messages: AIMessage[],
   config: AIProviderConfig
 ): Promise<{ content: string; tokensUsed: number; model: string }> {
-  const apiKey = process.env.OPENROUTER_API_KEY;
+  const apiKey = config.credential || process.env.OPENROUTER_API_KEY;
   // Phase 26 v2: explicit error instead of silent Z-AI fallback.
   if (!apiKey || apiKey.trim().length === 0) {
     throw new Error('OpenRouter provider selected but OPENROUTER_API_KEY is not set. Configure the key in environment or select a different provider.');
@@ -445,7 +447,7 @@ async function callLocal(
   messages: AIMessage[],
   config: AIProviderConfig
 ): Promise<{ content: string; tokensUsed: number; model: string }> {
-  const endpoint = process.env.AI_LOCAL_ENDPOINT;
+  const endpoint = config.credential || process.env.AI_LOCAL_ENDPOINT;
   // Phase 26 v2: explicit error instead of silent Z-AI fallback.
   if (!endpoint || endpoint.trim().length === 0) {
     throw new Error('Local LLM provider selected but AI_LOCAL_ENDPOINT is not set. Configure the endpoint URL in environment or select a different provider.');
@@ -490,7 +492,7 @@ async function callGemini(
   messages: AIMessage[],
   config: AIProviderConfig
 ): Promise<{ content: string; tokensUsed: number; model: string }> {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = config.credential || process.env.GEMINI_API_KEY;
   if (!apiKey || apiKey.trim().length === 0) {
     throw new Error('Gemini provider selected but GEMINI_API_KEY is not set. Configure the key in environment or select a different provider.');
   }
@@ -545,7 +547,7 @@ async function callDeepSeek(
   messages: AIMessage[],
   config: AIProviderConfig
 ): Promise<{ content: string; tokensUsed: number; model: string }> {
-  const apiKey = process.env.DEEPSEEK_API_KEY;
+  const apiKey = config.credential || process.env.DEEPSEEK_API_KEY;
   if (!apiKey || apiKey.trim().length === 0) {
     throw new Error('DeepSeek provider selected but DEEPSEEK_API_KEY is not set. Configure the key in environment or select a different provider.');
   }
