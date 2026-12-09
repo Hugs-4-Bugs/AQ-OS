@@ -36,10 +36,11 @@ vi.mock('@/lib/observability/logger', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-import { AlertEngine } from '@/lib/observability/alerts';
+import { AlertEngine, _resetAlertStateForTests } from '@/lib/observability/alerts';
 
 describe('memory alert thresholds', () => {
   beforeEach(() => {
+    _resetAlertStateForTests();
     heapLimit.value = 1000;
   });
 
