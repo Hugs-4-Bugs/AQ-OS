@@ -31,6 +31,8 @@ function restoreEnv() {
   for (const k of Object.keys(ENV_BACKUP)) delete ENV_BACKUP[k];
 }
 
+const mockHasConsent = vi.hoisted(() => vi.fn().mockResolvedValue(true));
+
 // Mock ZAI SDK so we can detect if any provider silently falls back to Z-AI.
 vi.mock('z-ai-web-dev-sdk', () => ({
   default: {
@@ -60,12 +62,11 @@ vi.mock('@/lib/db', () => ({
 }));
 
 vi.mock('@/lib/compliance/consent-enforcement', () => ({
-  hasConsent: vi.fn().mockResolvedValue(true),
+  hasConsent: mockHasConsent,
 }));
 
 import { executeAICompletion } from '@/lib/ai/ai-provider';
 import { _resetAllBreakers } from '@/lib/resilience/circuit-breaker';
-import { hasConsent } from '@/lib/compliance/consent-enforcement';
 import { db } from '@/lib/db';
 
 const messages = [{ role: 'user' as const, content: 'Hello' }];
@@ -73,7 +74,7 @@ const messages = [{ role: 'user' as const, content: 'Hello' }];
 describe('Provider routing (no silent Z-AI fallback)', () => {
   beforeEach(() => {
     _resetAllBreakers();
-    vi.mocked(hasConsent).mockResolvedValue(true);
+    mockHasConsent.mockResolvedValue(true);
     vi.mocked(db.usageTracking.upsert).mockResolvedValue({} as never);
     // Clear all provider keys before each test
     setEnv('OPENAI_API_KEY', undefined);
