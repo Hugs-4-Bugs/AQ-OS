@@ -6,6 +6,7 @@ import { runAgent } from '@/lib/ai/agent-runtime';
 import { executeAgentGraph, type AgentTask } from '@/lib/ai/agent-orchestrator';
 import type { OrchestrationMode } from '@/lib/ai/orchestrator';
 import { randomUUID } from 'crypto';
+import { db } from '@/lib/db';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   return withAuth(request, async (user) => {
@@ -17,6 +18,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     // Explicit graph mode exposes bounded multi-agent execution through the
     // authenticated product API. Task definitions are treated as untrusted input.
     if (body.mode === 'graph') {
+      const parentAgent = await db.agent.findFirst({ where: { id, userId: user.id, status: 'active' }, select: { id: true } });
+      if (!parentAgent) {
+        return NextResponse.json({ error: 'Agent not found, inactive, or not owned by caller' }, { status: 404 });
+      }
+      const supportedProviders = ['z-ai', 'openai', 'anthropic', 'openrouter', 'gemini', 'deepseek', 'local'];
+      if (body.synthesizerProvider !== undefined &&
+          (typeof body.synthesizerProvider !== 'string' || !supportedProviders.includes(body.synthesizerProvider))) {
+        return NextResponse.json({ error: 'Invalid synthesizerProvider' }, { status: 400 });
+      }
       const rawTasks = body.tasks;
       if (!Array.isArray(rawTasks) || rawTasks.length < 1 || rawTasks.length > 8) {
         return NextResponse.json({ error: 'Graph mode requires between 1 and 8 tasks' }, { status: 400 });
@@ -39,7 +49,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         const models = task.models.map((model) => {
           if (!model || typeof model !== 'object' || Array.isArray(model)) return null;
           const m = model as Record<string, unknown>;
-          if (typeof m.provider !== 'string' || !['z-ai', 'openai', 'anthropic', 'openrouter', 'gemini', 'deepseek', 'local'].includes(m.provider) ||
+          if (typeof m.provider !== 'string' || !supportedProviders.includes(m.provider) ||
               (m.model !== undefined && (typeof m.model !== 'string' || m.model.length > 160)) ||
               (m.role !== undefined && (typeof m.role !== 'string' || m.role.length > 80))) return null;
           return { provider: m.provider, model: m.model as string | undefined, role: m.role as string | undefined };
