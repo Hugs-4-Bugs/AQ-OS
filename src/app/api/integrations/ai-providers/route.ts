@@ -32,6 +32,7 @@ import {
   disconnectUserAIProvider,
   listUserAIProviders,
 } from '@/lib/ai/user-ai-provider-service';
+import { readZaiGatewayConfigStatus } from '@/lib/ai/zai-gateway-config';
 
 export const dynamic = 'force-dynamic';
 
@@ -203,8 +204,12 @@ export async function GET(request: NextRequest) {
 
       const providers = PROVIDERS.map(p => {
         const userRow = userProviderMap.get(p.id);
-        const platformConfigured =
-          !!process.env[p.envVar] && process.env[p.envVar]!.trim().length > 0;
+        const platformConfigured = p.id === 'z-ai'
+          ? (() => {
+              const status = readZaiGatewayConfigStatus();
+              return status.resolved && status.hasToken;
+            })()
+          : !!process.env[p.envVar] && process.env[p.envVar]!.trim().length > 0;
         return {
           id: p.id,
           label: p.label,
