@@ -49,7 +49,7 @@ import {
   discoverModelsForProvider,
   type DiscoveredModelInfo,
 } from '@/lib/ai/model-discovery';
-import { providerSupportsLiveDiscovery, getProviderCatalog } from '@/lib/ai/model-catalog';
+import { providerSupportsLiveDiscovery } from '@/lib/ai/model-catalog';
 import { executeAICompletion, type ProviderType } from '@/lib/ai/ai-provider';
 import { readZaiGatewayConfigStatus } from '@/lib/ai/zai-gateway-config';
 
@@ -77,8 +77,15 @@ interface ValidateResponse {
 export async function POST(request: NextRequest) {
   return withAuth(request, async (user) => {
     let body: Record<string, unknown>;
-    try { body = await request.json(); }
-    catch { return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 }); }
+    try {
+      const parsed: unknown = await request.json();
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return NextResponse.json({ error: 'Request body must be a JSON object' }, { status: 400 });
+      }
+      body = parsed as Record<string, unknown>;
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+    }
 
     const provider = body.provider as string | undefined;
     if (!provider) {
