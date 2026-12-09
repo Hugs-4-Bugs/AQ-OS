@@ -120,7 +120,7 @@ export async function completeInvocation(
 
 /** Durable failure — retriable in place, error surfaced for audit. */
 function safeInvocationErrorCode(error: string): string {
-  const status = error.match(/(?:status|HTTP)\\s*[:=]?\\s*(\\d{3})/i)?.[1];
+  const status = error.match(/(?:status|HTTP)\s*[:=]?\s*(\d{3})/i)?.[1];
   if (status === '401' || status === '403') return 'provider_authentication';
   if (status === '429') return 'provider_rate_limited';
   if (status && Number(status) >= 500) return 'provider_server_error';
