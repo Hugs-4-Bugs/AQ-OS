@@ -16,6 +16,7 @@
 import ZAI from 'z-ai-web-dev-sdk';
 import { readZaiGatewayConfigStatus } from './zai-gateway-config';
 import { getCircuitBreaker, BreakerOpenError } from '@/lib/resilience/circuit-breaker';
+import { hasConsent } from '@/lib/compliance/consent-enforcement';
 
 // ===== TYPES =====
 
@@ -630,7 +631,6 @@ export async function executeAICompletion(
   // This is the central boundary — all AI calls through executeAICompletion
   // are covered, including background jobs and internal service calls.
   try {
-    const { hasConsent } = await import('@/lib/compliance/consent-enforcement');
     const aiConsentGranted = await hasConsent(userId, 'ai_processing');
     if (!aiConsentGranted) {
       return {
