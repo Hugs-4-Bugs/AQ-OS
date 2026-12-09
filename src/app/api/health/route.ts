@@ -40,7 +40,9 @@ export async function GET() {
   const heapLimitMB = Math.round((heapLimitBytes / (1024 * 1024)) * 100) / 100;
   const heapUsageRatio = heapLimitBytes > 0 ? mem.heapUsed / heapLimitBytes : 0;
   const rssMB = Math.round((mem.rss / (1024 * 1024)) * 100) / 100;
-  const memoryOk = heapUsageRatio < 0.90 && rssMB < Number(process.env.HEALTH_MAX_RSS_MB || 4096);
+  const configuredRssLimit = Number.parseInt(process.env.HEALTH_MAX_RSS_MB || '4096', 10);
+  const rssLimitMB = Number.isFinite(configuredRssLimit) && configuredRssLimit > 0 ? configuredRssLimit : 4096;
+  const memoryOk = heapUsageRatio < 0.90 && rssMB < rssLimitMB;
 
   const memory: { status: string; used: string; total: string; error?: string } = {
     status: memoryOk ? 'healthy' : 'unhealthy',
