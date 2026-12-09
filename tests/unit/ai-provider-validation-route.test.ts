@@ -151,6 +151,52 @@ describe('POST /api/integrations/ai-providers/validate', () => {
     expect(mockMarkProviderInvalid).not.toHaveBeenCalled();
   });
 
+  it.each(['openai', 'anthropic', 'gemini', 'deepseek', 'openrouter', 'local'])(
+    'fails closed at the validation API when %s has no user or platform credential',
+    async (provider) => {
+      mockResolveProviderApiKey.mockRejectedValueOnce(
+        new Error(`${provider.toUpperCase()} credential is not configured`)
+      );
+
+      const response = await POST(request(provider));
+      const data = await response.json();
+
+      expect(response.status).toBe(200);
+      expect(data).toMatchObject({
+        provider,
+        valid: false,
+        source: 'none',
+        failureCategory: 'credential_unavailable',
+      });
+      expect(mockDiscoverModels).not.toHaveBeenCalled();
+      expect(mockExecuteAICompletion).not.toHaveBeenCalled();
+      expect(mockUpdateMany).not.toHaveBeenCalled();
+      expect(mockMarkProviderInvalid).not.toHaveBeenCalled();
+    }
+  );
+
+  it('fails closed for Z-AI when the SDK gateway token is not configured', async () => {
+    mockGatewayStatus.mockReturnValue({
+      resolved: true, path: '/mock/.z-ai-config',
+      hasBaseUrl: true, hasApiKey: true, hasToken: false,
+      reason: 'missing token',
+    });
+
+    const response = await POST(request('z-ai'));
+    const data = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(data).toMatchObject({
+      provider: 'z-ai',
+      valid: false,
+      source: 'none',
+      failureCategory: 'credential_unavailable',
+    });
+    expect(mockDiscoverModels).not.toHaveBeenCalled();
+    expect(mockExecuteAICompletion).not.toHaveBeenCalled();
+    expect(mockUpdateMany).not.toHaveBeenCalled();
+  });
+
   it('fails closed when no credential is configured', async () => {
     mockResolveProviderApiKey.mockRejectedValue(new Error('OPENAI_API_KEY is not set'));
     const response = await POST(request('openai'));
