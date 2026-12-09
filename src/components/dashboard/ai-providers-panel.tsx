@@ -44,7 +44,7 @@ import { toast } from 'sonner';
 import {
   CheckCircle2, XCircle, Loader2, Key, Trash2, RefreshCw, Plus,
   ExternalLink, AlertTriangle, Eye, Brain, Wrench, Image as ImageIcon,
-  ListChecks, Sparkles,
+  ListChecks, Sparkles, History,
 } from 'lucide-react';
 
 interface AIProvider {
@@ -92,6 +92,20 @@ interface ValidationResponse {
   message: string;
   error?: string;
   exercisedCredential?: boolean;
+}
+
+interface ModelExecutionHistoryItem {
+  id: string;
+  provider: string;
+  model: string;
+  role: string | null;
+  status: string;
+  actionType: string;
+  attempt: number;
+  durationMs: number | null;
+  tokensUsed: number | null;
+  createdAt: string;
+  finishedAt: string | null;
 }
 
 // ─── UX state machine ───────────────────────────────────────────────
@@ -148,6 +162,8 @@ export function AIProvidersPanel() {
   const [connectingProvider, setConnectingProvider] = useState<string | null>(null);
   const [apiKeyInput, setApiKeyInput] = useState<Record<string, string>>({});
   const [modelInput, setModelInput] = useState<Record<string, string>>({});
+  const [executionHistory, setExecutionHistory] = useState<ModelExecutionHistoryItem[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [validating, setValidating] = useState<Set<string>>(new Set());
   const [discoveredModels, setDiscoveredModels] = useState<Record<string, DiscoveredModel[]>>({});
   const [validatingModels, setValidatingModels] = useState<Set<string>>(new Set());
@@ -211,6 +227,28 @@ export function AIProvidersPanel() {
       if (idsToLoad.length > 0) loadCachedModelsForAll(idsToLoad);
     }
   }, [loading, providers, loadCachedModelsForAll]);
+
+  const loadExecutionHistory = useCallback(async () => {
+    setHistoryLoading(true);
+    try {
+      const res = await fetch('/api/integrations/ai-providers/executions?limit=20', {
+        credentials: 'include',
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      setExecutionHistory(Array.isArray(data.executions) ? data.executions : []);
+    } catch (err) {
+      toast.error('Failed to load model execution history', {
+        description: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadExecutionHistory();
+  }, [loadExecutionHistory]);
 
   const handleConnect = async (providerId: string) => {
     const apiKey = apiKeyInput[providerId]?.trim();
@@ -515,6 +553,48 @@ export function AIProvidersPanel() {
           </Card>
         );
       })}
+
+      <Card>
+        <CardContent className="pt-5 pb-5">
+          <div className="flex items-center justify-between gap-3 mb-3">
+            <div>
+              <h4 className="text-sm font-semibold flex items-center gap-2">
+                <History className="h-4 w-4" /> Recent model executions
+              </h4>
+              <p className="text-xs text-muted-foreground mt-1">
+                Provider, model, status, token and timing metadata only. Prompts and generated content are never shown here.
+              </p>
+            </div>
+            <Button size="sm" variant="outline" disabled={historyLoading} onClick={() => void loadExecutionHistory()}>
+              {historyLoading
+                ? <><Loader2 className="h-3 w-3 mr-1 animate-spin" /> Loading</>
+                : <><RefreshCw className="h-3 w-3 mr-1" /> Refresh</>}
+            </Button>
+          </div>
+          {executionHistory.length === 0 && !historyLoading ? (
+            <p className="text-xs text-muted-foreground">No model executions recorded yet.</p>
+          ) : (
+            <div className="space-y-2 max-h-72 overflow-y-auto">
+              {executionHistory.map(run => (
+                <div key={run.id} className="rounded-md border px-3 py-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium truncate">{run.provider} · {run.model}</span>
+                    <Badge variant={run.status === 'COMPLETED' ? 'default' : run.status === 'FAILED' ? 'destructive' : 'secondary'}>
+                      {run.status}
+                    </Badge>
+                  </div>
+                  <div className="text-muted-foreground mt-1">
+                    {(run.role || run.actionType)} · {new Date(run.createdAt).toLocaleString()}
+                  </div>
+                  <div className="text-muted-foreground mt-0.5">
+                    {run.tokensUsed ?? 0} tokens · {run.durationMs ?? 0} ms · attempt {run.attempt}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }
