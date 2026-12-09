@@ -80,11 +80,15 @@ const messages = [{ role: 'user' as const, content: 'Hello' }];
 describe('Provider routing (no silent Z-AI fallback)', () => {
   beforeEach(() => {
     _resetAllBreakers();
+    mockHasConsent.mockClear();
+    mockCheckConsent.mockClear();
+    mockRequireConsent.mockClear();
     mockHasConsent.mockResolvedValue(true);
     mockCheckConsent.mockResolvedValue({
       granted: true, purpose: 'ai_data_usage', status: 'granted',
     });
     mockRequireConsent.mockResolvedValue(undefined);
+    vi.mocked(db.usageTracking.upsert).mockClear();
     vi.mocked(db.usageTracking.upsert).mockResolvedValue({} as never);
     // Clear all provider keys before each test
     setEnv('OPENAI_API_KEY', undefined);
