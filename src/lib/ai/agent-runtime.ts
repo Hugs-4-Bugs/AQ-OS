@@ -294,11 +294,11 @@ export async function runAgent(opts: AgentRunOptions): Promise<AgentRunResult> {
                 maxTokens: memoryConfig.maxTokens,
                 temperature: 0.7,
                 retries: retryPolicy.maxRetries,
-                credential: apiKey,
               },
             },
             opts.userId,
             `agent:${agent.id}:run:${run.id}`,
+            apiKey ? { credential: apiKey } : undefined,
           );
           if (!result.success) {
             if (result.error?.includes('401') || result.error?.includes('Unauthorized')) {
