@@ -11,7 +11,7 @@ The structured logger accepts `debug`, `info`, `warn`, `error`, and `fatal`.
 - Set `LOG_LEVEL=debug` only while actively diagnosing a problem.
 - Invalid values are ignored and the environment default is used.
 - Structured fields with sensitive names (credentials, authorization, API keys, prompts, generated content, headers, and tool input/output) are redacted. Strings are bounded before emission.
-- Provider retry logs contain provider/model/attempt/latency and a failure classification/status code, not the raw upstream response body.
+- Provider retry logs contain provider/model/attempt/latency and a failure classification/status code, not the raw upstream response body. Identical provider/model/failure-class/status combinations are rate-limited to one log per minute by default; suppressed repeats are counted and included in the next emitted summary. Override with `AI_PROVIDER_FAILURE_LOG_WINDOW_MS` (10 seconds–10 minutes).
 - Successful scheduler heartbeat summaries are debug-level. Scheduler failures remain errors.
 
 Do not add prompt text, generated model content, tool arguments/results, authorization headers, API keys, or raw provider bodies to logs.
