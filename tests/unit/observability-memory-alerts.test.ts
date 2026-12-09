@@ -2,9 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const heapLimit = vi.hoisted(() => ({ value: 1000 }));
 
-vi.mock('node:v8', () => ({
-  getHeapStatistics: () => ({ heap_size_limit: heapLimit.value }),
-}));
+vi.mock('node:v8', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:v8')>();
+  return {
+    ...actual,
+    getHeapStatistics: () => ({ ...actual.getHeapStatistics(), heap_size_limit: heapLimit.value }),
+  };
+});
 
 vi.mock('@/lib/observability/api-monitor', () => ({
   apiMonitor: {
