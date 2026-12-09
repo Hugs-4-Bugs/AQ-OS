@@ -132,8 +132,9 @@ async function listOpenAIModels(apiKey: string): Promise<NormalizedLiveModel[]> 
 // ── Gemini ─────────────────────────────────────────────────────────
 async function listGeminiModels(apiKey: string): Promise<NormalizedLiveModel[]> {
   const baseUrl = process.env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta';
-  const url = `${baseUrl}/models?key=${encodeURIComponent(apiKey)}`;
+  const url = `${baseUrl}/models`;
   const res = await fetch(url, {
+    headers: { 'x-goog-api-key': apiKey },
     signal: AbortSignal.timeout(LIST_TIMEOUT_MS),
   });
   if (!res.ok) {
