@@ -218,6 +218,9 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
   });
 
   it('isolates two users concurrent provider credentials at the HTTP boundary', async () => {
+    // Explicitly re-establish consent for both parallel invocations. This test
+    // exercises credential isolation, not the consent store.
+    mockHasConsent.mockImplementation(async () => true);
     setEnv('GEMINI_API_KEY', undefined);
     const observed: string[] = [];
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
