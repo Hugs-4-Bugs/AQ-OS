@@ -153,6 +153,50 @@ describe('UserAIProvider resolution order', () => {
     await expect(resolveProviderApiKey('user-1', 'openai')).rejects.toThrow(ExplicitProviderUnavailableError);
   });
 
+  it('fails closed for an active corrupt credential even when a platform key exists', async () => {
+    process.env.OPENAI_API_KEY = 'sk-platform-key-12345';
+    mockDb.userAIProvider.findUnique.mockResolvedValueOnce({
+      id: 'uap-corrupt',
+      userId: 'user-1',
+      provider: 'openai',
+      encryptedCredential: 'not-a-valid-encrypted-payload',
+      status: 'active',
+    });
+
+    const { resolveProviderApiKey } = await import('@/lib/ai/user-ai-provider-service');
+    await expect(resolveProviderApiKey('user-1', 'openai')).rejects.toThrow(/cannot be decrypted/i);
+    delete process.env.OPENAI_API_KEY;
+  });
+
+  it('resolves concurrent users to their own encrypted credentials', async () => {
+    const { encryptCredential } = await import('@/lib/crypto/encryption');
+    const rows: Record<string, { userId: string; provider: string; encryptedCredential: string; status: string }> = {
+      'user-A': {
+        userId: 'user-A', provider: 'openai',
+        encryptedCredential: encryptCredential('sk-user-A-secret-123'),
+        status: 'active',
+      },
+      'user-B': {
+        userId: 'user-B', provider: 'openai',
+        encryptedCredential: encryptCredential('sk-user-B-secret-456'),
+        status: 'active',
+      },
+    };
+    mockDb.userAIProvider.findUnique.mockImplementation(async (params) =>
+      rows[params.where.userId_provider.userId] ?? null
+    );
+
+    const { resolveProviderApiKey } = await import('@/lib/ai/user-ai-provider-service');
+    const [a, b] = await Promise.all([
+      resolveProviderApiKey('user-A', 'openai'),
+      resolveProviderApiKey('user-B', 'openai'),
+    ]);
+    expect(a.apiKey).toBe('sk-user-A-secret-123');
+    expect(b.apiKey).toBe('sk-user-B-secret-456');
+    expect(a.source).toBe('user');
+    expect(b.source).toBe('user');
+  });
+
   it('isolates credentials per user — user A cannot read user B credentials', async () => {
     const { encryptCredential } = await import('@/lib/crypto/encryption');
     const userBKey = 'sk-user-B-key-12345';
