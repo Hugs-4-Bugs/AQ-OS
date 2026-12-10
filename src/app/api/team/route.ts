@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withAuth, withPermission } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
 import crypto from 'crypto';
+import { toSafeWorkspaceInvitation } from '@/lib/workspace-invitation-presenter';
 
 /** GET /api/team — List organization members and pending invitations */
 export async function GET(request: NextRequest) {
@@ -53,14 +54,7 @@ export async function GET(request: NextRequest) {
           joinedAt: m.joinedAt,
           user: m.user,
         })),
-        invitations: invitations.map((inv) => ({
-          id: inv.id,
-          email: inv.email,
-          role: inv.role,
-          token: inv.token,
-          createdAt: inv.createdAt,
-          expiresAt: inv.expiresAt,
-        })),
+        invitations: invitations.map(toSafeWorkspaceInvitation),
       });
     } catch (error) {
       console.error('Error fetching team:', error);
