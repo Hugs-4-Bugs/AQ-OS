@@ -468,7 +468,15 @@ export async function acceptInvitation(token: string, userId: string): Promise<I
       });
     }
 
-    await tx.user.update({ where: { id: userId }, data: { orgId: invitation.orgId } });
+    // Claim the user's single active workspace slot with a conditional
+    // write. This serializes concurrent accepts for different workspaces.
+    const workspaceClaim = await tx.user.updateMany({
+      where: { id: userId, OR: [{ orgId: null }, { orgId: invitation.orgId }] },
+      data: { orgId: invitation.orgId },
+    });
+    if (workspaceClaim.count !== 1) {
+      throw new Error('You already belong to another organization');
+    }
     return tx.orgInvitation.findUniqueOrThrow({ where: { id: invitation.id } });
   });
 
