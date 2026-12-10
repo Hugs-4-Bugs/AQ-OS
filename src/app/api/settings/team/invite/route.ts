@@ -14,6 +14,13 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ invitations: [] });
     }
 
+    const callerMembership = await db.orgMember.findFirst({
+      where: { orgId: authUser.orgId, userId: authUser.id, status: 'active' },
+    });
+    if (!callerMembership || !['owner', 'admin'].includes(callerMembership.role)) {
+      return NextResponse.json({ error: 'Only workspace owners and admins can view invitations' }, { status: 403 });
+    }
+
     const invitations = await db.orgInvitation.findMany({
       where: { orgId: authUser.orgId },
       include: {
@@ -29,7 +36,6 @@ export async function GET(request: NextRequest) {
         id: inv.id,
         email: inv.email,
         role: inv.role,
-        token: inv.token,
         invitedBy: inv.inviter,
         expiresAt: inv.expiresAt,
         acceptedAt: inv.acceptedAt,
@@ -53,7 +59,8 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { email, role, orgId } = body;
+    const { email, role } = body;
+    const orgId = authUser.orgId;
 
     if (!email || !role || !orgId) {
       return NextResponse.json(
@@ -64,7 +71,7 @@ export async function POST(request: NextRequest) {
 
     // Verify the user belongs to this org
     const membership = await db.orgMember.findFirst({
-      where: { orgId, userId: authUser.id },
+      where: { orgId, userId: authUser.id, status: 'active' },
     });
 
     if (!membership) {
@@ -102,7 +109,7 @@ export async function POST(request: NextRequest) {
     // Check if user is already a member
     const existingMember = await db.user.findUnique({
       where: { email },
-      include: { organizations: { where: { orgId } } },
+      include: { organizations: { where: { orgId, status: 'active' } } },
     });
 
     if (existingMember && existingMember.organizations.length > 0) {
@@ -116,15 +123,39 @@ export async function POST(request: NextRequest) {
     const token = crypto.randomBytes(32).toString('hex');
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
-    const invitation = await db.orgInvitation.create({
-      data: {
-        orgId,
-        email,
-        role,
-        token,
-        invitedBy: authUser.id,
-        expiresAt,
-      },
+    const invitation = await db.$transaction(async (tx) => {
+      const organization = await tx.organization.findUnique({
+        where: { id: orgId },
+        select: { id: true, seatLimit: true },
+      });
+      if (!organization) throw new Error('WORKSPACE_NOT_FOUND');
+
+      const expiredInvites = await tx.orgInvitation.findMany({
+        where: { orgId, acceptedAt: null, expiresAt: { lte: new Date() }, seatReserved: true },
+        select: { id: true },
+      });
+      for (const expired of expiredInvites) {
+        const released = await tx.orgInvitation.updateMany({
+          where: { id: expired.id, acceptedAt: null, seatReserved: true },
+          data: { seatReserved: false },
+        });
+        if (released.count === 1) {
+          await tx.organization.updateMany({
+            where: { id: orgId, seatsReserved: { gt: 0 } },
+            data: { seatsReserved: { decrement: 1 } },
+          });
+        }
+      }
+
+      const reserved = await tx.organization.updateMany({
+        where: { id: orgId, seatsReserved: { lt: organization.seatLimit } },
+        data: { seatsReserved: { increment: 1 } },
+      });
+      if (reserved.count !== 1) throw new Error('WORKSPACE_SEAT_LIMIT_REACHED');
+
+      return tx.orgInvitation.create({
+        data: { orgId, email: email.toLowerCase().trim(), role, token, invitedBy: authUser.id, expiresAt, seatReserved: true },
+      });
     });
 
     return NextResponse.json(
@@ -133,7 +164,6 @@ export async function POST(request: NextRequest) {
           id: invitation.id,
           email: invitation.email,
           role: invitation.role,
-          token: invitation.token,
           expiresAt: invitation.expiresAt,
           createdAt: invitation.createdAt,
         },
@@ -141,6 +171,12 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
+    if (error instanceof Error && error.message === 'WORKSPACE_SEAT_LIMIT_REACHED') {
+      return NextResponse.json({ error: 'Workspace seat limit reached', code: 'WORKSPACE_SEAT_LIMIT_REACHED' }, { status: 409 });
+    }
+    if (error instanceof Error && error.message === 'WORKSPACE_NOT_FOUND') {
+      return NextResponse.json({ error: 'Workspace not found' }, { status: 404 });
+    }
     console.error('Create team invitation error:', error);
     return NextResponse.json(
       { error: 'Failed to create team invitation' },
