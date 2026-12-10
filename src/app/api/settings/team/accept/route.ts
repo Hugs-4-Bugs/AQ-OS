@@ -79,6 +79,12 @@ export async function POST(request: NextRequest) {
     // one transaction. A conditional update prevents replay/concurrent
     // acceptance from creating duplicate memberships.
     const result = await db.$transaction(async (tx) => {
+      const activeMembership = await tx.orgMember.findFirst({
+        where: { userId: user.id, status: 'active' },
+        select: { id: true },
+      });
+      if (activeMembership) throw new Error('USER_ALREADY_IN_WORKSPACE');
+
       const claimed = await tx.orgInvitation.updateMany({
         where: {
           id: invitation.id,
@@ -143,6 +149,9 @@ export async function POST(request: NextRequest) {
       role: invitation.role,
     });
   } catch (error) {
+    if (error instanceof Error && error.message === 'USER_ALREADY_IN_WORKSPACE') {
+      return NextResponse.json({ error: 'This account already has an active workspace membership' }, { status: 409 });
+    }
     if (error instanceof Error && error.message === 'MEMBERSHIP_ALREADY_ACTIVE') {
       return NextResponse.json({ error: 'This account already has an active workspace membership' }, { status: 409 });
     }
