@@ -1,7 +1,8 @@
 # AcquisitionOS — Requirements Traceability
 
 **Audit date:** 2026-12-10  
-**Baseline:** develop @ 686db3304169d5b727ebd12de3c15087caf3872a  
+**Historical audit baseline:** develop @ 686db3304169d5b727ebd12de3c15087caf3872a  
+**Current implementation baseline:** test created from develop @ f76726d76528b5dda0e238c78be7c160a4aee679  
 **Purpose:** link product intent to source anchors, tests, issues/PRs and honest verification states.
 
 ## Status semantics
@@ -66,3 +67,15 @@
 - [PR #147 — post-merge verification and traceability refresh](https://github.com/Hugs-4-Bugs/AQ-OS/pull/147) — merged at 686db3304169d5b727ebd12de3c15087caf3872a; exact-head CI passed (3,668 passed, 6 skipped).
 
 Update this table whenever implementation/PR status changes. Do not mark PR-only changes as merged until develop contains the merge commit.
+
+
+## Platform hardening implementation addendum — 2026-12-10
+
+| ID | Requirement | Source / evidence anchors | Test / tracking evidence | Status on test |
+|---|---|---|---|---|
+| PH1-01 | Workspace seat allowance and atomic reservation | `prisma/schema.prisma` Organization.seatLimit/seatsReserved; `prisma/migrations/20261210100000_workspace_seat_foundation/migration.sql`; team invite APIs and invite lifecycle service | Issue #150; migration and concurrent reservation tests still required | Source added; not locally or CI verified |
+| PH1-02 | Membership lifecycle and seat release | OrgMember.status; `src/app/api/team/[id]/route.ts`; invite expiry/revoke/accept paths | Issue #150; transition and seat-counter invariant tests pending | Source added; not locally or CI verified |
+| PH1-03 | Workspace scoping and atomic user-to-workspace claim | organization creation and invitation acceptance routes; conditional User.orgId updates | Issue #150; two-workspace and concurrent-accept tests pending | Partial source implementation; verification pending |
+| PH1-04 | Invitation bearer-token confidentiality | `src/lib/workspace-invitation-presenter.ts`; `src/app/api/team/route.ts`; settings invitation list APIs | `tests/unit/workspace-invitation-presenter.test.ts` added; execution pending | Source and regression test added; not yet run |
+
+Phase 1 is **in progress**, not complete. Current gaps include end-to-end verification of every invitation route, workspace subscription ownership and plan-change seat reconciliation, audit coverage for every membership transition, two-workspace isolation tests, concurrent seat-race tests, migration application on an isolated database, and local/CI verification.
