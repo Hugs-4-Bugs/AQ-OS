@@ -61,24 +61,32 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Accept invitation in a transaction
+    // Accept the invitation and consume its existing seat reservation in
+    // one transaction. A conditional update prevents replay/concurrent
+    // acceptance from creating duplicate memberships.
     const result = await db.$transaction(async (tx) => {
-      // Mark invitation as accepted
-      await tx.orgInvitation.update({
-        where: { id: invitation.id },
-        data: { acceptedAt: new Date() },
+      const claimed = await tx.orgInvitation.updateMany({
+        where: {
+          id: invitation.id,
+          acceptedAt: null,
+          expiresAt: { gt: new Date() },
+          seatReserved: true,
+        },
+        data: { acceptedAt: new Date(), seatReserved: false },
       });
+      if (claimed.count !== 1) {
+        throw new Error('INVITATION_NO_LONGER_ACCEPTABLE');
+      }
 
-      // Add user to org
       await tx.orgMember.create({
         data: {
           orgId: invitation.orgId,
           userId: user.id,
           role: invitation.role,
+          status: 'active',
         },
       });
 
-      // Update user's orgId
       await tx.user.update({
         where: { id: user.id },
         data: { orgId: invitation.orgId },
@@ -108,6 +116,9 @@ export async function POST(request: NextRequest) {
       role: invitation.role,
     });
   } catch (error) {
+    if (error instanceof Error && error.message === 'INVITATION_NO_LONGER_ACCEPTABLE') {
+      return NextResponse.json({ error: 'Invitation is no longer valid or its seat reservation was released' }, { status: 409 });
+    }
     if (error instanceof Error && 'statusCode' in error) {
       return NextResponse.json({ error: error.message }, { status: (error as { statusCode: number }).statusCode });
     }
