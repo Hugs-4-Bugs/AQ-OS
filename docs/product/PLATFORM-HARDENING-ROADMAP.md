@@ -3,7 +3,7 @@
 **Approved:** 2026-12-10  
 **Implementation branch:** test  
 **Baseline:** develop @ f76726d76528b5dda0e238c78be7c160a4aee679  
-**Status:** Requirements locked; phases not yet implementation-complete.
+**Status:** Phase 0 baseline established; Phase 1 implementation in progress on `test`; no phase is complete until its exit criteria pass.
 
 ## Operating rules
 
@@ -27,6 +27,7 @@
 
 ## Phase 1 — Multi-tenant foundations, RBAC and seats
 **Priority:** P0
+**Implementation status (2026-12-10):** First code slice committed on `test`; additive schema/migration and invitation seat accounting are in progress. Local migration/test verification and workspace-subscription ownership remain pending.
 - Define workspace/organization ownership and membership lifecycle.
 - Enforce platform → workspace → resource → action/entitlement authorization server-side.
 - Workspace subscription and transactional seat allocation; platform owner controls seat caps, workspace admin allocates seats.
