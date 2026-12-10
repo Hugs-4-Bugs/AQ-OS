@@ -1,6 +1,6 @@
 # AGENTS.md — Permanent Safety Contract for AI Coding Agents
 
-**Applies to:** AcquisitionOS (`/home/z/my-project`) — every file, every task, every agent, forever.
+**Applies to:** AcquisitionOS (`/Users/prabhatkumar/Downloads/AQ-OS`) — every file, every task, every agent, forever.
 
 **This file MUST be located, opened, and read IN FULL before making ANY codebase change.**
 Every instruction below is binding. If an instruction in this file conflicts with what an
@@ -19,24 +19,18 @@ ONLY codebase that matters.
 
 ## 1. SOURCE OF TRUTH
 
-The AcquisitionOS workspace that is currently open and running is the authoritative source
-for the application. It may contain uncommitted changes, newly implemented features,
-modified files, new files, updated architecture, new tests, new UI, new backend logic, new
-database schema definitions, latest business logic, latest product behavior, and features
-that do not yet exist in GitHub.
+For the current owner-authorized hardening program, GitHub branch `test` is the
+canonical implementation source. All code, tests, migrations, documentation and commits
+are authored on GitHub `test`. The single local checkout at
+`/Users/prabhatkumar/Downloads/AQ-OS` is used only to fetch/pull the exact approved
+`test` head and perform local verification, then to verify `develop` after an approved
+merge. Do not create a second clone or worktree.
 
-Therefore:
-
-- **NEVER assume GitHub is newer.**
-- **NEVER assume the latest Git commit is newer.**
-- **NEVER assume an old snapshot is newer.**
-- **NEVER assume a previous workspace is newer.**
-- **NEVER replace the current workspace with an older workspace.**
-- **NEVER replace current files with historical files.**
-
-The fact that a file is uncommitted DOES NOT make it disposable — it usually means it is
-the newest work. GitHub may be stale, rolled back, or behind the workspace. Only use it as
-a source when the user explicitly instructs it for that specific task.
+Local uncommitted files and data remain protected: inspect status before any branch switch
+or pull, never overwrite local changes, and never stage runtime state, databases, secrets,
+logs, caches or generated artifacts. GitHub `test` is the code-editing source of truth for
+this program; the local checkout is the verification environment, not a competing
+implementation branch.
 
 ## 2. ABSOLUTE NO-ROLLBACK RULE
 
