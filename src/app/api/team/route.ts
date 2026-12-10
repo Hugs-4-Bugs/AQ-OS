@@ -5,7 +5,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { NextRequest, NextResponse } from 'next/server';
-import { withAuth, withPermission } from '@/lib/auth-middleware';
+import { withAuth } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
 import crypto from 'crypto';
 import { toSafeWorkspaceInvitation } from '@/lib/workspace-invitation-presenter';
@@ -69,13 +69,21 @@ export async function GET(request: NextRequest) {
 
 /** POST /api/team — Invite a team member */
 export async function POST(request: NextRequest) {
-  return withPermission(request, 'team:write', async (user) => {
+  return withAuth(request, async (user) => {
     try {
       if (!user.orgId) {
         return NextResponse.json(
           { error: 'You are not part of an organization' },
           { status: 400 }
         );
+      }
+
+      const actorMembership = await db.orgMember.findFirst({
+        where: { orgId: user.orgId, userId: user.id, status: 'active' },
+        select: { role: true },
+      });
+      if (!actorMembership || !['owner', 'admin'].includes(actorMembership.role)) {
+        return NextResponse.json({ error: 'Only active workspace owners and admins can invite members' }, { status: 403 });
       }
 
       const body = await request.json();
