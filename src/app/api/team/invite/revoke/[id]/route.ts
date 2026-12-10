@@ -34,8 +34,18 @@ export async function DELETE(
         );
       }
 
-      await db.orgInvitation.delete({
-        where: { id },
+      await db.$transaction(async (tx) => {
+        const released = await tx.orgInvitation.updateMany({
+          where: { id, acceptedAt: null, seatReserved: true },
+          data: { seatReserved: false },
+        });
+        if (released.count === 1) {
+          await tx.organization.updateMany({
+            where: { id: invitation.orgId, seatsReserved: { gt: 0 } },
+            data: { seatsReserved: { decrement: 1 } },
+          });
+        }
+        await tx.orgInvitation.delete({ where: { id } });
       });
 
       return NextResponse.json({
