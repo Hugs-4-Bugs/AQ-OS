@@ -96,6 +96,12 @@ export async function POST(request: NextRequest) {
 
     // Create organization + owner membership + update user in a transaction
     const result = await db.$transaction(async (tx) => {
+      const existingMembership = await tx.orgMember.findFirst({
+        where: { userId: effectiveOwnerId, status: { in: ['active', 'suspended'] } },
+        select: { id: true },
+      });
+      if (existingMembership) throw new Error('USER_ALREADY_IN_WORKSPACE');
+
       const organization = await tx.organization.create({
         data: {
           name,
