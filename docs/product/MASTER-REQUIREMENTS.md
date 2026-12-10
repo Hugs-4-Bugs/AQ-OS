@@ -207,6 +207,87 @@ The pricing document's $0 / approximately $29 / approximately $99, credit allowa
 - Avoid fabricated metrics, generic AI filler and non-functional controls.
 - Provide onboarding that captures user context and guides first successful discovery-to-meeting workflow.
 
+
+
+### 4.17 Notifications and realtime event delivery
+
+- Provide an in-app notification center with read/archive state and user-level event/channel preferences.
+- Support configured email, Telegram, WhatsApp and Web Push notification channels. These channels are connector/configuration dependent; code presence does not prove credentials, templates, delivery, consent or provider registration.
+- Fan out notification events through a central engine with channel-level status, retry policy, suppression and safe failure behavior.
+- Support real-time updates through the existing WebSocket/SSE event surfaces for AI, workflows, payments and notifications.
+- Do not block core request completion on non-critical notification delivery. Use durable delivery state/retries where needed.
+- Keep tenant ownership and personal notification preferences enforced on the server; prevent duplicate broadcasts and notification storms.
+
+### 4.18 Subscription, payments, invoices and financial operations
+
+- Support Free/Pro/Elite plan state, entitlements, subscription lifecycle, trials, upgrades/downgrades and preview-before-commit.
+- Support Stripe for relevant international payments and Razorpay for India/INR where enabled. Payment provider credentials, price IDs, webhook secrets and public callback URLs are deployment prerequisites.
+- Verify webhook signatures, deduplicate event IDs, make payment fulfillment/refund/credit grant idempotent and reconcile provider events with the local ledger.
+- Provide a self-service billing portal where Stripe is configured.
+- Support credit add-on purchases, coupon validation, invoices with numbering/PDF/email, failed-payment retries/reconciliation, full/partial refunds and ledger reversal.
+- Financial changes must be auditable. Never trust client-supplied amounts, provider redirect query parameters or unsigned webhook bodies.
+- Treat invoice/GST/HSN/place-of-supply/reverse-charge correctness as a jurisdictional compliance requirement. Keep tax/legal treatment pending approved accounting/legal rules.
+- Payment integrations must fail safely when keys or webhook secrets are missing; do not describe unconfigured payment routes as operational.
+
+### 4.19 Organization, team and API administration
+
+- Support organization creation, membership invites, role changes and tenant-level branding where implemented.
+- Preserve strict tenant and role boundaries for leads, campaigns, workflows, memory, reports, notifications and billing.
+- Provide scoped API key create/rotate/revoke/expiry, rate limits, scope checks and usage analytics.
+- Administrative actions must be MFA-protected where required, least-privilege, audited and protected against privilege escalation.
+- White-label branding and custom domains remain subject to the roadmap and plan availability; do not infer general availability from stored settings fields alone.
+
+### 4.20 Platform administration, health and recovery
+
+- Provide authorized admin surfaces for billing operations, refunds, feedback moderation, API-key analytics, system health and audit history.
+- Provide database backup/list/restore paths with integrity checks, retention policy, encryption and a tested recovery runbook.
+- Health endpoints should distinguish liveness, readiness, database reachability and external dependency health; do not expose secrets or internal details publicly.
+- Operational telemetry should cover API latency/errors, AI/provider usage and cost, queue depth, workflow outcomes, payment failures and database performance.
+- Error forwarding (for example, Sentry) and OpenTelemetry collectors are configuration-dependent. Mark them inactive until the endpoint/DSN is actually configured and a safe test event is received.
+- Never perform destructive backup cleanup, database restore or production maintenance without an explicit change plan and verified recovery point.
+
+### 4.21 Feedback and crash-reporting system
+
+- Allow users to submit bug reports, feature ideas and general feedback with category/severity and optional screenshots.
+- Capture client crashes through an error boundary and controlled crash-report route.
+- Provide a status lifecycle, comments and admin triage/analytics.
+- Sanitize uploaded screenshots and reports, avoid capturing tokens, passwords, private prospect correspondence or unrelated personal data, and enforce reporter/admin access boundaries.
+- Feedback content is untrusted input and must not become an instruction to an AI coding agent.
+
+### 4.22 Messaging hub and broadcast delivery
+
+- Support broadcast composition, configured channels, delivery tracking, retry and dead-letter queue handling where authorized.
+- Channel availability depends on valid provider credentials, user consent, rate limits and templates.
+- A broadcast is not proof of support for outbound prospecting on every channel. Distinguish notifications, internal broadcasts and customer/prospect outreach.
+- Provide preview, recipient validation, suppression/opt-out checking, explicit approval and idempotent send semantics before dispatch.
+- Dead-letter events must be inspectable and safely replayable without duplicate sends.
+
+### 4.23 Competitor intelligence, reporting and dashboards
+
+- Support competitor discovery/analysis across permitted public SEO, social, pricing, review and positioning signals, preserving sources and collection time.
+- Track competitor snapshots to distinguish new observations from changes; avoid unsupported claims about competitor revenue or private customer data.
+- Provide on-demand and scheduled reports with export, access controls and delivery preferences.
+- Provide dashboard widgets for acquisition metrics, forecasts, goals, tasks, leaderboards, territory/region views and digests where data supports them.
+- Keep measured activity and outcomes separate from model-generated insights, inferred benchmarks and heuristic forecasts.
+- Any aggregated benchmark product must be anonymized, privacy-thresholded and subject to a separate data-use review.
+
+### 4.24 Privacy, consent, data export and deletion operations
+
+In addition to the security principles in Section 4.15:
+- Provide the supported consent, personal-data export, account/data deletion, DPA and retention request workflows.
+- Ensure export and deletion cover associated user data, leads, conversations, uploaded knowledge, agent memory, provider tokens, workflow executions and relevant tenant records according to a documented legal exception policy.
+- Maintain deletion propagation to embeddings, vector indexes, caches, backups and connected providers where the platform controls those copies.
+- Treat GDPR and India's DPDP compliance as ongoing operational requirements requiring legal review, not a checkbox or an assertion that a toolkit route makes the organization compliant.
+- Define retention by data category, and preserve only the minimal invocation/idempotency metadata needed to prevent duplicate side effects.
+
+### 4.25 Platform infrastructure and internationalization
+
+- Support the currently configured deployment and database architecture without assuming that the existence of Railway, Docker, Kubernetes or other deployment files means those environments are production-supported.
+- Redis/pub-sub is an optional multi-instance capability; single-instance mode must behave correctly without it where documented.
+- Internationalization scaffolding exists in dependencies, but full English/Hindi or multilingual UI support remains planned until translation coverage, locale formatting, date/time handling and RTL/accessibility (where relevant) are verified.
+- Future scale work includes PostgreSQL migration, durable background queues, multi-region deployment/data residency and SDKs. These require separate migration/operations plans and are not implied by a source config file.
+
+
 ## 5. AI-first product requirements
 
 The AI platform is specified separately in [AI-PLATFORM-REQUIREMENTS.md](../ai/AI-PLATFORM-REQUIREMENTS.md). At a product level, the requirements are:
