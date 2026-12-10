@@ -100,7 +100,7 @@ export async function POST(request: NextRequest) {
       const existingUser = await db.user.findUnique({ where: { email } });
       if (existingUser) {
         const existingMember = await db.orgMember.findFirst({
-          where: { orgId: user.orgId, userId: existingUser.id },
+          where: { orgId: user.orgId, userId: existingUser.id, status: 'active' },
         });
         if (existingMember) {
           return NextResponse.json(
@@ -139,6 +139,30 @@ export async function POST(request: NextRequest) {
           select: { id: true, seatLimit: true },
         });
         if (!organization) throw new Error('WORKSPACE_NOT_FOUND');
+
+        // Release expired, still-pending invitations before checking capacity.
+        // Conditional updates ensure a reservation can be released only once.
+        const expiredInvitations = await tx.orgInvitation.findMany({
+          where: {
+            orgId: organization.id,
+            acceptedAt: null,
+            expiresAt: { lte: new Date() },
+            seatReserved: true,
+          },
+          select: { id: true },
+        });
+        for (const expired of expiredInvitations) {
+          const released = await tx.orgInvitation.updateMany({
+            where: { id: expired.id, seatReserved: true, acceptedAt: null },
+            data: { seatReserved: false },
+          });
+          if (released.count === 1) {
+            await tx.organization.updateMany({
+              where: { id: organization.id, seatsReserved: { gt: 0 } },
+              data: { seatsReserved: { decrement: 1 } },
+            });
+          }
+        }
 
         const reserved = await tx.organization.updateMany({
           where: {
