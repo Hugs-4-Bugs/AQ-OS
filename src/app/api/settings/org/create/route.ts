@@ -5,6 +5,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { getFeatureLimit, type PlanType } from '@/lib/entitlement-service';
 import { requireAuth, logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
 
 // POST /api/settings/org/create - Create an organization
@@ -43,6 +44,7 @@ export async function POST(request: NextRequest) {
           customDomain: customDomain || null,
           branding: branding ? JSON.stringify(branding) : null,
           ownerId: user.id,
+          seatLimit: getFeatureLimit((user.plan || 'free') as PlanType, 'team_members') ?? 1,
         },
       });
 
