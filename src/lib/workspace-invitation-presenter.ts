@@ -6,6 +6,7 @@
  * listing endpoint to every workspace member.
  */
 export interface WorkspaceInvitationSummaryInput {
+  token: string;
   id: string;
   email: string;
   role: string;
