@@ -225,7 +225,7 @@ Use the separate requirements in CONTEXT-MEMORY-KNOWLEDGE-GRAPH.md. The target p
 - Memory cleanup, archival and retention must be explicit, reversible where practical and tenant scoped.
 - Keep provider credential validation and actual inference execution auditable without storing secrets.
 
-The original PR #143 branch was based on the pre-#140 develop baseline and conflicted with the merged credential-isolation changes. Its observability work and corrected V8 heap-alert test have been ported forward to PR #146, based on current develop. Exact-head CI for PR #146 is pending. A representative load test is still required before claiming the reported memory/log-volume symptom is resolved.
+The original PR #143 branch was based on the pre-#140 develop baseline and conflicted with the merged credential-isolation changes. Its observability work and corrected V8 heap-alert test were ported forward to PR #146 and merged into develop at `96719caff4659074d84fd5eaa6feb7a7313c2b35`. Exact-head CI run `48471192179` passed: 3,668 tests passed, 6 skipped; TypeScript, ESLint, production build and GitGuardian passed. A representative load test is still required before claiming the reported memory/log-volume symptom is resolved.
 
 ## 12. Verification ladder — definition of done
 
@@ -272,7 +272,7 @@ Concurrency note from the same server config: `OLLAMA_NUM_PARALLEL=1` and `OLLAM
 
 - Provider, routing, model-discovery, agent-runtime, memory, evidence and prompt-management source modules exist on develop.
 - PR #140 is merged into develop (merge commit 684339e3d60d4f05b03143f2b8d5d9ce1c60eeae); live E/F/G remain pending.
-- PR #143 is superseded because its branch conflicted with #140. Its observability changes are integrated forward on PR #146; exact-head CI and merge remain pending.
+- PR #143 is closed as superseded. Its observability changes were integrated forward and merged through PR #146 at 96719caff4659074d84fd5eaa6feb7a7313c2b35; the representative load test remains pending.
 - The two memory modules have different persistence semantics; see the companion memory document.
 - A current local Ollama model and a two-user browser session were not available to this audit. A later user-provided Ollama Desktop screenshot (2026-12-10, 09:17 local) shows `POST http://127.0.0.1:11434/api/show` failing with `connect: connection refused`; treat the endpoint as currently unavailable despite the earlier CLI log showing a successful health check. The user has explicitly declined further model downloads for now. Phases E/F remain pending until a real local endpoint/model is available; no extra model download is a prerequisite for merging or developing the platform.
 
