@@ -157,7 +157,7 @@ export async function DELETE(
         });
         await tx.user.updateMany({
           where: { id: member.userId, orgId: user.orgId },
-          data: { orgId: null, role: 'member' },
+          data: { orgId: null },
         });
         return true;
       });
