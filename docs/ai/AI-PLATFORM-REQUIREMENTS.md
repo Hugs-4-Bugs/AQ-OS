@@ -293,3 +293,58 @@ Required controls before exposing remote connectors:
 - connector trust boundaries must prevent tool output or connector-provided instructions from overriding system policy.
 
 This is an extensibility requirement, not a claim that a general-purpose remote MCP marketplace or every third-party plugin is currently shipped. Track a scoped issue/ADR before implementing a connector marketplace or exposing arbitrary remote tools.
+
+
+
+## 16. Product-wide evidence, provenance and quality contracts
+
+All feature AI outputs (lead discovery, contact research, scoring, sales coach, chatbot, competitor intelligence, company/website analysis, report generation, import/export, pipeline and normal/autopilot workflows) must emit a structured evidence envelope:
+- tenant/workspace/user and execution correlation IDs;
+- input record IDs and normalized input hash (never secret values);
+- provider/source name, source record ID, retrieved-at timestamp and source URL where lawful;
+- model/provider/version, prompt/skill/agent/workflow version;
+- tool calls and normalized tool results;
+- output schema/version, field-level provenance and transformation lineage;
+- validation findings, contradictions, confidence rationale and limitations;
+- approval/action state, usage/credit metadata and audit event references.
+
+Separate source facts from inferred fields and generated recommendations. A model must not invent missing phone/email/company facts. Unknown remains unknown. Store provenance per field where multi-source merge occurs. Keep raw source payloads only where permitted and with a documented retention policy; redact secrets and unnecessary personal data.
+
+## 17. Parallel-channel and agent-graph verification contract
+
+Parallel execution has four distinct verification layers:
+1. Pure orchestration correctness: role-aware deduplication, bounded concurrency, Promise.allSettled/failure isolation, cancellation, idempotency, dependency-wave ordering and synthesis.
+2. Provider adapter correctness: request-scoped credentials, correct provider/model routing, normalized errors, usage and latency.
+3. Real provider concurrency: multiple genuinely simultaneous requests through the same configured application provider path, with actual provider/model identity, overlap/concurrency evidence, latency, usage and failure behavior.
+4. Product-path correctness: a real authenticated AcquisitionOS feature/workflow invoking the graph, persisting intermediate/final outputs, respecting tenant isolation, credit budgets and approvals.
+
+Mock tests prove only layer 1 (and portions of layer 2). Raw SDK probes do not prove layers 3 or 4. A live provider run must be explicitly authorized and use an already configured provider credential; no new provider account/key, paid usage or fallback is assumed. Record exact test SHA, provider/model, concurrency, timings and usage. If no safe configured provider exists, mark live layers blocked/pending; do not mislabel as complete.
+
+The graph must expose dependency waves and task-level status, bounded fan-out, per-task timeouts, cancellation propagation, partial success semantics, deterministic synthesis inputs, disagreement reporting and retry/idempotency behavior. Do not put user credentials in process-global environment variables; all secrets/configuration are request-scoped and tenant-bound.
+
+## 18. Provider configuration for external data services
+
+Apollo and MillionVerifier follow the dual credential model in the Master Product Requirements: workspace/user BYOK and opt-in Paragonel-managed service. Credential resolution must be explicit, tenant-scoped and observable without exposing secrets. Managed service must have credit/usage estimates, per-workspace budget caps, rate limits and audit attribution. Provider failure must not silently fall through to a different billing owner.
+
+Apollo is first-priority lead discovery; MillionVerifier is the second-stage email verification service. Email verification status is not consent and does not prove deliverability forever. Cache results with TTL, deduplicate repeated verification, retain provider status/reason/timestamp, and gate outreach by policy.
+
+## 19. Skill-based chatbot governance
+
+Use the existing chatbot and add a versioned skill registry rather than an unrestricted agent. Each skill declares description, trigger/negative examples, schema, required permissions, allowed tools/data, side-effect level, confidence threshold, escalation rules and test fixtures. Route out-of-scope, low-confidence, explicit human requests and sensitive account/security/billing matters to the existing support ticket/queue. Tickets must include a concise conversation summary and safe diagnostics, not secrets. Every skill needs positive, negative, adversarial, injection, authorization and regression evaluations.
+
+## 20. Quality gates across all output-producing surfaces
+
+Create a data-quality test matrix per feature and per output field:
+- schema/type/required-field validation;
+- source provenance and timestamp presence;
+- deterministic validation (email syntax/domain/MX where applicable, URL/HTTP checks, phone normalization, currency/amount reconciliation, CSV/XLSX encoding and formula-injection safety);
+- duplicate and conflict handling;
+- freshness and stale-data behavior;
+- source/model hallucination and unsupported-claim checks;
+- prompt-injection and untrusted-source isolation;
+- authorization/tenant isolation;
+- retry/idempotency and partial-failure behavior;
+- export/import round-trip and loss accounting;
+- observability, audit and deletion/retention coverage.
+
+No single universal "accuracy %" is acceptable. Establish per-feature datasets, labelled evaluation criteria, precision/recall or field accuracy where measurable, calibration, false-positive/false-negative analysis and regression thresholds. Do not claim factual accuracy based only on LLM self-assessment.
