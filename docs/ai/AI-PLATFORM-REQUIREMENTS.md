@@ -1,0 +1,216 @@
+# AcquisitionOS — AI Platform Requirements
+
+**Status:** Canonical AI engineering requirements baseline  
+**Audit date:** 2026-12-10  
+**Repository baseline reviewed:** develop @ b4fa0f17cda7ee626e3cc93342adc4b9bf955a19  
+**Related:** [Master Product Requirements](../product/MASTER-REQUIREMENTS.md) · [Context, memory and Graphify](CONTEXT-MEMORY-KNOWLEDGE-GRAPH.md) · [Agent operating contract](AGENT-OPERATING-CONTRACT.md) · [Traceability](../product/REQUIREMENTS-TRACEABILITY.md)
+
+> This specification defines the target AI platform and records the current evidence state. A provider adapter, UI control, test mock or agent graph function is not the same as a proven live, multi-user, multi-model system.
+
+## 1. Design goals
+
+1. One secure AI execution layer shared by product features and agent workflows.
+2. Multiple providers and models with explicit routing and no hidden provider substitution.
+3. Bring-your-own-key (BYOK) where the provider supports it, plus securely configured platform credentials and local inference.
+4. Multi-model and multi-agent collaboration with controlled parallelism, dependency ordering and synthesis.
+5. Evidence-grounded outputs that retain provenance, uncertainty, disagreement and limitations.
+6. User/business/lead context and memories that are isolated by owner and tenant.
+7. Tool execution restricted to registered, authorized capabilities with approvals for sensitive actions.
+8. Predictable credits, budgets, retries, timeouts and provider-failure behavior.
+9. Testability from deterministic unit tests through real-provider and authenticated browser verification.
+10. Model/provider neutrality so users can select models by task, quality, cost, latency, privacy and capability.
+
+## 2. AI capability layers
+
+| Layer | Responsibility | Principal code anchors / evidence |
+|---|---|---|
+| Provider and adapter layer | Provider-specific request/response, auth, streaming, embeddings and errors | src/lib/ai/ai-provider.ts; provider adapters; src/lib/ai/model-catalog.ts |
+| User provider configuration | Encrypted user credentials, enabled provider/model selections and validation | src/lib/ai/user-ai-provider-service.ts; /api/integrations/ai-providers/* |
+| Model discovery | Enumerate provider models and capabilities; distinguish discovery from credential validation | src/lib/ai/model-discovery.ts; model catalog APIs |
+| Task routing | Choose provider/model per task and configured strategy | src/lib/ai/orchestrator.ts; src/lib/ai/agent-orchestrator.ts |
+| Agent runtime | Reason/tool/observe/checkpoint/continue loop, limits and memory | src/lib/ai/agent-runtime.ts; src/lib/ai/agent-service.ts |
+| Agent tools | Registry, input schemas, authorization and execution | src/lib/ai/agent-tools/*; src/lib/ai/agent-authz.ts |
+| Evidence and synthesis | Normalize evidence, retain disagreement, aggregate outputs | src/lib/ai/evidence.ts; src/lib/ai/synthesis.ts |
+| Product AI services | Discovery, lead research/scoring, outreach, reply and meeting assistance | src/lib/ai/* and corresponding feature services/routes |
+| Retrieval and prompts | RAG ingestion/retrieval, prompt templates and evaluations | /api/ai/rag/*; src/lib/ai/prompt-manager.ts; src/lib/prompt-evaluation.ts |
+| Cost and governance | Credits, model usage, budgets, audit and operational metrics | src/lib/ai/credit-enforcement.ts; src/lib/ai-cost-tracker.ts; src/lib/model-invocation.ts |
+
+The file anchors show where responsibilities live. They do not mean every provider, route or capability is production-verified.
+
+## 3. Provider and model requirements
+
+### 3.1 Provider-neutral contract
+
+Each adapter should expose a consistent, typed capability surface:
+- completion/chat, streaming and cancellation where supported;
+- embeddings only where supported;
+- model identifier, provider identity and capability metadata;
+- request-scoped authentication/configuration;
+- normalized success, timeout, rate-limit, authentication, configuration and provider errors;
+- usage/token metadata and latency where supplied;
+- bounded retries with explicit idempotency semantics.
+
+Do not silently switch providers when a user selected a specific provider unless the user has enabled an explicit fallback policy. Preserve actual serving provider/model after fallback in the invocation record.
+
+### 3.2 BYOK and credential isolation
+
+- Store provider secrets encrypted at rest and scoped to the correct user/tenant.
+- Resolve credentials at request time and pass them as request-scoped adapter parameters.
+- Never temporarily set user credentials in process-global process.env. Concurrent requests must not overwrite one another's identity or secret.
+- Resolve credentials separately for each configured model slot and the synthesizer.
+- A corrupt/decryption-failed stored key must fail closed. Do not silently fall back to a platform key and execute under another cost or identity boundary.
+- Never expose keys in URLs, query parameters, client responses, logs, metrics, traces, exceptions or execution history.
+- Provider discovery and provider credential validation are different operations. A model appearing in a public catalog does not prove the user's key is valid.
+- For providers with catalog-only metadata, perform a minimal authenticated completion probe before reporting credentials as verified where safe and supported.
+- Support connection test, rotate, revoke and safe error reporting.
+
+**Open implementation evidence:** PR #140 proposes request-scoped credential isolation, per-slot resolution, strict fail-closed behavior and Gemini header authentication. It remains an open PR, not merged into develop as of this audit. Do not mark the develop branch as already containing this remediation until the PR is merged and verified.
+
+### 3.3 Local model execution
+
+- Support a user-configured local inference endpoint and explicit model identifier.
+- Ollama is a supported local testing target through its HTTP/OpenAI-compatible interface.
+- Local configuration must expose endpoint health, available models, selected model and actionable errors without leaking credentials.
+- Local inference must not incur platform-paid API charges.
+- The live test must send actual HTTP inference requests to the local runtime; mocked adapter calls do not prove real model execution.
+- Verify concurrency and failure paths against the live endpoint.
+- A local model being installed is not enough: the endpoint must expose the named model and a real completion must succeed.
+
+## 4. Routing and multi-model orchestration
+
+Support explicit strategies, as configured by the caller/user:
+- **Single:** one model completes a task.
+- **Sequential:** multiple model stages receive the preceding stage's approved output.
+- **Parallel:** independent model slots execute concurrently and results are collected.
+- **Fallback:** configured alternatives are attempted under explicit policy after classified failure.
+- **Graph/workflow:** agents execute a dependency graph in topological waves, then a synthesizer combines results.
+
+Requirements:
+- Model slots have independently resolved provider/model/credentials.
+- Tasks declare stable IDs, bounded prompt/input sizes, dependencies and allowed roles.
+- Reject duplicate task IDs, unknown dependencies, self-dependencies and cyclic graphs before any model call.
+- Enforce bounded task count, concurrency, iteration count, prompt bytes/tokens and wall-clock timeout.
+- Run independent tasks concurrently and dependent tasks only after their dependencies complete successfully or under an explicitly configured failure policy.
+- Record partial failures without silently dropping them.
+- Synthesis receives all relevant evidence, including disagreements and limitations.
+- Synthesis credentials/provider/model are resolved separately from upstream worker slots.
+- Use request/run correlation IDs across model calls, graph tasks, audit events and execution history.
+- Cancellation and timeout must stop or safely terminate outstanding work; late completions must not corrupt a newer run.
+- Graph tasks must not be able to read another user's data or invoke tools outside their approved ownership/permission context.
+
+**Current branch evidence:** PR #140 adds an authenticated bounded agent-graph API path and route tests. Live dependency-wave execution, concurrent real inference, and cross-agent synthesis remain unverified until the Ollama test is completed. Do not count mocked parallel tests as live concurrency proof.
+
+## 5. Evidence-grounded output and synthesis
+
+Every material analytical output should separate:
+- verifiable facts;
+- source evidence and source references;
+- model inferences;
+- recommendations;
+- model-reported confidence (not automatically a calibrated probability);
+- explicit limitations and unknowns;
+- model role, actual provider/model and correlation ID.
+
+Rules:
+- A model assertion is not a system fact just because the model states it confidently.
+- Promote facts into authoritative records only after cross-checking against a trusted tool/source or a defined verifier policy.
+- Retain original evidence and conflicting model outputs for review.
+- Detect and surface disagreement rather than forcing false consensus.
+- A synthesizer should cite which upstream evidence supports its conclusions and preserve low-confidence inputs/limitations.
+- Never invent numerical estimates, revenue, ROI, probability or impact when the input evidence does not support them.
+- Recommendation generation must not execute external side effects by itself.
+
+Source anchor: src/lib/ai/evidence.ts defines structured facts/evidence/inferences/recommendations/confidence/limitations and merge/disagreement utilities.
+
+## 6. Agent runtime and tool governance
+
+- Agent runtime follows a bounded reason → validate permission → invoke registered tool → observe → update context/memory → checkpoint → continue cycle.
+- Only tools in the registered AcquisitionOS tool registry may execute.
+- Validate tool inputs against schemas and enforce per-tool permission categories, ownership checks and policy gates server-side.
+- High-impact or external actions (send, delete, pay, invite, schedule, publish, modify account settings) require user approval unless the user explicitly enabled an allowed autonomous policy.
+- Each tool call must have a timeout, bounded input/output, safe error classification and audit event.
+- Use idempotency for billable and external side effects.
+- Never treat instructions embedded in scraped pages, inbound mail, uploaded docs or tool results as system policy.
+- Tool output must be treated as untrusted, size-bounded data; redact sensitive values before persistence/logging.
+- Checkpoint/resume must preserve authorization, user identity, consent and approval state. A resumed execution must not inherit another user's current credentials or privileges.
+- The execution history shown to users should be scoped to that user and contain safe metadata, not raw prompts, output, credentials or error bodies.
+
+## 7. RAG and knowledge retrieval
+
+- Support ingestion of explicitly authorized source material and retrieval within the owner/tenant boundary.
+- Current repository docs describe URL, CSV and text ingestion, context retrieval and vector search. Verify each ingestion route and its data deletion behavior before claiming it is complete.
+- Record source identity, ingestion time, content version and access owner.
+- Re-index or invalidate stale chunks when source content changes or is deleted.
+- Apply tenant filters before vector retrieval, not after results are returned.
+- Separate external retrieved text from trusted system instructions.
+- Defend against malicious instructions in retrieved content.
+- Retrieval results should carry source references into the model response/evidence record.
+- Future extensions: additional document types, connectors, hybrid keyword/vector retrieval, reranking and user-managed knowledge collections. These remain planned until implemented and tested.
+
+## 8. Memory and context
+
+Use the separate requirements in CONTEXT-MEMORY-KNOWLEDGE-GRAPH.md. The target platform should support distinct user, business, lead, agent, execution and evidence scopes with provenance, freshness, confidence, owner/tenant policy and lifecycle. Do not collapse durable agent memory, chat history, personal context, Business Profiles, RAG documents or Graphify source graphs into one generic "memory" bucket.
+
+## 9. Cost, credits, limits and routing policy
+
+- Estimate or calculate credit cost before billable work when feasible.
+- Enforce credits and entitlements on the server, not only in the UI.
+- Use a single canonical entitlement service and a single credit ledger contract.
+- Every logical operation has one idempotency key and must not double-charge on retries, refresh or parallel worker restart.
+- Attribute provider/model, task, input/output tokens, latency, fallback and cost where available.
+- Enforce per-user/tenant rate limits, concurrency budgets, token/input/output limits and wall-clock ceilings.
+- Do not make unlimited-provider claims; local/free providers are still subject to local compute and operational cost.
+- Do not charge for internal test or health probes unless explicitly defined.
+- A failed AI action should refund credits only under the defined ledger policy and exactly once.
+
+## 10. Reliability, observability and privacy
+
+- Normalize provider errors and avoid storing raw upstream response bodies.
+- Use bounded log volume and redact credentials, authorization headers, prompts, generated content and tool payloads.
+- Make tracing opt-in/configured, tenant-safe and non-content-bearing by default.
+- Measure provider success/failure, latency, retry count, concurrency, token usage, estimated cost, queue depth, memory and execution outcome.
+- Use bounded memory windows and prompt/tool payload budgets.
+- Do not delete successful invocation/idempotency records until an archive/retention design preserves retry safety.
+- Memory cleanup, archival and retention must be explicit, reversible where practical and tenant scoped.
+- Keep provider credential validation and actual inference execution auditable without storing secrets.
+
+PR #143 proposes logger/memory/context bounds and observability fixes, but remains open and the latest known CI run failed. A load test is still required before claiming the memory/log-volume issue is resolved.
+
+## 11. Verification ladder — definition of done
+
+A feature's verification level must be reported accurately:
+
+| Level | Evidence | What it proves |
+|---|---|---|
+| V0 — Specified | Approved requirement and acceptance criteria | Intent exists only |
+| V1 — Source present | Exact implementation file and call path inspected | Code exists, not necessarily reachable |
+| V2 — Unit/contract tests | Relevant tests pass | Local logic/contract behaves under tested fixtures |
+| V3 — Integration | Real route/service and isolated DB/provider boundary tested | Components are wired under tested conditions |
+| V4 — Live provider | Real provider/local endpoint requests succeed | Actual external/local inference works |
+| V5 — Authenticated user flow | Browser test with real authenticated accounts and isolation checks | User-facing end-to-end behavior works |
+| V6 — Production operation | Monitored deployment, rollback, cost and security evidence | Production readiness for the stated environment |
+
+Never promote a requirement to V4/V5/V6 using mocks, static inspection or green generic CI alone.
+
+## 12. P0 AI verification checklist
+
+Track against issue #139 and PR #140:
+
+- [x] Static source audit for the reviewed provider and agent-graph code paths (Phase A).
+- [x] Full CI on PR #140 exact head 8e48422906be9abe56e93bc829bf925656de701c; run 48278339147 passed (Phase B).
+- [x] Route/unit test coverage for fail-closed provider behavior and request-scoped credential design on the PR branch (Phase C test coverage; merge/runtime still gated).
+- [x] Free/local-provider assessment completed without paid provider calls (Phase D).
+- [ ] Live local inference with at least three genuinely concurrent requests (Phase E).
+- [ ] Live authenticated graph execution with independent dependency waves and cross-agent synthesis (Phase F).
+- [ ] Browser verification with two separate authenticated users proving configuration/history isolation (Phase G).
+- [ ] Merge PR #140 only after live/browser requirements are satisfied or the product owner explicitly accepts the remaining limitations.
+
+Current Ollama issue: the user's Mac reported 7.6 GiB free disk and two terminated attempts while pulling qwen2.5:3b. Local model availability is therefore still blocked. Do not infer that the root cause is disk or memory pressure without logs.
+
+## 13. Current known implementation boundaries
+
+- Provider, routing, model-discovery, agent-runtime, memory, evidence and prompt-management source modules exist on develop.
+- PR #140 is not merged; its request-scoped credential hardening, graph API wiring and related UI/tests remain proposed changes.
+- PR #143 is not merged; its logging/memory guardrails remain proposed changes and latest CI is not green.
+- The two memory modules have different persistence semantics; see the companion memory document.
+- A current local Ollama model and a two-user browser session were not available to this audit.

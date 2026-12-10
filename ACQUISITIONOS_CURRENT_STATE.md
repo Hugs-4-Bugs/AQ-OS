@@ -1,11 +1,42 @@
 # ACQUISITIONOS_CURRENT_STATE.md — Latest Known Codebase Checkpoint
 
-> **STATUS: This document represents the LATEST KNOWN state of the AcquisitionOS
-> codebase.** Per `AGENTS.md` §5, it is a verification manifest only — it is NOT
-> permission to recreate missing code by guessing, and it is never a substitute for
-> actual source code. After any workspace restart/sandbox rehydration, compare the
-> workspace against this document and `ACQUISITIONOS_CODEBASE_MANIFEST.json` (AGENTS.md
-> §4) before doing any work.
+# ACQUISITIONOS_CURRENT_STATE.md — Repository Audit Addendum
+
+> Audit scope: GitHub repository metadata and selected source/document files only. The user's Mac, local working tree, database, environment files and local Graphify executable were NOT inspected. This addendum is not a local-workspace checkpoint and must not be used to claim workspace parity.
+
+| Field | Value |
+|---|---|
+| Audit date | 2026-12-10 |
+| Repository | Hugs-4-Bugs/AQ-OS |
+| Audited branch | develop |
+| Audited commit | b4fa0f17cda7ee626e3cc93342adc4b9bf955a19 |
+| Main branch metadata snapshot | 30926c31cccbfb82bc0d047948f69c1e40221908 |
+| User local workspace | NOT VERIFIED |
+| Local database / .env | Not accessed or modified |
+| Native GitHub Discussions | Disabled in repository settings |
+
+## Verified repository findings
+
+1. Root AGENTS.md contains 42 sections in the audited base. The safety contract protects lead discovery, personal context, Business Profiles, Discover campaign/context overrides, Pro/Elite workflow automation and phone-profile validation.
+2. Existing product vision, feature roadmap, pricing strategy, feature list, product overview and personas exist. Several core product documents were last reviewed 2026-09-09 and require reconciliation with current source and roadmap state.
+3. AI source modules exist for provider integration, model catalog/discovery, orchestration, agent runtime, tools, evidence, synthesis, prompt management and memory.
+4. Two distinct memory services exist: agent-scoped Prisma-backed AgentMemory (agent-memory-service.ts) and a separate process-local cache-based general memory service (memory-service.ts). They are not one complete durable memory system.
+5. Graphify skill, vendored wheel, dependency pins, reinstall script and generated graph artifacts exist. The committed graph report is dated 2026-10-19 and identifies source commit b1eb92e0; it is stale against audited develop commit b4fa0f17cda7ee626e3cc93342adc4b9bf955a19. No local executable verification was possible.
+6. PR #140 is open and targets develop. Its head is 8e48422906be9abe56e93bc829bf925656de701c. CI run #181 (48278339147) passed on that head. Live Ollama inference and two-user authenticated browser verification remain pending.
+7. PR #143 is open and targets develop. Its head is 99046a5a5b187a5bf9f3da07e6e92fbde897dc74. Its latest known CI run (48252149761) failed; load testing and retention/backpressure decisions remain pending.
+8. P0 verification issue #139 and memory/log issue #141 remain open at audit time.
+
+## Next verification actions
+
+- Reconcile canonical product/AI requirements and status map in docs/product and docs/ai.
+- Rebuild Graphify only in the verified current local checkout; validate .graphifyignore and tool version first.
+- Complete PR #140 live local inference (E/F) and authenticated browser isolation checks (G).
+- Fix PR #143 CI, then collect load-test measurements before declaring memory/log bounds complete.
+- Re-run exact-head CI and update this document after material merges or verification changes.
+
+---
+
+> **HISTORICAL LOCAL-WORKSPACE CHECKPOINT:** the detailed implementation record below was generated 2026-10-04. It must not be treated as current local-workspace evidence. The 2026-12-10 GitHub-only audit addendum at the top records a newer repository snapshot but does NOT verify the user's Mac or any local working tree. Preserve this historical record; do not use it to recreate missing code.
 
 | Field | Value |
 |---|---|
