@@ -1,7 +1,7 @@
 # AcquisitionOS — Requirements Traceability
 
 **Audit date:** 2026-12-10  
-**Baseline:** develop @ b4fa0f17cda7ee626e3cc93342adc4b9bf955a19  
+**Baseline:** develop @ 686db3304169d5b727ebd12de3c15087caf3872a  
 **Purpose:** link product intent to source anchors, tests, issues/PRs and honest verification states.
 
 ## Status semantics
@@ -63,5 +63,6 @@
 - [PR #143 — agent memory/log bounds](https://github.com/Hugs-4-Bugs/AQ-OS/pull/143) — closed as superseded; its changes were ported forward and merged through [PR #146](https://github.com/Hugs-4-Bugs/AQ-OS/pull/146).
 - [PR #145 — canonical product and AI requirements](https://github.com/Hugs-4-Bugs/AQ-OS/pull/145) — merged at 017e7d45; exact-head CI passed.
 - [PR #146 — observability changes rebased onto current develop](https://github.com/Hugs-4-Bugs/AQ-OS/pull/146) — merged into develop at 96719caff4659074d84fd5eaa6feb7a7313c2b35; load test pending.
+- [PR #147 — post-merge verification and traceability refresh](https://github.com/Hugs-4-Bugs/AQ-OS/pull/147) — merged at 686db3304169d5b727ebd12de3c15087caf3872a; exact-head CI passed (3,668 passed, 6 skipped).
 
 Update this table whenever implementation/PR status changes. Do not mark PR-only changes as merged until develop contains the merge commit.
