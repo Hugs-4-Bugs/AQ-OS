@@ -51,6 +51,7 @@ export async function GET(request: NextRequest) {
           id: m.id,
           userId: m.userId,
           role: m.role,
+          status: m.status,
           joinedAt: m.joinedAt,
           user: m.user,
         })),
@@ -129,15 +130,36 @@ export async function POST(request: NextRequest) {
       const token = crypto.randomBytes(32).toString('hex');
       const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days
 
-      const invitation = await db.orgInvitation.create({
-        data: {
-          orgId: user.orgId,
-          email,
-          role,
-          token,
-          invitedBy: user.id,
-          expiresAt,
-        },
+      // Reserve a seat atomically before creating the invitation. The
+      // reservation and invitation write share one transaction, so a failed
+      // invitation insert cannot leak capacity.
+      const invitation = await db.$transaction(async (tx) => {
+        const organization = await tx.organization.findUnique({
+          where: { id: user.orgId! },
+          select: { id: true, seatLimit: true },
+        });
+        if (!organization) throw new Error('WORKSPACE_NOT_FOUND');
+
+        const reserved = await tx.organization.updateMany({
+          where: {
+            id: organization.id,
+            seatsReserved: { lt: organization.seatLimit },
+          },
+          data: { seatsReserved: { increment: 1 } },
+        });
+        if (reserved.count !== 1) throw new Error('WORKSPACE_SEAT_LIMIT_REACHED');
+
+        return tx.orgInvitation.create({
+          data: {
+            orgId: user.orgId!,
+            email: email.toLowerCase().trim(),
+            role,
+            token,
+            invitedBy: user.id,
+            expiresAt,
+            seatReserved: true,
+          },
+        });
       });
 
       return NextResponse.json({
@@ -152,6 +174,15 @@ export async function POST(request: NextRequest) {
         },
       }, { status: 201 });
     } catch (error) {
+      if (error instanceof Error && error.message === 'WORKSPACE_SEAT_LIMIT_REACHED') {
+        return NextResponse.json(
+          { error: 'Workspace seat limit reached. Upgrade the workspace plan or release an unused seat.', code: 'WORKSPACE_SEAT_LIMIT_REACHED' },
+          { status: 409 }
+        );
+      }
+      if (error instanceof Error && error.message === 'WORKSPACE_NOT_FOUND') {
+        return NextResponse.json({ error: 'Workspace not found' }, { status: 404 });
+      }
       console.error('Error inviting team member:', error);
       return NextResponse.json(
         { error: 'Failed to send invitation' },
