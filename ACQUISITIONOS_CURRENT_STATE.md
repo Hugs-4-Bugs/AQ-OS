@@ -8,9 +8,14 @@ Scope: GitHub branch/PR/CI metadata and repository files only. The user's Mac wo
 - PR #145 was merged into develop via squash commit 017e7d45c4f2cb4e10349baf1f881c10d0e9aa0a. Its canonical product/AI requirements and agent operating contract are now on develop; issue #144 is closed.
 - PR #143's old branch conflicted with #140 and was closed as superseded. Its observability/resource changes and corrected memory-alert test were ported forward while preserving #140's credential isolation into PR #146; merged at 96719caff4659074d84fd5eaa6feb7a7313c2b35. Exact-head CI run 48471192179 passed (3,668 passed, 6 skipped; TS/lint/build/GitGuardian passed). Representative heavy-operation load test remains pending.
 - No database/schema changes, database writes/deletes, .env changes, secret changes, paid provider calls, real outreach or payments were performed in these GitHub operations.
-- Current develop SHA at this snapshot: 96719caff4659074d84fd5eaa6feb7a7313c2b35.
+- PR #147 merged this documentation/status refresh into develop at 686db3304169d5b727ebd12de3c15087caf3872a. Exact-head CI run 48472136962 passed: 3,668 tests passed, 6 skipped across 190 passing test files and 2 skipped; TypeScript/ESLint, production build and GitGuardian passed. Codex code review reported no major issues on head 2d56c87eaeafe5bb0ac9d9a4fdb59c017478f6a5.
+- No separate security-review receipt was recorded; GitGuardian CI passed. This was a documentation-only PR.
+- Current develop SHA at this snapshot: 686db3304169d5b727ebd12de3c15087caf3872a.
 
-## GitHub Repository Audit Addendum
+## Historical GitHub Repository Audit Addendum (superseded snapshot)
+
+> The detailed audit snapshot immediately below is retained as historical evidence from its original baseline. Its point-in-time PR states and commit references are superseded by the latest GitHub-only status update above; do not use those old states as current. The October 4 local-workspace checkpoint below remains historical and must not be overwritten.
+
 
 > Audit scope: GitHub repository metadata and selected source/document files only. The user's Mac, local working tree, database, environment files and local Graphify executable were NOT inspected. This addendum is not a local-workspace checkpoint and must not be used to claim workspace parity.
 
