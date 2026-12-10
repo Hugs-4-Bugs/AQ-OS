@@ -18,6 +18,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
+import { warn as logWarn } from '@/lib/logger';
 
 // ===== Types =====
 
@@ -68,6 +69,45 @@ export interface ExecutionActivityRecord {
   createdAt: Date;
 }
 
+const MAX_ACTIVITY_DETAIL_BYTES = 4 * 1024;
+const MAX_ACTIVITY_METADATA_BYTES = 2 * 1024;
+const SAFE_ACTIVITY_METADATA_KEYS = new Set([
+  'provider', 'model', 'attempt', 'maxAttempts', 'durationMs', 'latencyMs',
+  'tokensUsed', 'status', 'fromStatus', 'toStatus', 'errorCode', 'reasonCode',
+  'httpStatus', 'correlationId', 'stepName', 'source', 'count', 'checked',
+  'advanced', 'processed', 'failed', 'retried', 'duplicates', 'skipped',
+  'skippedInFlight', 'triggered', 'expired', 'queueDepth',
+]);
+
+function boundedActivityMetadata(metadata: Record<string, unknown>): string {
+  const safe: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(metadata)) {
+    if (!SAFE_ACTIVITY_METADATA_KEYS.has(key)) continue;
+    if (typeof value === 'string') safe[key] = value.replace(/[\r\n]/g, ' ').slice(0, 120);
+    else if (typeof value === 'number' || typeof value === 'boolean' || value === null) safe[key] = value;
+  }
+  const serialized = JSON.stringify(safe);
+  return Buffer.byteLength(serialized, 'utf8') <= MAX_ACTIVITY_METADATA_BYTES
+    ? serialized
+    : JSON.stringify({ truncated: true, keys: Object.keys(safe).slice(0, 10) });
+}
+
+function boundedActivityDetail(value: string): string {
+  const lower = value.toLowerCase();
+  if (/insufficient credits/.test(lower)) return 'insufficient_credits';
+  if (/timeout|timed out/.test(lower)) return 'timeout';
+  if (/cancel/.test(lower)) return 'cancelled';
+  if (/unauthoriz|permission denied|forbidden/.test(lower)) return 'authorization_denied';
+  if (/not found/.test(lower)) return 'not_found';
+  if (/rate.?limit|\b429\b/.test(lower)) return 'rate_limited';
+  if (/network|fetch failed|econn|enotfound/.test(lower)) return 'network_error';
+  if (/invalid|validation/.test(lower)) return 'validation_error';
+  if (/manual/.test(lower)) return 'manual_trigger';
+  // Free-form details can contain prompts, outputs, tool arguments or raw
+  // provider bodies. Keep only a reason code, never persist the raw text.
+  return 'detail_omitted';
+}
+
 // ===== Logging (best-effort — never throws) =====
 
 /**
@@ -91,16 +131,20 @@ export async function logExecutionActivity(
         eventType: params.eventType,
         fromStatus: params.fromStatus || null,
         toStatus: params.toStatus || null,
-        detail: [params.detail, params.metadata ? `metadata=${JSON.stringify(params.metadata)}` : null].filter(Boolean).join('\n') || null,
+        detail: params.detail || params.metadata
+          ? [
+              params.detail ? boundedActivityDetail(params.detail) : null,
+              params.metadata ? `metadata=${boundedActivityMetadata(params.metadata)}` : null,
+            ].filter(Boolean).join(' | ').slice(0, MAX_ACTIVITY_DETAIL_BYTES)
+          : null,
         userId: params.userId,
       },
     });
   } catch (error: unknown) {
     // Best-effort — tracking must NEVER break execution.
-    console.warn(
-      '[ExecutionActivity] log failed (non-fatal):',
-      error instanceof Error ? error.message : String(error)
-    );
+    logWarn('Execution activity persistence failed (non-fatal)', { service: 'execution-activity' }, {
+      errorName: error instanceof Error ? error.name : 'UnknownError',
+    });
   }
 }
 
