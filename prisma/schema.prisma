@@ -313,6 +313,10 @@ model Organization {
   customDomain String?
   branding     String? // JSON: { primaryColor, accentColor, hideBranding }
   ownerId      String
+  // Workspace seat accounting. seatsReserved includes active members and
+  // unexpired pending invitations; updates must be transactional.
+  seatLimit     Int     @default(1)
+  seatsReserved Int     @default(1)
 
   members              OrgMember[]
   invitations          OrgInvitation[]
@@ -345,6 +349,7 @@ model OrgMember {
   orgId  String
   userId String
   role   String @default("member") // owner, admin, member, viewer
+  status String @default("active") // active, suspended, deactivated
 
   organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -365,6 +370,8 @@ model OrgInvitation {
   invitedBy  String
   expiresAt  DateTime
   acceptedAt DateTime?
+  // True while this pending invitation holds a workspace seat reservation.
+  seatReserved Boolean @default(true)
 
   organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
   inviter      User         @relation("InvitedBy", fields: [invitedBy], references: [id], onDelete: Cascade)
