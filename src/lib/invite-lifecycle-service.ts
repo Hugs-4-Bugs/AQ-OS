@@ -243,12 +243,24 @@ export async function trackInviteStatus(token: string): Promise<{
 
   // Check if expired
   if (invitation.expiresAt < new Date() && !invitation.acceptedAt) {
-    // Auto-mark as expired
-    await db.orgInvitation.update({
-      where: { id: invitation.id },
-      data: { acceptedAt: new Date(0) }, // Use epoch to mark as expired
+    await db.$transaction(async (tx) => {
+      const released = await tx.orgInvitation.updateMany({
+        where: { id: invitation.id, acceptedAt: null, seatReserved: true },
+        data: { acceptedAt: new Date(0), seatReserved: false },
+      });
+      if (released.count === 1) {
+        await tx.organization.updateMany({
+          where: { id: invitation.orgId, seatsReserved: { gt: 0 } },
+          data: { seatsReserved: { decrement: 1 } },
+        });
+      } else {
+        await tx.orgInvitation.updateMany({
+          where: { id: invitation.id, acceptedAt: null },
+          data: { acceptedAt: new Date(0) },
+        });
+      }
     });
-    return { status: 'expired', invitation: await formatInvitation(invitation) };
+    return { status: 'expired', invitation: await formatInvitation({ ...invitation, acceptedAt: new Date(0) }) };
   }
 
   // Check if accepted
