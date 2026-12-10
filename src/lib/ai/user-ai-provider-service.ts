@@ -14,6 +14,7 @@
 import { db } from '@/lib/db';
 import { encryptCredential, decryptCredential, maskCredential, canDecrypt } from '@/lib/crypto/encryption';
 import type { ProviderType } from '@/lib/ai/ai-provider';
+import { readZaiGatewayConfigStatus } from '@/lib/ai/zai-gateway-config';
 
 export interface UserAIProviderRow {
   id: string;
@@ -65,7 +66,23 @@ export async function connectUserAIProvider(params: {
 
   const encrypted = encryptCredential(apiKey.trim());
   const hint = maskCredential(apiKey.trim());
-  const modelPrefs = JSON.stringify(params.modelPreferences || {});
+  const preferences = params.modelPreferences || {};
+  const defaultModel = preferences.defaultModel?.trim();
+  if (preferences.defaultModel !== undefined && (!defaultModel || defaultModel.length > 160)) {
+    throw new Error('defaultModel must be between 1 and 160 characters');
+  }
+  const allowedModels = preferences.allowedModels;
+  if (allowedModels && (
+    !Array.isArray(allowedModels) ||
+    allowedModels.length > 100 ||
+    allowedModels.some((model) => typeof model !== 'string' || model.length === 0 || model.length > 160)
+  )) {
+    throw new Error('allowedModels must contain at most 100 model IDs of 1–160 characters');
+  }
+  const modelPrefs = JSON.stringify({
+    ...(defaultModel ? { defaultModel } : {}),
+    ...(allowedModels ? { allowedModels: Array.from(new Set(allowedModels)) } : {}),
+  });
 
   const row = await db.userAIProvider.upsert({
     where: { userId_provider: { userId, provider } },
@@ -88,6 +105,48 @@ export async function connectUserAIProvider(params: {
   });
 
   return toApiShape(row);
+}
+
+/**
+ * Update non-secret model preferences without requiring the user to resubmit
+ * or expose their encrypted provider credential.
+ */
+export async function updateUserAIProviderModelPreferences(params: {
+  userId: string;
+  provider: string;
+  modelPreferences: { defaultModel?: string; allowedModels?: string[] };
+}): Promise<UserAIProviderRow> {
+  const { userId, provider, modelPreferences } = params;
+  if (!userId || !PROVIDER_ENV_KEYS[provider]) throw new Error('Unknown provider or missing userId');
+
+  const defaultModel = modelPreferences.defaultModel?.trim();
+  if (modelPreferences.defaultModel !== undefined && (!defaultModel || defaultModel.length > 160)) {
+    throw new Error('defaultModel must be between 1 and 160 characters');
+  }
+  const allowedModels = modelPreferences.allowedModels;
+  if (allowedModels && (
+    !Array.isArray(allowedModels) ||
+    allowedModels.length > 100 ||
+    allowedModels.some((model) => typeof model !== 'string' || model.length === 0 || model.length > 160)
+  )) {
+    throw new Error('allowedModels must contain at most 100 model IDs of 1–160 characters');
+  }
+
+  const existing = await db.userAIProvider.findUnique({
+    where: { userId_provider: { userId, provider } },
+  });
+  if (!existing) throw new Error('Connect this provider before updating its model preferences');
+
+  const updated = await db.userAIProvider.update({
+    where: { userId_provider: { userId, provider } },
+    data: {
+      modelPreferences: JSON.stringify({
+        ...(defaultModel ? { defaultModel } : {}),
+        ...(allowedModels ? { allowedModels: Array.from(new Set(allowedModels)) } : {}),
+      }),
+    },
+  });
+  return toApiShape(updated);
 }
 
 /**
@@ -137,14 +196,17 @@ export async function resolveProviderApiKey(userId: string, provider: string): P
     where: { userId_provider: { userId, provider } },
   });
   if (userRow && userRow.status === 'active') {
+    // Active user credentials are authoritative. A corrupt value must fail
+    // closed; it must never fall through to a platform-wide credential.
+    if (!canDecrypt(userRow.encryptedCredential)) {
+      throw new Error(`Stored ${provider} credential cannot be decrypted. Reconnect this provider.`);
+    }
     try {
       const decrypted = decryptCredential(userRow.encryptedCredential);
-      if (decrypted && canDecrypt(userRow.encryptedCredential)) {
-        return { apiKey: decrypted, source: 'user' };
-      }
-    } catch (err) {
-      // Decryption failed — fall through to platform
-      console.warn(`[UserAIProvider] decrypt failed for user=${userId} provider=${provider}:`, err instanceof Error ? err.message : String(err));
+      if (!decrypted) throw new Error('Decryption returned an empty credential');
+      return { apiKey: decrypted, source: 'user' };
+    } catch {
+      throw new Error(`Stored ${provider} credential cannot be decrypted. Reconnect this provider.`);
     }
   }
 
@@ -172,11 +234,20 @@ export async function isProviderAvailable(userId: string, provider: string): Pro
   available: boolean;
   source: 'user' | 'platform' | 'none';
 }> {
+  if (provider === 'z-ai') {
+    const gateway = readZaiGatewayConfigStatus();
+    return gateway.resolved && gateway.hasToken
+      ? { available: true, source: 'platform' }
+      : { available: false, source: 'none' };
+  }
+
   const userRow = await db.userAIProvider.findUnique({
     where: { userId_provider: { userId, provider } },
   });
-  if (userRow && userRow.status === 'active' && canDecrypt(userRow.encryptedCredential)) {
-    return { available: true, source: 'user' };
+  if (userRow && userRow.status === 'active') {
+    return canDecrypt(userRow.encryptedCredential)
+      ? { available: true, source: 'user' }
+      : { available: false, source: 'none' };
   }
   const envKey = PROVIDER_ENV_KEYS[provider];
   if (envKey && process.env[envKey] && process.env[envKey]!.trim().length > 0) {

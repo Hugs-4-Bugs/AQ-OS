@@ -49,7 +49,9 @@ import {
   discoverModelsForProvider,
   type DiscoveredModelInfo,
 } from '@/lib/ai/model-discovery';
-import { providerSupportsLiveDiscovery, getProviderCatalog } from '@/lib/ai/model-catalog';
+import { providerSupportsLiveDiscovery } from '@/lib/ai/model-catalog';
+import { executeAICompletion, type ProviderType } from '@/lib/ai/ai-provider';
+import { readZaiGatewayConfigStatus } from '@/lib/ai/zai-gateway-config';
 
 export const dynamic = 'force-dynamic';
 
@@ -67,6 +69,7 @@ interface ValidateResponse {
   source: 'user' | 'platform' | 'none';
   failureCategory: FailureCategory | null;
   models: DiscoveredModelInfo[];
+  exercisedCredential?: boolean;
   message: string;
   error?: string;
 }
@@ -74,55 +77,120 @@ interface ValidateResponse {
 export async function POST(request: NextRequest) {
   return withAuth(request, async (user) => {
     let body: Record<string, unknown>;
-    try { body = await request.json(); }
-    catch { return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 }); }
+    try {
+      const parsed: unknown = await request.json();
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return NextResponse.json({ error: 'Request body must be a JSON object' }, { status: 400 });
+      }
+      body = parsed as Record<string, unknown>;
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+    }
 
     const provider = body.provider as string | undefined;
     if (!provider) {
       return NextResponse.json({ error: 'provider is required' }, { status: 400 });
     }
 
-    // Step 1 — resolve the credential (user → platform → error).
-    let source: 'user' | 'platform' = 'platform';
-    let apiKey: string | null = null;
-    try {
-      const resolved = await resolveProviderApiKey(user.id, provider);
-      apiKey = resolved.apiKey;
-      source = resolved.source;
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      const resp: ValidateResponse = {
-        provider,
-        valid: false,
-        source: 'none',
-        failureCategory: 'credential_unavailable',
-        models: [],
-        message: `No credential available for ${provider}`,
-        error: msg,
-      };
-      return NextResponse.json(resp, { status: 200 });
+    const supportedProviders = ['z-ai', 'openai', 'anthropic', 'openrouter', 'gemini', 'deepseek', 'local'];
+    if (!supportedProviders.includes(provider)) {
+      return NextResponse.json({ error: 'Unsupported provider' }, { status: 400 });
     }
 
-    // Step 2 — perform model discovery (live for OpenAI/Gemini/DeepSeek/
-    // OpenRouter; catalog for Anthropic/Z-AI/Local). For catalog providers
-    // the discovery still requires a resolvable credential, so this also
-    // serves as the validation step.
+    // Z-AI is a platform SDK gateway, not a conventional API-key provider.
+    let source: 'user' | 'platform' = 'platform';
+    let apiKey: string | null = null;
+    if (provider === 'z-ai') {
+      const gateway = readZaiGatewayConfigStatus();
+      if (!gateway.resolved || !gateway.hasToken) {
+        const message = gateway.resolved
+          ? 'Z-AI gateway config is missing the required token field'
+          : gateway.reason || 'Z-AI gateway config unavailable';
+        const response: ValidateResponse = {
+          provider, valid: false, source: 'none',
+          failureCategory: 'credential_unavailable', models: [],
+          message: 'Z-AI gateway is not configured',
+          error: message,
+        };
+        return NextResponse.json(response, { status: 200 });
+      }
+    } else {
+      try {
+        const resolved = await resolveProviderApiKey(user.id, provider);
+        apiKey = resolved.apiKey;
+        source = resolved.source;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        const resp: ValidateResponse = {
+          provider, valid: false, source: 'none',
+          failureCategory: 'credential_unavailable', models: [],
+          message: `No credential available for ${provider}`,
+          error: msg,
+        };
+        return NextResponse.json(resp, { status: 200 });
+      }
+    }
+
+    // Model catalog presence is not validation: catalog-only providers must
+    // pass one real, minimal completion before the credential is marked valid.
     const discovery = await discoverModelsForProvider({ userId: user.id, provider });
-
-    // Step 3 — for live-discovery providers, if discovery failed, we
-    // additionally need to make a minimal "ping" call to definitively
-    // distinguish credential failure from list-endpoint-only failure.
-    // For catalog providers, discovery success IS validation success.
-    let valid = discovery.source === 'live'
-      ? discovery.models.length > 0
-      : discovery.source === 'catalog'; // catalog providers: credential resolvable + catalog cached = valid
-
+    let valid = discovery.source === 'live' && discovery.models.length > 0;
+    let exercisedCredential = discovery.exercisedCredential;
     let failureCategory: FailureCategory | null = null;
-    let errorMessage: string | null = null;
+    let errorMessage: string | null = discovery.error ?? null;
+    let validationBlocked = false;
 
-    if (!valid && discovery.error) {
-      // Classify the error from the discovery service.
-      const err = discovery.error.toLowerCase();
+    if (discovery.source === 'catalog' && discovery.models.length > 0) {
+      let model: string | undefined;
+      if (provider === 'z-ai') {
+        model = process.env.ZAI_MODEL || 'glm-4.6';
+      } else {
+        const row = await db.userAIProvider.findUnique({
+          where: { userId_provider: { userId: user.id, provider } },
+          select: { modelPreferences: true },
+        });
+        let preferences: { defaultModel?: string } = {};
+        try {
+          preferences = row?.modelPreferences ? JSON.parse(row.modelPreferences) : {};
+        } catch {
+          preferences = {};
+        }
+        if (provider === 'anthropic') {
+          model = preferences.defaultModel || process.env.ANTHROPIC_MODEL || 'claude-sonnet-4-20250514';
+        } else if (provider === 'local') {
+          model = preferences.defaultModel || process.env.AI_LOCAL_MODEL || undefined;
+        }
+      }
+
+      if (!model) {
+        validationBlocked = true;
+        failureCategory = 'unknown';
+        errorMessage = 'Set AI_LOCAL_MODEL or the local provider model preference before validating this endpoint.';
+      } else {
+        const ping = await executeAICompletion({
+          messages: [{ role: 'user', content: 'Reply with exactly: OK' }],
+          config: {
+            provider: provider as ProviderType,
+            model,
+            maxTokens: 8,
+            temperature: 0,
+            timeout: 15000,
+            retries: 0,
+          },
+        }, user.id, 'provider_validation',
+        apiKey && provider !== 'z-ai' ? { credential: apiKey } : undefined);
+
+        exercisedCredential = !/consent/i.test(ping.error || '');
+        valid = ping.success && ping.content.trim().length > 0;
+        if (!valid) {
+          errorMessage = ping.error || 'Provider validation completion returned no content';
+          validationBlocked = /consent/i.test(errorMessage);
+        }
+      }
+    }
+
+    if (!valid && errorMessage && !failureCategory) {
+      const err = errorMessage.toLowerCase();
       if (/401|403|rejected|invalid api key|unauthorized/.test(err)) {
         failureCategory = 'credential_rejected';
       } else if (/429|rate limit/.test(err)) {
@@ -134,13 +202,8 @@ export async function POST(request: NextRequest) {
       } else {
         failureCategory = 'unknown';
       }
-      errorMessage = discovery.error;
     }
 
-    // For live-discovery providers that returned ZERO models but did NOT
-    // explicitly throw, we conservatively mark invalid — the credential
-    // may be partial / scoped without model-list permission. This is
-    // rare but worth surfacing honestly.
     if (providerSupportsLiveDiscovery(provider) && discovery.source === 'live' && discovery.models.length === 0 && !failureCategory) {
       valid = false;
       failureCategory = 'unknown';
@@ -158,7 +221,7 @@ export async function POST(request: NextRequest) {
             lastValidationError: null,
           },
         });
-      } else {
+      } else if (!validationBlocked) {
         await markProviderInvalid({
           userId: user.id,
           provider,
@@ -173,6 +236,7 @@ export async function POST(request: NextRequest) {
       valid,
       source,
       failureCategory,
+      exercisedCredential,
       models: valid ? discovery.models : [],
       message: valid
         ? discovery.message

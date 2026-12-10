@@ -16,6 +16,7 @@
 import ZAI from 'z-ai-web-dev-sdk';
 import { readZaiGatewayConfigStatus } from './zai-gateway-config';
 import { getCircuitBreaker, BreakerOpenError } from '@/lib/resilience/circuit-breaker';
+import { hasConsent } from '@/lib/compliance/consent-enforcement';
 
 // ===== TYPES =====
 
@@ -29,6 +30,16 @@ export interface AIProviderConfig {
   temperature?: number;
   timeout?: number;
   retries?: number;
+}
+
+/** Internal adapter config; credential is never accepted in a client request body. */
+interface ProviderRuntimeConfig extends AIProviderConfig {
+  credential?: string;
+}
+
+/** Server-only, request-scoped credential passed separately from user configuration. */
+export interface AIProviderExecutionOptions {
+  credential?: string;
 }
 
 export interface AICompletionRequest {
@@ -213,7 +224,7 @@ async function recordUsage(params: {
 
 async function callZAI(
   messages: AIMessage[],
-  config: AIProviderConfig
+  config: ProviderRuntimeConfig
 ): Promise<{ content: string; tokensUsed: number; model: string }> {
   // Pre-flight credential check (RCA 2026-09-26: 401 "missing X-Token header").
   // The gateway requires the X-Token header on every request; the SDK only
@@ -284,9 +295,9 @@ async function callZAI(
  */
 async function callOpenAI(
   messages: AIMessage[],
-  config: AIProviderConfig
+  config: ProviderRuntimeConfig
 ): Promise<{ content: string; tokensUsed: number; model: string }> {
-  const apiKey = process.env.OPENAI_API_KEY;
+  const apiKey = config.credential || process.env.OPENAI_API_KEY;
   // Phase 26 v2: explicit error instead of silent Z-AI fallback — the
   // selected provider must determine the real API invocation (per user
   // spec Part 3). The orchestrator's failover chain handles fallback;
@@ -340,9 +351,9 @@ async function callOpenAI(
  */
 async function callAnthropic(
   messages: AIMessage[],
-  config: AIProviderConfig
+  config: ProviderRuntimeConfig
 ): Promise<{ content: string; tokensUsed: number; model: string }> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
+  const apiKey = config.credential || process.env.ANTHROPIC_API_KEY;
   // Phase 26 v2: explicit error instead of silent Z-AI fallback.
   if (!apiKey || apiKey.trim().length === 0) {
     throw new Error('Anthropic provider selected but ANTHROPIC_API_KEY is not set. Configure the key in environment or select a different provider.');
@@ -393,9 +404,9 @@ async function callAnthropic(
  */
 async function callOpenRouter(
   messages: AIMessage[],
-  config: AIProviderConfig
+  config: ProviderRuntimeConfig
 ): Promise<{ content: string; tokensUsed: number; model: string }> {
-  const apiKey = process.env.OPENROUTER_API_KEY;
+  const apiKey = config.credential || process.env.OPENROUTER_API_KEY;
   // Phase 26 v2: explicit error instead of silent Z-AI fallback.
   if (!apiKey || apiKey.trim().length === 0) {
     throw new Error('OpenRouter provider selected but OPENROUTER_API_KEY is not set. Configure the key in environment or select a different provider.');
@@ -443,9 +454,9 @@ async function callOpenRouter(
  */
 async function callLocal(
   messages: AIMessage[],
-  config: AIProviderConfig
+  config: ProviderRuntimeConfig
 ): Promise<{ content: string; tokensUsed: number; model: string }> {
-  const endpoint = process.env.AI_LOCAL_ENDPOINT;
+  const endpoint = config.credential || process.env.AI_LOCAL_ENDPOINT;
   // Phase 26 v2: explicit error instead of silent Z-AI fallback.
   if (!endpoint || endpoint.trim().length === 0) {
     throw new Error('Local LLM provider selected but AI_LOCAL_ENDPOINT is not set. Configure the endpoint URL in environment or select a different provider.');
@@ -488,9 +499,9 @@ async function callLocal(
  */
 async function callGemini(
   messages: AIMessage[],
-  config: AIProviderConfig
+  config: ProviderRuntimeConfig
 ): Promise<{ content: string; tokensUsed: number; model: string }> {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = config.credential || process.env.GEMINI_API_KEY;
   if (!apiKey || apiKey.trim().length === 0) {
     throw new Error('Gemini provider selected but GEMINI_API_KEY is not set. Configure the key in environment or select a different provider.');
   }
@@ -509,10 +520,10 @@ async function callGemini(
       parts: [{ text: m.content }],
     }));
 
-  const url = `${baseUrl}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const url = `${baseUrl}/models/${encodeURIComponent(model)}:generateContent`;
   const response = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
     body: JSON.stringify({
       contents,
       ...(systemMessage ? { systemInstruction: { parts: [{ text: systemMessage }] } } : {}),
@@ -543,9 +554,9 @@ async function callGemini(
  */
 async function callDeepSeek(
   messages: AIMessage[],
-  config: AIProviderConfig
+  config: ProviderRuntimeConfig
 ): Promise<{ content: string; tokensUsed: number; model: string }> {
-  const apiKey = process.env.DEEPSEEK_API_KEY;
+  const apiKey = config.credential || process.env.DEEPSEEK_API_KEY;
   if (!apiKey || apiKey.trim().length === 0) {
     throw new Error('DeepSeek provider selected but DEEPSEEK_API_KEY is not set. Configure the key in environment or select a different provider.');
   }
@@ -603,12 +614,18 @@ const PROVIDER_CALL_MAP: Record<ProviderType, typeof callZAI> = {
  * - Usage tracking (in-memory + DB)
  * - Error recovery
  */
+function isNonRetryableProviderConfigurationError(message: string): boolean {
+  return /(?:API[_ ]?KEY|API key|credential|endpoint).*(?:not set|missing|not configured|invalid|unavailable)|(?:not set|missing|not configured|invalid|unavailable).*(?:API[_ ]?KEY|API key|credential|endpoint)|\b(?:401|403)\b/i.test(message);
+}
+
 export async function executeAICompletion(
   request: AICompletionRequest,
   userId: string,
-  action: string
+  action: string,
+  options: AIProviderExecutionOptions = {}
 ): Promise<AICompletionResult> {
   const config = { ...DEFAULT_CONFIG, ...request.config };
+  const runtimeConfig: ProviderRuntimeConfig = { ...config, credential: options.credential };
 
   // ── Phase 7 — Consent enforcement for AI processing ────────────
   // Check the initiating user's ai_processing consent before sending
@@ -618,7 +635,6 @@ export async function executeAICompletion(
   // This is the central boundary — all AI calls through executeAICompletion
   // are covered, including background jobs and internal service calls.
   try {
-    const { hasConsent } = await import('@/lib/compliance/consent-enforcement');
     const aiConsentGranted = await hasConsent(userId, 'ai_processing');
     if (!aiConsentGranted) {
       return {
@@ -682,7 +698,7 @@ export async function executeAICompletion(
   } else {
     chain = envChain;
   }
-  const maxRetries = config.retries || AI_CONFIG.maxRetries;
+  const maxRetries = config.retries ?? AI_CONFIG.maxRetries;
   let lastError: string = '';
   let totalRetries = 0;
 
@@ -709,17 +725,19 @@ export async function executeAICompletion(
           timeoutMs: config.timeout || AI_CONFIG.defaultTimeout,
         });
 
-        const result = await aiBreaker.exec(() =>
-          Promise.race([
-            caller(request.messages, config),
-            new Promise<never>((_, reject) =>
-              setTimeout(
-                () => reject(new Error(`Provider ${provider} timed out after ${config.timeout}ms`)),
-                config.timeout || AI_CONFIG.defaultTimeout
-              )
-            ),
-          ])
-        );
+        const timeoutMs = config.timeout || AI_CONFIG.defaultTimeout;
+        const result = await aiBreaker.exec(() => {
+          let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+          const timeout = new Promise<never>((_, reject) => {
+            timeoutHandle = setTimeout(
+              () => reject(new Error(`Provider ${provider} timed out after ${timeoutMs}ms`)),
+              timeoutMs
+            );
+          });
+          return Promise.race([caller(request.messages, runtimeConfig), timeout]).finally(() => {
+            if (timeoutHandle !== undefined) clearTimeout(timeoutHandle);
+          });
+        });
 
         const latencyMs = Date.now() - startTime;
 
@@ -746,10 +764,9 @@ export async function executeAICompletion(
           model: result.model,
           tokensUsed: result.tokensUsed,
           latencyMs,
-          retries: attempt,
+          retries: totalRetries,
         };
       } catch (error) {
-        totalRetries++;
         lastError = error instanceof Error ? error.message : 'Unknown error';
         const latencyMs = Date.now() - startTime;
 
@@ -780,8 +797,16 @@ export async function executeAICompletion(
           break;
         }
 
-        // Exponential backoff before retry (skip on last attempt)
+        // Missing/rejected credentials and endpoint configuration errors are
+        // deterministic. Retrying them only adds latency and noisy logs.
+        if (isNonRetryableProviderConfigurationError(lastError)) {
+          console.warn(`[AIProvider] ${provider} configuration/authentication failed; retries skipped`);
+          break;
+        }
+
+        // Count only actual retries, not the initial failed attempt.
         if (attempt < maxRetries) {
+          totalRetries++;
           const backoffMs = Math.min(1000 * Math.pow(2, attempt), 10000);
           await new Promise((resolve) => setTimeout(resolve, backoffMs));
         }

@@ -19,6 +19,13 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+vi.mock('@/lib/ai/user-ai-provider-service', () => ({
+  resolveProviderApiKey: vi.fn(async (userId: string, provider: string) => ({
+    apiKey: `test-secret-${userId}-${provider}`,
+    source: 'user',
+  })),
+}));
+
 // ── Mock DB (Prisma-shaped subset) ──
 const mockPrisma = vi.hoisted(() => ({
   modelInvocation: {
@@ -250,6 +257,30 @@ describe('model routing', () => {
     expect(req.messages[0].content).toBe('analyze');
   });
 
+  it('resolves a separate request-scoped credential for every configured provider slot', async () => {
+    await orchestrateModelCalls({
+      specs: [
+        { provider: 'openai', model: 'gpt-test' },
+        { provider: 'anthropic', model: 'claude-test' },
+      ],
+      mode: 'PARALLEL',
+      basePrompt: 'credential isolation',
+      context: CTX,
+    });
+    const routed = mockExecuteAICompletion.mock.calls.map(
+      (call: unknown[]) => ({
+        config: (call[0] as { config: { provider: string } }).config,
+        options: call[3] as { credential?: string } | undefined,
+      })
+    );
+    expect(routed).toEqual(expect.arrayContaining([
+      expect.objectContaining({ config: { provider: 'openai', model: 'gpt-test' }, options: { credential: 'test-secret-user-1-openai' } }),
+      expect.objectContaining({ config: { provider: 'anthropic', model: 'claude-test' }, options: { credential: 'test-secret-user-1-anthropic' } }),
+    ]));
+    expect(process.env.OPENAI_API_KEY).toBeUndefined();
+    expect(process.env.ANTHROPIC_API_KEY).toBeUndefined();
+  });
+
   it('no configured provider → undefined (env default chain decides)', async () => {
     await orchestrateModelCalls({
       specs: [{}],
@@ -272,14 +303,16 @@ describe('model routing', () => {
     });
 
     const routed = mockExecuteAICompletion.mock.calls.map(
-      (c: unknown[]) => (c[0] as { config: { provider?: string; model?: string } }).config
+      (call: unknown[]) => ({
+        config: (call[0] as { config: { provider?: string; model?: string } }).config,
+        options: call[3] as { credential?: string } | undefined,
+      })
     );
-    expect(routed).toEqual(
-      expect.arrayContaining([
-        { provider: 'openai', model: 'gpt-4o' },
-        { provider: 'anthropic', model: 'claude-sonnet-4' },
-      ])
-    );
+    expect(routed).toEqual(expect.arrayContaining([
+      expect.objectContaining({ config: { provider: 'openai', model: 'gpt-4o' } }),
+      expect.objectContaining({ config: { provider: 'anthropic', model: 'claude-sonnet-4' } }),
+    ]));
+    expect(routed.every(r => r.options?.credential)).toBe(true);
   });
 });
 

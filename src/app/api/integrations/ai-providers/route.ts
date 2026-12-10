@@ -31,7 +31,9 @@ import {
   connectUserAIProvider,
   disconnectUserAIProvider,
   listUserAIProviders,
+  updateUserAIProviderModelPreferences,
 } from '@/lib/ai/user-ai-provider-service';
+import { readZaiGatewayConfigStatus } from '@/lib/ai/zai-gateway-config';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,8 +43,15 @@ export async function POST(request: NextRequest) {
   return withAuth(request, async (user) => {
     // Route dispatch by ?action= query param OR by body.action field.
     let body: Record<string, unknown>;
-    try { body = await request.json(); }
-    catch { return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 }); }
+    try {
+      const parsed: unknown = await request.json();
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return NextResponse.json({ error: 'Request body must be a JSON object' }, { status: 400 });
+      }
+      body = parsed as Record<string, unknown>;
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+    }
 
     const action = (body.action as string) || 'connect';
     const provider = body.provider as string | undefined;
@@ -69,6 +78,27 @@ export async function POST(request: NextRequest) {
       } catch (err) {
         return NextResponse.json({
           error: err instanceof Error ? err.message : 'connect failed',
+        }, { status: 400 });
+      }
+    }
+
+    if (action === 'update-model-preferences') {
+      const preferences = body.modelPreferences as
+        | { defaultModel?: string; allowedModels?: string[] }
+        | undefined;
+      if (!preferences || (preferences.defaultModel === undefined && preferences.allowedModels === undefined)) {
+        return NextResponse.json({ error: 'modelPreferences.defaultModel or allowedModels is required' }, { status: 400 });
+      }
+      try {
+        const row = await updateUserAIProviderModelPreferences({
+          userId: user.id,
+          provider,
+          modelPreferences: preferences,
+        });
+        return NextResponse.json({ updated: true, provider: row });
+      } catch (err) {
+        return NextResponse.json({
+          error: err instanceof Error ? err.message : 'model preference update failed',
         }, { status: 400 });
       }
     }
@@ -193,7 +223,7 @@ export async function GET(request: NextRequest) {
           docUrl: 'https://github.com/oobabooga/text-generation-webui',
           supportsStreaming: false,
           supportsTools: false,
-          consumerNote: 'Local LLM endpoints (Ollama, LM Studio, text-generation-webui). Supply the full endpoint URL.',
+          consumerNote: 'Local OpenAI-compatible chat-completions endpoint (for Ollama: http://localhost:11434/v1/chat/completions). Set the model ID separately.',
         },
       ];
 
@@ -203,8 +233,12 @@ export async function GET(request: NextRequest) {
 
       const providers = PROVIDERS.map(p => {
         const userRow = userProviderMap.get(p.id);
-        const platformConfigured =
-          !!process.env[p.envVar] && process.env[p.envVar]!.trim().length > 0;
+        const platformConfigured = p.id === 'z-ai'
+          ? (() => {
+              const status = readZaiGatewayConfigStatus();
+              return status.resolved && status.hasToken;
+            })()
+          : !!process.env[p.envVar] && process.env[p.envVar]!.trim().length > 0;
         return {
           id: p.id,
           label: p.label,

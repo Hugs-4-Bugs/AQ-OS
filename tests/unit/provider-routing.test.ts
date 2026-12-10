@@ -31,6 +31,12 @@ function restoreEnv() {
   for (const k of Object.keys(ENV_BACKUP)) delete ENV_BACKUP[k];
 }
 
+const mockHasConsent = vi.hoisted(() => vi.fn().mockResolvedValue(true));
+const mockCheckConsent = vi.hoisted(() => vi.fn().mockResolvedValue({
+  granted: true, purpose: 'ai_data_usage', status: 'granted',
+}));
+const mockRequireConsent = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+
 // Mock ZAI SDK so we can detect if any provider silently falls back to Z-AI.
 vi.mock('z-ai-web-dev-sdk', () => ({
   default: {
@@ -60,15 +66,30 @@ vi.mock('@/lib/db', () => ({
 }));
 
 vi.mock('@/lib/compliance/consent-enforcement', () => ({
-  hasConsent: vi.fn().mockResolvedValue(true),
+  hasConsent: mockHasConsent,
+  checkConsent: mockCheckConsent,
+  requireConsent: mockRequireConsent,
 }));
 
 import { executeAICompletion } from '@/lib/ai/ai-provider';
+import { _resetAllBreakers } from '@/lib/resilience/circuit-breaker';
+import { db } from '@/lib/db';
 
 const messages = [{ role: 'user' as const, content: 'Hello' }];
 
 describe('Provider routing (no silent Z-AI fallback)', () => {
   beforeEach(() => {
+    _resetAllBreakers();
+    mockHasConsent.mockClear();
+    mockCheckConsent.mockClear();
+    mockRequireConsent.mockClear();
+    mockHasConsent.mockResolvedValue(true);
+    mockCheckConsent.mockResolvedValue({
+      granted: true, purpose: 'ai_data_usage', status: 'granted',
+    });
+    mockRequireConsent.mockResolvedValue(undefined);
+    vi.mocked(db.usageTracking.upsert).mockClear();
+    vi.mocked(db.usageTracking.upsert).mockResolvedValue({} as never);
     // Clear all provider keys before each test
     setEnv('OPENAI_API_KEY', undefined);
     setEnv('ANTHROPIC_API_KEY', undefined);
@@ -80,6 +101,7 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     restoreEnv();
   });
 
@@ -166,8 +188,71 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
     const calledUrl = String(fetchSpy.mock.calls[0][0]);
     expect(calledUrl).toContain('generativelanguage.googleapis.com');
     expect(calledUrl).toContain('models/gemini-1.5-flash:generateContent');
-    // Verify the API key was passed in the URL (Gemini uses ?key=)
-    expect(calledUrl).toContain('key=gem-test-key');
+    // API credentials must not appear in URLs, which are commonly logged.
+    expect(calledUrl).not.toContain('gem-test-key');
+    const init = fetchSpy.mock.calls[0][1] as RequestInit;
+    expect((init.headers as Record<string, string>)['x-goog-api-key']).toBe('gem-test-key');
+    fetchSpy.mockRestore();
+  });
+
+  it('uses a request-scoped Gemini credential without mutating process.env', async () => {
+    setEnv('GEMINI_API_KEY', undefined);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        candidates: [{ content: { parts: [{ text: 'Request scoped response' }] } }],
+        usageMetadata: { promptTokenCount: 2, candidatesTokenCount: 2 },
+        modelVersion: 'gemini-test',
+      }),
+    } as Response);
+    const result = await executeAICompletion({
+      messages,
+      config: { provider: 'gemini', model: 'gemini-test' },
+    }, 'user-a', 'request-scope-test', { credential: 'per-user-secret' });
+    expect(result.success).toBe(true);
+    expect(process.env.GEMINI_API_KEY).toBeUndefined();
+    const init = fetchSpy.mock.calls[0][1] as RequestInit;
+    expect((init.headers as Record<string, string>)['x-goog-api-key']).toBe('per-user-secret');
+    expect(String(fetchSpy.mock.calls[0][0])).not.toContain('per-user-secret');
+    fetchSpy.mockRestore();
+  });
+
+  it('isolates two users concurrent provider credentials at the HTTP boundary', async () => {
+    // Explicitly re-establish consent for both parallel invocations. This test
+    // exercises credential isolation, not the consent store.
+    mockHasConsent.mockImplementation(async () => true);
+    setEnv('GEMINI_API_KEY', undefined);
+    const observed: string[] = [];
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const headers = init?.headers as Record<string, string>;
+      observed.push(headers['x-goog-api-key']);
+      await new Promise(resolve => setTimeout(resolve, 10));
+      return {
+        ok: true,
+        json: async () => ({
+          candidates: [{ content: { parts: [{ text: 'isolated' }] } }],
+          usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1 },
+          modelVersion: 'gemini-test',
+        }),
+      } as Response;
+    });
+
+    const [userA, userB] = await Promise.all([
+      executeAICompletion(
+        { messages, config: { provider: 'gemini', model: 'gemini-test', retries: 0 } },
+        'user-A', 'parallel-isolation', { credential: 'user-A-secret' }
+      ),
+      executeAICompletion(
+        { messages, config: { provider: 'gemini', model: 'gemini-test', retries: 0 } },
+        'user-B', 'parallel-isolation', { credential: 'user-B-secret' }
+      ),
+    ]);
+
+    expect(mockHasConsent).toHaveBeenCalledTimes(2);
+    expect(userA.success, userA.error).toBe(true);
+    expect(userB.success, userB.error).toBe(true);
+    expect(observed.sort()).toEqual(['user-A-secret', 'user-B-secret']);
+    expect(process.env.GEMINI_API_KEY).toBeUndefined();
     fetchSpy.mockRestore();
   });
 

@@ -44,7 +44,7 @@ import { toast } from 'sonner';
 import {
   CheckCircle2, XCircle, Loader2, Key, Trash2, RefreshCw, Plus,
   ExternalLink, AlertTriangle, Eye, Brain, Wrench, Image as ImageIcon,
-  ListChecks, Sparkles,
+  ListChecks, Sparkles, History,
 } from 'lucide-react';
 
 interface AIProvider {
@@ -91,6 +91,21 @@ interface ValidationResponse {
   models: DiscoveredModel[];
   message: string;
   error?: string;
+  exercisedCredential?: boolean;
+}
+
+interface ModelExecutionHistoryItem {
+  id: string;
+  provider: string;
+  model: string;
+  role: string | null;
+  status: string;
+  actionType: string;
+  attempt: number;
+  durationMs: number | null;
+  tokensUsed: number | null;
+  createdAt: string;
+  finishedAt: string | null;
 }
 
 // ─── UX state machine ───────────────────────────────────────────────
@@ -146,6 +161,9 @@ export function AIProvidersPanel() {
   const [loading, setLoading] = useState(true);
   const [connectingProvider, setConnectingProvider] = useState<string | null>(null);
   const [apiKeyInput, setApiKeyInput] = useState<Record<string, string>>({});
+  const [modelInput, setModelInput] = useState<Record<string, string>>({});
+  const [executionHistory, setExecutionHistory] = useState<ModelExecutionHistoryItem[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [validating, setValidating] = useState<Set<string>>(new Set());
   const [discoveredModels, setDiscoveredModels] = useState<Record<string, DiscoveredModel[]>>({});
   const [validatingModels, setValidatingModels] = useState<Set<string>>(new Set());
@@ -156,7 +174,17 @@ export function AIProvidersPanel() {
       const res = await fetch('/api/integrations/ai-providers', { credentials: 'include' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      setProviders(data.providers || []);
+      const providerList: AIProvider[] = data.providers || [];
+      setProviders(providerList);
+      setModelInput(prev => {
+        const next = { ...prev };
+        for (const provider of providerList) {
+          if (provider.userModelPreferences?.defaultModel) {
+            next[provider.id] = provider.userModelPreferences.defaultModel;
+          }
+        }
+        return next;
+      });
     } catch (err) {
       toast.error('Failed to load AI providers', {
         description: err instanceof Error ? err.message : String(err),
@@ -200,6 +228,28 @@ export function AIProvidersPanel() {
     }
   }, [loading, providers, loadCachedModelsForAll]);
 
+  const loadExecutionHistory = useCallback(async () => {
+    setHistoryLoading(true);
+    try {
+      const res = await fetch('/api/integrations/ai-providers/executions?limit=20', {
+        credentials: 'include',
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      setExecutionHistory(Array.isArray(data.executions) ? data.executions : []);
+    } catch (err) {
+      toast.error('Failed to load model execution history', {
+        description: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadExecutionHistory();
+  }, [loadExecutionHistory]);
+
   const handleConnect = async (providerId: string) => {
     const apiKey = apiKeyInput[providerId]?.trim();
     if (!apiKey || apiKey.length < 8) {
@@ -212,7 +262,14 @@ export function AIProvidersPanel() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ action: 'connect', provider: providerId, apiKey }),
+        body: JSON.stringify({
+          action: 'connect',
+          provider: providerId,
+          apiKey,
+          ...(modelInput[providerId]?.trim()
+            ? { modelPreferences: { defaultModel: modelInput[providerId].trim() } }
+            : {}),
+        }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -231,6 +288,34 @@ export function AIProvidersPanel() {
       });
     } finally {
       setConnectingProvider(null);
+    }
+  };
+
+  const handleSaveModelPreference = async (providerId: string) => {
+    const defaultModel = modelInput[providerId]?.trim();
+    if (!defaultModel || defaultModel.length > 160) {
+      toast.error('Enter a model ID between 1 and 160 characters');
+      return;
+    }
+    try {
+      const res = await fetch('/api/integrations/ai-providers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          action: 'update-model-preferences',
+          provider: providerId,
+          modelPreferences: { defaultModel },
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      toast.success(`${providerId} model preference saved`);
+      await loadProviders();
+    } catch (err) {
+      toast.error('Failed to save model preference', {
+        description: err instanceof Error ? err.message : String(err),
+      });
     }
   };
 
@@ -267,7 +352,7 @@ export function AIProvidersPanel() {
       const data: ValidationResponse = await res.json();
       if (data.valid) {
         if (!silent) toast.success(`${providerId} credential valid`, {
-          description: data.message || 'Credential accepted by provider',
+          description: data.message || (data.exercisedCredential ? 'Credential exercised successfully.' : 'Credential was not exercised by a provider request.'),
         });
         // Persist discovered models in UI state
         if (data.models.length > 0) {
@@ -334,7 +419,22 @@ export function AIProvidersPanel() {
                   {/* consumerNote — surfaces OpenAI API vs ChatGPT distinction (Workstream B §3) */}
                   <div className="text-xs text-muted-foreground space-y-0.5">
                     <div className="text-amber-700 dark:text-amber-300 italic">{p.consumerNote}</div>
-                    <div>Default model: <code className="text-foreground">{p.defaultModel}</code></div>
+                    <div>Default model: <code className="text-foreground">{p.userModelPreferences?.defaultModel || p.defaultModel}</code></div>
+                    {p.id === 'local' && (
+                      <div className="mt-2 flex items-center gap-2">
+                        <Input
+                          type="text"
+                          placeholder="Local model ID (e.g. qwen2.5:3b)"
+                          value={modelInput[p.id] || ''}
+                          onChange={(e) => setModelInput(prev => ({ ...prev, [p.id]: e.target.value }))}
+                        />
+                        {p.userConnected && (
+                          <Button size="sm" variant="outline" onClick={() => handleSaveModelPreference(p.id)}>
+                            Save model
+                          </Button>
+                        )}
+                      </div>
+                    )}
                     {p.userConnected && p.userCredentialHint && (
                       <div>Connected key: <code className="text-foreground">{p.userCredentialHint}</code></div>
                     )}
@@ -396,8 +496,8 @@ export function AIProvidersPanel() {
                       </div>
                       <div className="w-56">
                         <Input
-                          type="password"
-                          placeholder="Update API key (optional)"
+                          type={p.id === 'local' ? 'url' : 'password'}
+                          placeholder={p.id === 'local' ? 'Update Ollama-compatible endpoint URL' : 'Update API key (optional)'}
                           value={apiKeyInput[p.id] || ''}
                           onChange={(e) => setApiKeyInput(prev => ({ ...prev, [p.id]: e.target.value }))}
                         />
@@ -426,8 +526,10 @@ export function AIProvidersPanel() {
                   ) : (
                     <div className="w-56">
                       <Input
-                        type="password"
-                        placeholder={`${p.id} API key`}
+                        type={p.id === 'local' ? 'url' : 'password'}
+                        placeholder={p.id === 'local'
+                          ? 'http://localhost:11434/v1/chat/completions'
+                          : `${p.id} API key`}
                         value={apiKeyInput[p.id] || ''}
                         onChange={(e) => setApiKeyInput(prev => ({ ...prev, [p.id]: e.target.value }))}
                       />
@@ -451,6 +553,48 @@ export function AIProvidersPanel() {
           </Card>
         );
       })}
+
+      <Card>
+        <CardContent className="pt-5 pb-5">
+          <div className="flex items-center justify-between gap-3 mb-3">
+            <div>
+              <h4 className="text-sm font-semibold flex items-center gap-2">
+                <History className="h-4 w-4" /> Recent model executions
+              </h4>
+              <p className="text-xs text-muted-foreground mt-1">
+                Provider, model, status, token and timing metadata only. Prompts and generated content are never shown here.
+              </p>
+            </div>
+            <Button size="sm" variant="outline" disabled={historyLoading} onClick={() => void loadExecutionHistory()}>
+              {historyLoading
+                ? <><Loader2 className="h-3 w-3 mr-1 animate-spin" /> Loading</>
+                : <><RefreshCw className="h-3 w-3 mr-1" /> Refresh</>}
+            </Button>
+          </div>
+          {executionHistory.length === 0 && !historyLoading ? (
+            <p className="text-xs text-muted-foreground">No model executions recorded yet.</p>
+          ) : (
+            <div className="space-y-2 max-h-72 overflow-y-auto">
+              {executionHistory.map(run => (
+                <div key={run.id} className="rounded-md border px-3 py-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium truncate">{run.provider} · {run.model}</span>
+                    <Badge variant={run.status === 'COMPLETED' ? 'default' : run.status === 'FAILED' ? 'destructive' : 'secondary'}>
+                      {run.status}
+                    </Badge>
+                  </div>
+                  <div className="text-muted-foreground mt-1">
+                    {(run.role || run.actionType)} · {new Date(run.createdAt).toLocaleString()}
+                  </div>
+                  <div className="text-muted-foreground mt-0.5">
+                    {run.tokensUsed ?? 0} tokens · {run.durationMs ?? 0} ms · attempt {run.attempt}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

@@ -12,6 +12,13 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { describe, it, expect, vi } from 'vitest';
+
+vi.mock('@/lib/ai/user-ai-provider-service', () => ({
+  resolveProviderApiKey: vi.fn(async (userId: string, provider: string) => ({
+    apiKey: `test-secret-${userId}-${provider}`,
+    source: 'user',
+  })),
+}));
 import {
   executeAgentGraph,
   computeWaves,

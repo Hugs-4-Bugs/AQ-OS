@@ -185,15 +185,18 @@ export async function runAgent(opts: AgentRunOptions): Promise<AgentRunResult> {
     readOnly: t.readOnly,
   }));
 
-  // Resolve the AI brain credentials (user-connected OR platform).
-  let apiKey: string;
-  let credentialSource: 'user' | 'platform';
-  try {
-    const resolved = await resolveProviderApiKey(opts.userId, agent.provider);
-    apiKey = resolved.apiKey;
-    credentialSource = resolved.source;
-  } catch (err) {
-    return failRun(run.id, startedAt, `AI brain "${agent.provider}" is not available: ${err instanceof Error ? err.message : String(err)}`, agent.id);
+  // Resolve credentials in request scope. Z-AI uses its separately provisioned
+  // gateway configuration; other adapters receive an explicit credential.
+  let apiKey: string | undefined;
+  let credentialSource: 'user' | 'platform' | undefined;
+  if (modelStrategy.strategy === 'single' && agent.provider !== 'z-ai') {
+    try {
+      const resolved = await resolveProviderApiKey(opts.userId, agent.provider);
+      apiKey = resolved.apiKey;
+      credentialSource = resolved.source;
+    } catch (err) {
+      return failRun(run.id, startedAt, `AI brain "${agent.provider}" is not available: ${err instanceof Error ? err.message : String(err)}`, agent.id);
+    }
   }
 
   // ── Load recent memory (filtered by memoryScopes) ─────────────────
@@ -277,17 +280,7 @@ export async function runAgent(opts: AgentRunOptions): Promise<AgentRunResult> {
     let aiProvider: string;
     let aiModel: string;
     try {
-      // Temporarily set the resolved API key in process.env so the
-      // provider call function (callOpenAI, etc.) can read it.
-      // This is safe — the key is per-user (or platform), and we set
-      // it ONLY for this call (then unset it).
-      const envKey = `${agent.provider.toUpperCase()}_API_KEY`;
-      const prevValue = process.env[envKey];
-      if (credentialSource === 'user') {
-        process.env[envKey] = apiKey;
-      }
-      try {
-        if (modelStrategy.strategy === 'single') {
+      if (modelStrategy.strategy === 'single') {
           // Single-brain path — preserves Phase 26 v3 behavior
           const result = await executeAICompletion(
             {
@@ -305,6 +298,7 @@ export async function runAgent(opts: AgentRunOptions): Promise<AgentRunResult> {
             },
             opts.userId,
             `agent:${agent.id}:run:${run.id}`,
+            apiKey ? { credential: apiKey } : undefined,
           );
           if (!result.success) {
             if (result.error?.includes('401') || result.error?.includes('Unauthorized')) {
@@ -353,13 +347,6 @@ export async function runAgent(opts: AgentRunOptions): Promise<AgentRunResult> {
           aiProvider = orchestrationResult.primaryProvider || agent.provider;
           aiModel = orchestrationResult.primaryModel || agent.model;
         }
-      } finally {
-        // Restore env (only if we overrode it for user-source keys)
-        if (credentialSource === 'user') {
-          if (prevValue === undefined) delete process.env[envKey];
-          else process.env[envKey] = prevValue;
-        }
-      }
     } catch (err) {
       lastError = err instanceof Error ? err.message : String(err);
       break;

@@ -57,6 +57,13 @@ vi.mock('@/lib/compliance/consent-enforcement', () => ({
   hasConsent: vi.fn().mockResolvedValue(true),
 }));
 
+vi.mock('@/lib/ai/zai-gateway-config', () => ({
+  readZaiGatewayConfigStatus: vi.fn(() => ({
+    resolved: true, path: '/mock/.z-ai-config',
+    hasBaseUrl: true, hasApiKey: true, hasToken: true, reason: null,
+  })),
+}));
+
 // ─── Reset mocks between tests ───────────────────────────────────────
 
 beforeEach(() => {
@@ -396,10 +403,11 @@ describe('model-discovery service', () => {
   });
 
   it('returns catalog for Anthropic when user credential is active', async () => {
-    process.env.ANTHROPIC_API_KEY = 'sk-ant-test-key-min-len-1234';
+    const { encryptCredential } = await import('@/lib/crypto/encryption');
+    const userCredential = encryptCredential('sk-ant-test-key-min-len-1234');
     mockDb.userAIProvider.findUnique.mockResolvedValue({
-      id: 'uap1', userId: 'test-user', provider: 'anthropic',
-      encryptedCredential: 'v1:0000:0000:0000',
+      id: 'uap1', userId: 'test-user-1', provider: 'anthropic',
+      encryptedCredential: userCredential,
       status: 'active',
     });
 
@@ -417,6 +425,55 @@ describe('model-discovery service', () => {
     expect(mockDb.discoveredModel.upsert.mock.calls.length).toBe(result.models.length);
 
     delete process.env.ANTHROPIC_API_KEY;
+  });
+
+  it('returns the Z-AI catalog from a valid SDK gateway config without requiring ZAI_API_KEY', async () => {
+    delete process.env.ZAI_API_KEY;
+    const { discoverModelsForProvider } = await import('@/lib/ai/model-discovery');
+    const result = await discoverModelsForProvider({
+      userId: 'test-user-zai',
+      provider: 'z-ai',
+    });
+
+    expect(result.source).toBe('catalog');
+    expect(result.models.length).toBeGreaterThan(0);
+    expect(result.exercisedCredential).toBe(false);
+    expect(mockDb.userAIProvider.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('sends Gemini model-discovery credentials in a header, never the URL', async () => {
+    const { encryptCredential } = await import('@/lib/crypto/encryption');
+    mockDb.userAIProvider.findUnique.mockResolvedValue({
+      id: 'uap-gemini', userId: 'test-user-gemini', provider: 'gemini',
+      encryptedCredential: encryptCredential('gemini-test-key-123456789'),
+      status: 'active',
+    });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({
+        models: [{
+          name: 'models/gemini-2.5-flash',
+          displayName: 'Gemini 2.5 Flash',
+          supportedGenerationMethods: ['generateContent'],
+          inputTokenLimit: 1000000,
+          outputTokenLimit: 8192,
+        }],
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    );
+
+    const { discoverModelsForProvider } = await import('@/lib/ai/model-discovery');
+    const result = await discoverModelsForProvider({
+      userId: 'test-user-gemini',
+      provider: 'gemini',
+    });
+
+    expect(result.source).toBe('live');
+    expect(result.exercisedCredential).toBe(true);
+    expect(result.models).toHaveLength(1);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [requestUrl, requestInit] = fetchSpy.mock.calls[0];
+    expect(String(requestUrl)).toBe('https://generativelanguage.googleapis.com/v1beta/models');
+    expect(String(requestUrl)).not.toContain('gemini-test-key-123456789');
+    expect((requestInit?.headers as Record<string, string>)['x-goog-api-key']).toBe('gemini-test-key-123456789');
   });
 
   it('returns source=none when credential cannot be resolved for live provider', async () => {
