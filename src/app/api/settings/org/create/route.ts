@@ -44,7 +44,7 @@ export async function POST(request: NextRequest) {
           customDomain: customDomain || null,
           branding: branding ? JSON.stringify(branding) : null,
           ownerId: user.id,
-          seatLimit: getFeatureLimit((user.plan || 'free') as PlanType, 'team_members') ?? 1,
+          seatLimit: getFeatureLimit((user.plan || 'free') as PlanType, 'team_members') || 1,
         },
       });
 
