@@ -184,7 +184,7 @@ Source anchor: src/lib/ai/evidence.ts defines structured facts/evidence/inferenc
 ## 8. RAG and knowledge retrieval
 
 - Support ingestion of explicitly authorized source material and retrieval within the owner/tenant boundary.
-- Current repository docs describe URL, CSV and text ingestion, context retrieval and vector search. Verify each ingestion route and its data deletion behavior before claiming it is complete.
+- Current product/roadmap docs describe URL, CSV and text ingestion, context retrieval and vector search. Historical agent-ctx/8-phase-8-ai-agent.md also records text/CSV/JSON/Markdown file ingestion, 500-token chunks with 50-token overlap and lead association. That historical note is not proof of current support. Reconcile exact accepted formats, size/encoding limits, chunking, embedding provider, deletion and ACL paths against src/lib/rag-service.ts, src/lib/file-context-service.ts and the current API routes before advertising formats.
 - Record source identity, ingestion time, content version and access owner.
 - Re-index or invalidate stale chunks when source content changes or is deleted.
 - Apply tenant filters before vector retrieval, not after results are returned.
