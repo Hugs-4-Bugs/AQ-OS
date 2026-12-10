@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
 
     const invitations = await listOrgInvitations(authUser.orgId);
 
-    return NextResponse.json({ invitations });
+    return NextResponse.json({ invitations: invitations.map(({ token: _token, ...safe }) => safe) });
   } catch (error) {
     console.error('List org invitations error:', error);
     return NextResponse.json(
