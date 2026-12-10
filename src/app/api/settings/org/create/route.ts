@@ -58,10 +58,11 @@ export async function POST(request: NextRequest) {
       });
 
       // Update user's orgId
-      await tx.user.update({
-        where: { id: user.id },
+      const workspaceClaim = await tx.user.updateMany({
+        where: { id: user.id, orgId: null },
         data: { orgId: newOrg.id, role: 'owner' },
       });
+      if (workspaceClaim.count !== 1) throw new Error('USER_ALREADY_IN_WORKSPACE');
 
       return newOrg;
     });
@@ -102,6 +103,9 @@ export async function POST(request: NextRequest) {
       },
     }, { status: 201 });
   } catch (error) {
+    if (error instanceof Error && error.message === 'USER_ALREADY_IN_WORKSPACE') {
+      return NextResponse.json({ error: 'You already belong to an organization' }, { status: 409 });
+    }
     if (error instanceof Error && 'statusCode' in error) {
       return NextResponse.json({ error: error.message }, { status: (error as { statusCode: number }).statusCode });
     }
