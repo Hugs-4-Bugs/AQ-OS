@@ -2,7 +2,7 @@
 
 **Status:** Canonical AI engineering requirements baseline  
 **Audit date:** 2026-12-10  
-**Repository baseline reviewed:** develop @ 686db3304169d5b727ebd12de3c15087caf3872a  
+**Repository baseline reviewed:** develop @ f76726d76528b5dda0e238c78be7c160a4aee679  
 **Related:** [Master Product Requirements](../product/MASTER-REQUIREMENTS.md) · [Context, memory and Graphify](CONTEXT-MEMORY-KNOWLEDGE-GRAPH.md) · [Agent operating contract](AGENT-OPERATING-CONTRACT.md) · [Traceability](../product/REQUIREMENTS-TRACEABILITY.md)
 
 > This specification defines the target AI platform and records the current evidence state. A provider adapter, UI control, test mock or agent graph function is not the same as a proven live, multi-user, multi-model system.
@@ -251,10 +251,11 @@ Track against issue #139 and PR #140:
 - [x] Full CI on PR #140 exact head 8e48422906be9abe56e93bc829bf925656de701c; run 48278339147 passed (Phase B).
 - [x] Route/unit test coverage for fail-closed provider behavior and request-scoped credential design; PR #140 is merged into develop (Phase C implementation + automated coverage).
 - [x] Free/local-provider assessment completed without paid provider calls (Phase D).
-- [ ] Live local inference with at least three genuinely concurrent requests (Phase E).
+- [ ] Live provider-agnostic inference with at least three genuinely concurrent requests through an already-configured provider (Phase E). Ollama is excluded by owner decision; prefer the existing Z-AI Gateway when its existing config is valid.
 - [ ] Live authenticated graph execution with independent dependency waves and cross-agent synthesis (Phase F).
 - [ ] Browser verification with two separate authenticated users proving configuration/history isolation (Phase G).
-- [x] PR #140 merged after the product owner explicitly accepted live E/F and signed-in browser G as deferred local acceptance tests; this does NOT mark E/F/G verified.
+- [x] PR #140 merged after the product owner explicitly accepted live E/F and signed-in browser G as deferred acceptance tests; this does NOT mark E/F/G verified.
+- [x] Owner decision (2026-12-10): do not require Ollama, another local model, model download, or third-party installation. Use the already-integrated Z-AI Gateway as the preferred existing provider only when its existing credentials are valid. Other existing provider adapters are eligible only when credentials are already configured. No new provider account/key, paid usage, or silent fallback is authorized.
 
 Latest user-provided Ollama diagnostics (2026-12-10; Apple M1 MacBook Air; Ollama 0.13.5):
 - Server health is good: listening on 127.0.0.1:11434 and a local HEAD / request returned HTTP 200.
@@ -275,7 +276,7 @@ Concurrency note from the same server config: `OLLAMA_NUM_PARALLEL=1` and `OLLAM
 - PR #143 is closed as superseded. Its observability changes were integrated forward and merged through PR #146 at 96719caff4659074d84fd5eaa6feb7a7313c2b35; the representative load test remains pending.
 - PR #147 merged the post-merge verification and traceability refresh into develop at 686db3304169d5b727ebd12de3c15087caf3872a. Its exact-head CI run 48472136962 passed (3,668 tests passed, 6 skipped; TypeScript/ESLint, production build and GitGuardian passed).
 - The two memory modules have different persistence semantics; see the companion memory document.
-- A current local Ollama model and a two-user browser session were not available to this audit. A later user-provided Ollama Desktop screenshot (2026-12-10, 09:17 local) shows `POST http://127.0.0.1:11434/api/show` failing with `connect: connection refused`; treat the endpoint as currently unavailable despite the earlier CLI log showing a successful health check. The user has explicitly declined further model downloads for now. Phases E/F remain pending until a real local endpoint/model is available; no extra model download is a prerequisite for merging or developing the platform.
+- A current local Ollama model and a two-user browser session were not available to this audit. A user-provided Ollama Desktop screenshot (2026-12-10) shows the local Ollama API failing with connection refused. The owner explicitly declined further Ollama troubleshooting, model downloads and third-party installations. Ollama is excluded from the acceptance path. Phase E should use real concurrent requests through the existing Z-AI Gateway (preferred) or another already-configured provider, only after a safe preflight confirms credentials; Phase F should use the actual authenticated AcquisitionOS graph path with that provider. Raw SDK smoke tests and mocks alone do not complete E/F. Phase G still requires two separate authenticated users. No new provider account/key, paid usage, or provider substitution is authorized.
 
 
 ## 15. Connector and plugin extensibility — future requirement
