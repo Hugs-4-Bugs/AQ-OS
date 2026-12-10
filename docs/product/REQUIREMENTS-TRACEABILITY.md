@@ -1,7 +1,7 @@
 # AcquisitionOS — Requirements Traceability
 
 **Audit date:** 2026-12-10  
-**Baseline:** develop @ 686db3304169d5b727ebd12de3c15087caf3872a  
+**Baseline:** develop @ f76726d76528b5dda0e238c78be7c160a4aee679  
 **Purpose:** link product intent to source anchors, tests, issues/PRs and honest verification states.
 
 ## Status semantics
@@ -66,3 +66,14 @@
 - [PR #147 — post-merge verification and traceability refresh](https://github.com/Hugs-4-Bugs/AQ-OS/pull/147) — merged at 686db3304169d5b727ebd12de3c15087caf3872a; exact-head CI passed (3,668 passed, 6 skipped).
 
 Update this table whenever implementation/PR status changes. Do not mark PR-only changes as merged until develop contains the merge commit.
+
+
+## Owner decision — provider-agnostic live verification (2026-12-10)
+
+- Ollama is excluded from AcquisitionOS verification. No local model download, local inference runtime repair, or third-party installation is required or authorized.
+- Preferred path: existing Z-AI Gateway integration (z-ai-web-dev-sdk) when its already-provisioned configuration is valid. Existing OpenAI/Gemini/Anthropic/DeepSeek/OpenRouter adapters may be used only when their credentials are already configured.
+- Do not create new provider accounts, request new API keys, incur paid provider usage, or silently switch providers. Preflight availability before any live call.
+- Phase E remains pending until three real concurrent inference calls through the app's provider path succeed and record actual provider/model, latency and usage.
+- Phase F remains pending until the authenticated AcquisitionOS agent graph executes dependency waves and cross-agent synthesis through the configured provider.
+- Phase G remains pending until two separate authenticated users demonstrate configuration, history and memory isolation.
+- A direct SDK smoke test, mock, or generic CI run is not sufficient to claim E/F/G complete.
