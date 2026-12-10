@@ -401,6 +401,7 @@
       "Workspace subscription ownership and plan-change reconciliation remain open; current initial seat cap is derived from owner plan.",
       "Active workspace role checks are now performed from OrgMember membership on the team mutation routes; remaining route-wide RBAC audit is pending."
     ],
-    "headCommit": "64ac3041695ad2a0a859394e8af03b483ef0c652"
+    "implementationSourceHead": "64ac3041695ad2a0a859394e8af03b483ef0c652",
+    "lastDocumentationCheckpoint": "f90b76f0a091ddccfc9be8a1a99166d845b00be3"
   }
 }
