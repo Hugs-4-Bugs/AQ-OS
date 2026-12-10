@@ -21,6 +21,16 @@ export async function GET(request: NextRequest) {
         );
       }
 
+      // The token's orgId is a routing hint, not proof of current membership.
+      // Re-check the persisted active membership before exposing workspace data.
+      const activeMembership = await db.orgMember.findFirst({
+        where: { orgId: user.orgId, userId: user.id, status: 'active' },
+        select: { id: true },
+      });
+      if (!activeMembership) {
+        return NextResponse.json({ error: 'Active workspace membership required' }, { status: 403 });
+      }
+
       const [members, invitations] = await Promise.all([
         db.orgMember.findMany({
           where: { orgId: user.orgId },
