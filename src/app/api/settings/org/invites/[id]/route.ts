@@ -218,7 +218,7 @@ export async function DELETE(
 
     // Check permission
     const membership = await db.orgMember.findFirst({
-      where: { orgId: invitation.orgId, userId: authUser.id },
+      where: { orgId: invitation.orgId, userId: authUser.id, status: 'active' },
     });
 
     if (!membership || !['owner', 'admin'].includes(membership.role)) {
