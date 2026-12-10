@@ -1,14 +1,5 @@
+import { getHeapStatistics } from 'node:v8';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-
-const heapLimit = vi.hoisted(() => ({ value: 1000 }));
-
-vi.mock('node:v8', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('node:v8')>();
-  return {
-    ...actual,
-    getHeapStatistics: () => ({ ...actual.getHeapStatistics(), heap_size_limit: heapLimit.value }),
-  };
-});
 
 vi.mock('@/lib/observability/api-monitor', () => ({
   apiMonitor: {
@@ -41,14 +32,17 @@ import { AlertEngine, _resetAlertStateForTests } from '@/lib/observability/alert
 describe('memory alert thresholds', () => {
   beforeEach(() => {
     _resetAlertStateForTests();
-    heapLimit.value = 1000;
   });
 
   it('uses the V8 heap limit and hysteresis instead of allocated heapTotal', () => {
-    let heapUsed = 850;
+    const v8HeapLimit = getHeapStatistics().heap_size_limit;
+    // 81% of the V8 limit must fire even though it is only ~82% of the
+    // allocated heap. This distinguishes the V8-limit calculation from the
+    // former heapTotal-based threshold (>85%).
+    let heapUsed = v8HeapLimit * 0.81;
     const memorySpy = vi.spyOn(process, 'memoryUsage').mockImplementation(() => ({
       rss: 100,
-      heapTotal: 950,
+      heapTotal: v8HeapLimit * 0.99,
       heapUsed,
       external: 0,
       arrayBuffers: 0,
@@ -64,11 +58,11 @@ describe('memory alert thresholds', () => {
 
     // Drop below the firing threshold but remain above the lower resolve
     // threshold. The alert must stay active rather than flap every tick.
-    heapUsed = 750;
+    heapUsed = v8HeapLimit * 0.75;
     expect(engine.evaluateAll()).toHaveLength(0);
     expect(engine.getActiveAlerts().some(alert => alert.name === 'High Memory Usage')).toBe(true);
 
-    heapUsed = 650;
+    heapUsed = v8HeapLimit * 0.65;
     expect(engine.evaluateAll()).toHaveLength(0);
     expect(engine.getActiveAlerts().some(alert => alert.name === 'High Memory Usage')).toBe(false);
 
