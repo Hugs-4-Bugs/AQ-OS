@@ -276,7 +276,7 @@
     "source": "GitHub repository metadata and selected files on develop; no local filesystem access",
     "repository": "Hugs-4-Bugs/AQ-OS",
     "branch": "develop",
-    "headCommit": "686db3304169d5b727ebd12de3c15087caf3872a",
+    "headCommit": "f76726d76528b5dda0e238c78be7c160a4aee679",
     "mainHeadCommit": "30926c31cccbfb82bc0d047948f69c1e40221908",
     "localWorkspaceVerification": "NOT_VERIFIED",
     "localDatabaseOrEnvironmentAccess": "NONE",
@@ -284,7 +284,7 @@
       "assetsPresent": true,
       "reportGeneratedAt": "2026-10-19",
       "reportSourceCommit": "b1eb92e0",
-      "auditedDevelopCommit": "686db3304169d5b727ebd12de3c15087caf3872a",
+      "auditedDevelopCommit": "f76726d76528b5dda0e238c78be7c160a4aee679",
       "freshness": "STALE",
       "localCliInstalled": "UNKNOWN"
     },
@@ -348,7 +348,26 @@
       "endpoint": "http://127.0.0.1:11434",
       "status": "CONNECTION_REFUSED in user-provided desktop screenshot",
       "modelDownload": "USER_DECLINED_FURTHER_MODEL_DOWNLOADS",
-      "liveInference": "NOT_VERIFIED"
+      "liveInference": "NOT_VERIFIED",
+      "ownerDecision": "EXCLUDED_FROM_VERIFICATION_PATH; no further troubleshooting or model download"
+    },
+    "pr148": {
+      "state": "MERGED",
+      "head": "d769504b8ebe7a84059dee8441db1e21df9a9df1",
+      "mergeCommit": "f76726d76528b5dda0e238c78be7c160a4aee679",
+      "ciRun": 48472998671,
+      "ciConclusion": "SUCCESS",
+      "codexCodeReview": "NO_MAJOR_ISSUES",
+      "securityReview": "NOT_SEPARATELY_COMPLETED"
+    },
+    "aiVerificationDecision": {
+      "ollama": "EXCLUDED_BY_OWNER",
+      "preferredExistingProvider": "z-ai gateway, only if existing config is valid",
+      "thirdPartyInstallation": "NOT_REQUIRED_OR_AUTHORIZED",
+      "newProviderKeysOrPaidUsage": "NOT_AUTHORIZED",
+      "phaseE": "PENDING_REAL_CONCURRENT_APP_PATH_INFERENCE",
+      "phaseF": "PENDING_AUTHENTICATED_GRAPH_AND_SYNTHESIS",
+      "phaseG": "PENDING_TWO_USER_BROWSER_ISOLATION"
     }
   }
 }
