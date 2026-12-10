@@ -276,7 +276,7 @@
     "source": "GitHub repository metadata and selected files on develop; no local filesystem access",
     "repository": "Hugs-4-Bugs/AQ-OS",
     "branch": "develop",
-    "headCommit": "96719caff4659074d84fd5eaa6feb7a7313c2b35",
+    "headCommit": "686db3304169d5b727ebd12de3c15087caf3872a",
     "mainHeadCommit": "30926c31cccbfb82bc0d047948f69c1e40221908",
     "localWorkspaceVerification": "NOT_VERIFIED",
     "localDatabaseOrEnvironmentAccess": "NONE",
@@ -284,7 +284,7 @@
       "assetsPresent": true,
       "reportGeneratedAt": "2026-10-19",
       "reportSourceCommit": "b1eb92e0",
-      "auditedDevelopCommit": "96719caff4659074d84fd5eaa6feb7a7313c2b35",
+      "auditedDevelopCommit": "686db3304169d5b727ebd12de3c15087caf3872a",
       "freshness": "STALE",
       "localCliInstalled": "UNKNOWN"
     },
@@ -324,8 +324,18 @@
         "loadTest": "PENDING"
       },
       "pr147": {
-        "state": "OPEN",
-        "purpose": "Refresh post-merge verification and traceability documentation"
+        "state": "MERGED",
+        "head": "2d56c87eaeafe5bb0ac9d9a4fdb59c017478f6a5",
+        "mergeCommit": "686db3304169d5b727ebd12de3c15087caf3872a",
+        "ciRun": 48472136962,
+        "ciConclusion": "SUCCESS",
+        "testsPassed": 3668,
+        "testsSkipped": 6,
+        "filesPassed": 190,
+        "filesSkipped": 2,
+        "codexCodeReview": "NO_MAJOR_ISSUES",
+        "securityReview": "NOT_SEPARATELY_RECORDED",
+        "gitGuardian": "SUCCESS"
       }
     },
     "openIssues": [
