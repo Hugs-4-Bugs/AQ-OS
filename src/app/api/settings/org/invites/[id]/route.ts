@@ -45,7 +45,7 @@ export async function GET(
     // would let them bypass the approval flow (see POST /resend which
     // already enforces the same membership check). Members GET 403.
     const callerMembership = await db.orgMember.findFirst({
-      where: { orgId: invitation.orgId, userId: authUser.id, role: { in: ['owner', 'admin'] } },
+      where: { orgId: invitation.orgId, userId: authUser.id, status: 'active', role: { in: ['owner', 'admin'] } },
       select: { id: true },
     });
     if (!callerMembership) {
@@ -144,7 +144,7 @@ export async function POST(
             return NextResponse.json({ error: 'Invitation not found' }, { status: 404 });
           }
           const callerMembership = await db.orgMember.findFirst({
-            where: { orgId: invitation.orgId, userId: authUser.id, role: { in: ['owner', 'admin'] } },
+            where: { orgId: invitation.orgId, userId: authUser.id, status: 'active', role: { in: ['owner', 'admin'] } },
             select: { id: true },
           });
           if (!callerMembership) {
