@@ -92,7 +92,7 @@ export async function createInvitation(input: CreateInvitationInput): Promise<In
 
   // Verify inviter is an org member with admin/owner role
   const inviterMember = await db.orgMember.findFirst({
-    where: { orgId, userId: invitedBy },
+    where: { orgId, userId: invitedBy, status: 'active' },
   });
   if (!inviterMember || !['owner', 'admin'].includes(inviterMember.role)) {
     throw new Error('Only organization owners and admins can send invitations');
@@ -367,7 +367,7 @@ export async function revokeInvitation(invitationId: string, revokedBy: string):
 
   // Verify revoker has permission
   const revokerMember = await db.orgMember.findFirst({
-    where: { orgId: invitation.orgId, userId: revokedBy },
+    where: { orgId: invitation.orgId, userId: revokedBy, status: 'active' },
   });
   if (!revokerMember || !['owner', 'admin'].includes(revokerMember.role)) {
     throw new Error('Only organization owners and admins can revoke invitations');
@@ -419,7 +419,7 @@ export async function changeInviteRole(
 
   // Verify changer has permission
   const changerMember = await db.orgMember.findFirst({
-    where: { orgId: invitation.orgId, userId: changedBy },
+    where: { orgId: invitation.orgId, userId: changedBy, status: 'active' },
   });
   if (!changerMember || !['owner', 'admin'].includes(changerMember.role)) {
     throw new Error('Only organization owners and admins can change invitation roles');
