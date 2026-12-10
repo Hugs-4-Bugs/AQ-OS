@@ -28,7 +28,7 @@ export async function POST(request: NextRequest) {
 
     // Check if user already belongs to an org
     const existingMembership = await db.orgMember.findFirst({
-      where: { userId: user.id },
+      where: { userId: user.id, status: { in: ['active', 'suspended'] } },
     });
 
     if (existingMembership) {
@@ -37,6 +37,18 @@ export async function POST(request: NextRequest) {
 
     // Create organization with creator as owner
     const org = await db.$transaction(async (tx) => {
+      const existingMembership = await tx.orgMember.findFirst({
+        where: { userId: user.id, status: { in: ['active', 'suspended'] } },
+        select: { id: true },
+      });
+      if (existingMembership) throw new Error('USER_ALREADY_IN_WORKSPACE');
+
+      const workspaceState = await tx.user.findUnique({
+        where: { id: user.id },
+        select: { orgId: true },
+      });
+      if (!workspaceState || workspaceState.orgId) throw new Error('USER_ALREADY_IN_WORKSPACE');
+
       const newOrg = await tx.organization.create({
         data: {
           name: name.trim(),
