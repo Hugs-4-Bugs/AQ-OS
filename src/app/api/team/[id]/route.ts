@@ -86,7 +86,11 @@ export async function PATCH(
         });
 
         if (status === 'active') {
-          await tx.user.updateMany({ where: { id: current.userId }, data: { orgId: user.orgId } });
+          const workspaceClaim = await tx.user.updateMany({
+            where: { id: current.userId, OR: [{ orgId: null }, { orgId: user.orgId }] },
+            data: { orgId: user.orgId },
+          });
+          if (workspaceClaim.count !== 1) throw new Error('USER_ALREADY_IN_ANOTHER_WORKSPACE');
         } else if (status !== undefined && status !== 'active') {
           await tx.user.updateMany({ where: { id: current.userId, orgId: user.orgId }, data: { orgId: null } });
         }
