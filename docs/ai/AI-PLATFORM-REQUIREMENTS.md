@@ -48,7 +48,10 @@ Each adapter should expose a consistent, typed capability surface:
 - request-scoped authentication/configuration;
 - normalized success, timeout, rate-limit, authentication, configuration and provider errors;
 - usage/token metadata and latency where supplied;
-- bounded retries with explicit idempotency semantics.
+- bounded retries with explicit idempotency semantics;
+- provider health probes that are separated from billable user tasks;
+- circuit breakers for sustained provider failures, with a clearly reported open/half-open/closed state;
+- exponential backoff with jitter and maximum retry/total wall-clock budgets; retry non-idempotent operations only when the caller supplies a valid idempotency contract.
 
 Do not silently switch providers when a user selected a specific provider unless the user has enabled an explicit fallback policy. Preserve actual serving provider/model after fallback in the invocation record.
 
