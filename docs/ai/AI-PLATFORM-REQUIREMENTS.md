@@ -348,3 +348,28 @@ Create a data-quality test matrix per feature and per output field:
 - observability, audit and deletion/retention coverage.
 
 No single universal "accuracy %" is acceptable. Establish per-feature datasets, labelled evaluation criteria, precision/recall or field accuracy where measurable, calibration, false-positive/false-negative analysis and regression thresholds. Do not claim factual accuracy based only on LLM self-assessment.
+
+
+
+## 16. Product-wide evidence, provenance and quality contracts
+
+All AI/provider outputs (lead discovery/enrichment/scoring, sales coach, chatbot, competitor intelligence, contact research, company/website analysis, reports, import/export, AI pipeline and normal/autopilot workflows) must emit a structured evidence envelope: tenant/workspace/user and execution IDs; input record references and normalized input hash (never secret values); source/provider and source record ID; retrieval timestamp/URL where lawful; model/provider/version and prompt/skill/agent/workflow version; tool calls; output schema/version; field-level provenance and transformations; validation findings, contradictions, confidence rationale and limitations; approval/action state; usage/credit and audit references.
+
+Separate observed facts from provider claims, model inference and recommendations. Unknown remains unknown. Do not invent missing phone/email/company facts. Preserve conflicting source values with provenance. Raw payload retention must be justified and time-bound. Redact secrets and unnecessary personal data.
+
+## 17. Parallel-channel and agent-graph verification
+
+Four distinct proof layers are required: (1) orchestration correctness—role-aware deduplication, bounded concurrency, allSettled/failure isolation, cancellation, idempotency, dependency waves and synthesis; (2) adapter correctness—request-scoped credentials, exact provider/model routing, normalized errors, usage and latency; (3) real provider concurrency—multiple genuinely simultaneous requests through the same configured application provider path with provider/model identity, overlap evidence, latency, usage and failure behavior; (4) authenticated product path—real AcquisitionOS feature/workflow invoking the graph, persisting outputs and respecting tenant isolation, budgets and approvals.
+
+Mocks prove only unit-level behavior. Raw SDK probes do not prove application-path behavior. Live calls require an already configured provider and explicit authorization; do not assume new keys, accounts, paid usage or silent fallback. Record exact SHA, provider/model, concurrency, timings and usage. If no safe provider is configured, mark live layers blocked/pending. Never claim complete.
+
+Expose dependency waves/task statuses, bounded fan-out, timeouts, cancellation, partial success, deterministic synthesis inputs, disagreement and retry/idempotency behavior. Never store per-user credentials in process-global environment variables; use request-scoped tenant-bound config.
+
+## 18. Apollo and MillionVerifier
+Use dual credential modes: tenant/user BYOK and explicit opt-in Paragonel-managed service. Never switch credential owner silently. Managed access requires usage estimates, budgets, rate limits and tenant attribution. Apollo is first-priority discovery; MillionVerifier is second-stage email verification. Cache/deduplicate verification with TTL, retain provider status/reason/time, and gate outreach. Verification is not consent.
+
+## 19. Skill-governed chatbot
+Use a versioned skill registry. Each skill declares scope, trigger/negative examples, schema, permissions, tools/data, side-effect class, confidence threshold and escalation rules. Out-of-scope, low-confidence, explicit human requests and sensitive account/security/billing cases route to the existing support queue with redacted summary/diagnostics. Each skill requires positive, negative, adversarial, injection, authorization and regression evaluations.
+
+## 20. Quality gates for every output surface
+For each feature and output field test: schema/type/required fields; provenance/timestamps; deterministic checks (email/domain/MX, URL/HTTP, phone normalization, currency/amount reconciliation, CSV/XLSX encoding and formula-injection safety); duplicates/conflicts; freshness/staleness; hallucination/unsupported claims; prompt injection; authorization/tenant isolation; retry/idempotency/partial failure; import/export round-trip and loss accounting; audit and retention/deletion. Define labelled datasets and measurable precision/recall or field accuracy where possible, calibration and false-positive/negative thresholds. LLM self-assessment is not evidence of factual accuracy.
