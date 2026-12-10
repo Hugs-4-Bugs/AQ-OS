@@ -467,3 +467,39 @@ All new data collection, enrichment, monitoring, support escalation, IP-risk sig
 ## 12. Acceptance principle
 
 A requirement is not complete because it appears in this document or has a UI control. Completion requires code-path evidence, tests, security review, integration behavior, data-quality evidence and—where applicable—authenticated multi-user/browser or real-provider verification. The roadmap defines the phase gates.
+
+
+
+## 11. Locked platform decisions — 2026-12-10
+
+These decisions are approved by the product owner and bind subsequent design and implementation. They supplement—not silently override—existing privacy, legal, security, pricing and admin-console policies.
+
+### 11.1 External data-provider credentials: dual operating modes
+Apollo and MillionVerifier MUST support both customer/team BYOK and Paragonel-managed service. Users may connect their own keys, or opt into Paragonel's managed credentials when entitled. Resolution order: valid workspace credential, then valid user credential where policy permits, then platform credential only with explicit managed-service opt-in. Never silently use platform credentials after BYOK failure. Show mode, expected credit/usage impact and quota. Encrypt credentials, scope them to tenant/user, support rotation/revocation, usage attribution, budgets and audit. Never expose secrets in logs, prompts, exports, analytics or support tickets.
+
+### 11.2 Lead discovery
+Apollo is the first-priority discovery source and default source when configured/eligible. Other configured sources remain secondary or parallel under user settings and cost policy. Preserve source record IDs, provenance, retrieval timestamps, query and field-level confidence. Apollo search and enrichment are distinct; never imply a search result contains an email unless returned. Respect API permissions, credits, rate limits and terms. Deduplicate by normalized domain/company/person identity and retain conflicting values with provenance.
+
+### 11.3 Email verification
+MillionVerifier is the second-stage email verification provider after contact discovery. Normalize candidate; check cached result/freshness; verify via workspace/user BYOK or opted-in managed service; store provider status/reason/timestamp/request ID/policy version. Cache and deduplicate to avoid repeated credit use; reverify stale/high-risk contacts under policy. Deliverable may proceed; risky/unknown/catch-all/accept-all requires policy; invalid is blocked from automated sending. Verification is not consent or guaranteed inbox placement. Independently suppress bounced, unsubscribed, complained and do-not-contact contacts.
+
+### 11.4 Payments
+Razorpay is preferred/default for India and INR. Stripe is secondary where Razorpay is unavailable, unsupported or not configured. Resolve and persist gateway before order creation; never silently switch after checkout starts. Both gateways use one canonical entitlement/credit ledger, server-side signature and webhook verification, idempotency/replay protection, amount/currency/order matching, reconciliation, refunds/chargebacks and audit. Browser callbacks alone never grant entitlements.
+
+### 11.5 Skill-based chatbot and support
+The existing chatbot is the front door and uses a versioned skill registry. Skills declare scope, schemas, permissions, data/tools, confidence thresholds, side-effect level and evaluations. In-scope/high-confidence/authorized queries execute skills. Ambiguous/low-confidence queries ask clarification or state uncertainty. Out-of-scope, repeated failure, explicit human request and sensitive billing/account/security matters route to the existing in-app/admin support queue. Create a ticket with summary and safe diagnostics; redact secrets/payment data; confirm ticket reference only after ticket creation. Support agents get least-privilege access and audited actions. Email notification is a future configurable channel, not a hard-coded address.
+
+### 11.6 Workspace, RBAC and seats
+Team access means separate individual identities inside a workspace—not shared credentials. Workspace owner/admin invites and deactivates members; every action is attributed to its user. Workspace subscription covers a seat allowance. Platform owner/super-admin controls plan catalog, seat caps, pricing/entitlements and exceptions; workspace admin allocates available seats. Enforce seats server-side and transactionally. Authorization layers: platform role → workspace membership/role → resource ownership/sharing → action permission/entitlement. Workspace admins see only their workspace. Platform owner access remains limited by approved platform purposes and existing legal/admin-console policy, with audit/reason controls. Do not expand visibility beyond approved policies.
+
+### 11.7 Abuse prevention and shared IP
+IP is a risk signal, not identity. Shared Wi-Fi, hostel, family, office, carrier-grade NAT or VPN exit must not trigger automatic blanket permanent bans. Use layered signals: disposable email/domain, verification, signup velocity, IP/network reputation, ASN/hosting/VPN/Tor where lawful, privacy-minimized device/session signals, repeated identity/payment patterns and behavior. Apply progressive controls: allow; step-up email/CAPTCHA; cooldown and limited trial/credits/outreach; manual review; confirmed-abuse restriction. Use account/email/IP/network-prefix limits with decay, expiry and appeal. Shared-IP clusters get friction/review, not blanket blocking absent strong abuse evidence. Minimize and protect IP retention under DPDP/legal policy; avoid invasive fingerprinting.
+
+### 11.8 Output integrity across the product
+Every AI/provider output across discovery, contact research, sales coach, chatbot, competitor intelligence, website analysis, reports, import/export, AI pipeline and normal/autopilot workflows must distinguish source facts, provider claims, model inference and recommendations. Preserve input/source provenance, timestamps, provider/model/skill/workflow versions, field-level confidence, uncertainty, validation and human edits. Unknown stays unknown; never fabricate contact/company facts or decorative confidence percentages. Validate schemas, freshness, duplicates/conflicts, imports/exports, prompt injection and authorization. Autopilot requires explicit scoped permissions, spend/credit caps, rate limits, suppression checks, approval thresholds, kill switch, pause/resume, idempotency and action logs. External side effects default to human approval unless explicitly enabled.
+
+### 11.9 Legal and data lifecycle
+Map all new collection, enrichment, support escalation, IP signals, analytics and admin visibility to existing Privacy Policy, Terms, user agreement, DPA, DPDP, consent/legal basis, retention, deletion and export rules. This PRD does not authorize access beyond those documents. New personal-data categories/admin access require purpose, necessity, retention and access review and legal-document updates where required.
+
+## 12. Acceptance principle
+Documentation or a UI control is not proof of implementation. Completion requires code-path evidence, tests, security review, integration behavior, data-quality evidence and, where applicable, authenticated multi-user/browser or real-provider verification.
