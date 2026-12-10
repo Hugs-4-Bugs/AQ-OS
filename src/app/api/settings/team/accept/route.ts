@@ -38,6 +38,20 @@ export async function POST(request: NextRequest) {
 
     // Check if expired
     if (invitation.expiresAt < new Date()) {
+      if (invitation.seatReserved) {
+        await db.$transaction(async (tx) => {
+          const released = await tx.orgInvitation.updateMany({
+            where: { id: invitation.id, acceptedAt: null, seatReserved: true },
+            data: { seatReserved: false },
+          });
+          if (released.count === 1) {
+            await tx.organization.updateMany({
+              where: { id: invitation.orgId, seatsReserved: { gt: 0 } },
+              data: { seatsReserved: { decrement: 1 } },
+            });
+          }
+        });
+      }
       return NextResponse.json({ error: 'Invitation has expired' }, { status: 400 });
     }
 
@@ -51,7 +65,7 @@ export async function POST(request: NextRequest) {
 
     // Check if user already in an org
     const existingMembership = await db.orgMember.findFirst({
-      where: { userId: user.id },
+      where: { userId: user.id, status: 'active' },
     });
 
     if (existingMembership) {
@@ -78,14 +92,27 @@ export async function POST(request: NextRequest) {
         throw new Error('INVITATION_NO_LONGER_ACCEPTABLE');
       }
 
-      await tx.orgMember.create({
-        data: {
-          orgId: invitation.orgId,
-          userId: user.id,
-          role: invitation.role,
-          status: 'active',
-        },
+      const priorMembership = await tx.orgMember.findUnique({
+        where: { orgId_userId: { orgId: invitation.orgId, userId: user.id } },
       });
+      if (priorMembership) {
+        if (priorMembership.status !== 'deactivated') {
+          throw new Error('MEMBERSHIP_ALREADY_ACTIVE');
+        }
+        await tx.orgMember.update({
+          where: { id: priorMembership.id },
+          data: { role: invitation.role, status: 'active', joinedAt: new Date() },
+        });
+      } else {
+        await tx.orgMember.create({
+          data: {
+            orgId: invitation.orgId,
+            userId: user.id,
+            role: invitation.role,
+            status: 'active',
+          },
+        });
+      }
 
       await tx.user.update({
         where: { id: user.id },
@@ -116,6 +143,9 @@ export async function POST(request: NextRequest) {
       role: invitation.role,
     });
   } catch (error) {
+    if (error instanceof Error && error.message === 'MEMBERSHIP_ALREADY_ACTIVE') {
+      return NextResponse.json({ error: 'This account already has an active workspace membership' }, { status: 409 });
+    }
     if (error instanceof Error && error.message === 'INVITATION_NO_LONGER_ACCEPTABLE') {
       return NextResponse.json({ error: 'Invitation is no longer valid or its seat reservation was released' }, { status: 409 });
     }
