@@ -192,3 +192,13 @@ Forward-only implementation on top of the verified codebase (no rollback, no res
 - Selector choice persists client-side (localStorage); discovery effective context IS persisted server-side on DiscoveryJob.contextJson.
 - Two parallel workflow engines remain (engine vs executor) — drift risk documented; not merged (risk control).
 - Remote git backup (safety branch `acquisitionos-current-state-2026-10-04` @ f0ee0a2) is armed locally but push blocked by missing GitHub credentials.
+
+
+
+## 2026-12-10 — Approved platform requirements lock
+
+Product owner approved Master Product Requirements §11 and AI Platform Requirements §§16–20. These are target requirements, not implementation-complete claims.
+
+Locked decisions: Apollo first-priority discovery; MillionVerifier second-stage email verification with cache/dedupe/TTL and outreach gate; both support user/workspace BYOK and explicit opt-in Paragonel-managed usage with transparent budgets; Razorpay default for India/INR and Stripe secondary when eligible, with gateway persisted before order creation; existing chatbot becomes skill-routed and escalates to existing in-app/admin support queue with redacted context; teams use separate individual identities, workspace RBAC and subscriptions with platform-admin-controlled seat caps and workspace-admin seat allocation; abuse prevention uses layered risk scoring and progressive friction, never blanket shared-IP bans; every AI/provider output requires provenance, validation, freshness and traceable versions; parallel execution requires orchestration, adapter, real-provider concurrency and authenticated product-path proof.
+
+Evidence caveat at requirements lock: repository has mocked parallel orchestration tests and Razorpay provider tests; these do not prove live parallel inference or end-to-end settlement. Apollo was absent from the inspected discovery registry. MillionVerifier integration is not yet verified. Implementation audit and phase execution remain pending.
