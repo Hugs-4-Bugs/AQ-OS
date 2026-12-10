@@ -8,7 +8,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withAuth, withPermission } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
 
-/** PATCH /api/team/[id] — Update team member role */
+/** PATCH /api/team/[id] — Update a member role or lifecycle status */
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -16,84 +16,106 @@ export async function PATCH(
   return withPermission(request, 'team:write', async (user) => {
     try {
       const { id } = await params;
-
       if (!user.orgId) {
-        return NextResponse.json(
-          { error: 'You are not part of an organization' },
-          { status: 400 }
-        );
+        return NextResponse.json({ error: 'You are not part of an organization' }, { status: 400 });
       }
 
-      // Find the member
-      const member = await db.orgMember.findFirst({
-        where: { id, orgId: user.orgId, status: 'active' },
-      });
-
+      const member = await db.orgMember.findFirst({ where: { id, orgId: user.orgId } });
       if (!member) {
-        return NextResponse.json(
-          { error: 'Team member not found' },
-          { status: 404 }
-        );
+        return NextResponse.json({ error: 'Team member not found' }, { status: 404 });
       }
-
-      // Cannot change owner's role
       if (member.role === 'owner') {
-        return NextResponse.json(
-          { error: 'Cannot change owner role' },
-          { status: 403 }
-        );
+        return NextResponse.json({ error: 'Cannot change the owner membership' }, { status: 403 });
       }
-
-      // Cannot change your own role
       if (member.userId === user.id) {
-        return NextResponse.json(
-          { error: 'Cannot change your own role' },
-          { status: 403 }
-        );
+        return NextResponse.json({ error: 'Cannot change your own membership' }, { status: 403 });
       }
 
       const body = await request.json();
-      const { role } = body;
-
+      const role = body.role as string | undefined;
+      const status = body.status as string | undefined;
       const validRoles = ['admin', 'member', 'viewer'];
-      if (!role || !validRoles.includes(role)) {
-        return NextResponse.json(
-          { error: 'Valid role is required (admin, member, viewer)' },
-          { status: 400 }
-        );
+      const validStatuses = ['active', 'suspended', 'deactivated'];
+
+      if (role !== undefined && !validRoles.includes(role)) {
+        return NextResponse.json({ error: 'Valid role is required (admin, member, viewer)' }, { status: 400 });
+      }
+      if (status !== undefined && !validStatuses.includes(status)) {
+        return NextResponse.json({ error: 'Valid status is required (active, suspended, deactivated)' }, { status: 400 });
+      }
+      if (role === undefined && status === undefined) {
+        return NextResponse.json({ error: 'Provide a role or membership status to update' }, { status: 400 });
       }
 
-      const updated = await db.orgMember.update({
-        where: { id },
-        data: { role },
-        include: {
-          user: {
-            select: {
-              id: true,
-              name: true,
-              email: true,
-              avatar: true,
-            },
-          },
-        },
+      const updated = await db.$transaction(async (tx) => {
+        const current = await tx.orgMember.findFirst({ where: { id, orgId: user.orgId! } });
+        if (!current) throw new Error('TEAM_MEMBER_NOT_FOUND');
+
+        if (status === 'active' && current.status !== 'active') {
+          const otherActiveMembership = await tx.orgMember.findFirst({
+            where: { userId: current.userId, status: 'active', NOT: { id: current.id } },
+            select: { id: true },
+          });
+          if (otherActiveMembership) throw new Error('USER_ALREADY_IN_ANOTHER_WORKSPACE');
+
+          const organization = await tx.organization.findUnique({
+            where: { id: user.orgId! },
+            select: { seatLimit: true },
+          });
+          if (!organization) throw new Error('WORKSPACE_NOT_FOUND');
+
+          const reserved = await tx.organization.updateMany({
+            where: { id: user.orgId!, seatsReserved: { lt: organization.seatLimit } },
+            data: { seatsReserved: { increment: 1 } },
+          });
+          if (reserved.count !== 1) throw new Error('WORKSPACE_SEAT_LIMIT_REACHED');
+        } else if (status !== undefined && status !== 'active' && current.status === 'active') {
+          await tx.organization.updateMany({
+            where: { id: user.orgId!, seatsReserved: { gt: 0 } },
+            data: { seatsReserved: { decrement: 1 } },
+          });
+        }
+
+        const data: { role?: string; status?: string } = {};
+        if (role !== undefined) data.role = role;
+        if (status !== undefined) data.status = status;
+        const result = await tx.orgMember.update({
+          where: { id },
+          data,
+          include: { user: { select: { id: true, name: true, email: true, avatar: true } } },
+        });
+
+        if (status === 'active') {
+          await tx.user.updateMany({ where: { id: current.userId }, data: { orgId: user.orgId } });
+        } else if (status !== undefined && status !== 'active') {
+          await tx.user.updateMany({ where: { id: current.userId, orgId: user.orgId }, data: { orgId: null } });
+        }
+        return result;
       });
 
       return NextResponse.json({
-        message: 'Role updated successfully',
+        message: 'Workspace membership updated successfully',
         member: {
           id: updated.id,
           userId: updated.userId,
           role: updated.role,
+          status: updated.status,
           joinedAt: updated.joinedAt,
           user: updated.user,
         },
       });
     } catch (error) {
-      console.error('Error updating team member:', error);
-      return NextResponse.json(
-        { error: 'Failed to update team member' },
-        { status: 500 }
-      );
+      if (error instanceof Error && error.message === 'WORKSPACE_SEAT_LIMIT_REACHED') {
+        return NextResponse.json({ error: 'Workspace seat limit reached', code: 'WORKSPACE_SEAT_LIMIT_REACHED' }, { status: 409 });
+      }
+      if (error instanceof Error && error.message === 'USER_ALREADY_IN_ANOTHER_WORKSPACE') {
+        return NextResponse.json({ error: 'User already has an active workspace membership' }, { status: 409 });
+      }
+      if (error instanceof Error && error.message === 'WORKSPACE_NOT_FOUND') {
+        return NextResponse.json({ error: 'Workspace not found' }, { status: 404 });
+      }
+      console.error('Error updating team membership:', error);
+      return NextResponse.json({ error: 'Failed to update team membership' }, { status: 500 });
     }
   });
 }
