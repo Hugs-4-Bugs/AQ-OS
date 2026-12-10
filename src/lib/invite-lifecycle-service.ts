@@ -454,6 +454,19 @@ export async function acceptInvitation(token: string, userId: string): Promise<I
   }
 
   const updated = await db.$transaction(async (tx) => {
+    // The invitation token alone is not sufficient authorization. The
+    // authenticated account must own the invited address and have completed
+    // email verification before any seat or membership mutation occurs.
+    const acceptingUser = await tx.user.findUnique({
+      where: { id: userId },
+      select: { id: true, email: true, emailVerified: true },
+    });
+    if (!acceptingUser) throw new Error('INVITATION_ACCEPTING_USER_NOT_FOUND');
+    if (!acceptingUser.emailVerified) throw new Error('INVITATION_EMAIL_NOT_VERIFIED');
+    if (acceptingUser.email.toLowerCase().trim() !== invitation.email.toLowerCase().trim()) {
+      throw new Error('INVITATION_EMAIL_MISMATCH');
+    }
+
     const activeMembership = await tx.orgMember.findFirst({
       where: { userId, status: 'active' },
     });
