@@ -214,3 +214,20 @@ Current Ollama issue: the user's Mac reported 7.6 GiB free disk and two terminat
 - PR #143 is not merged; its logging/memory guardrails remain proposed changes and latest CI is not green.
 - The two memory modules have different persistence semantics; see the companion memory document.
 - A current local Ollama model and a two-user browser session were not available to this audit.
+
+
+## 14. Connector and plugin extensibility — future requirement
+
+The platform should be able to add approved external tools/connectors without coupling the agent runtime to one provider or client. A future connector framework may support standards-based interfaces such as MCP where the product/security review approves them.
+
+Required controls before exposing remote connectors:
+- per-user or per-organization authorization and tenant-isolated token storage;
+- explicit scopes, capability discovery and least-privilege tool registration;
+- typed input/output schemas and server-side validation;
+- explicit approval policies for external side effects;
+- origin allowlists, TLS, timeout, output-size limits, rate limits and audit correlation;
+- revocation/disconnect and data-deletion behavior;
+- no assumption that connecting ChatGPT, Claude or another consumer account grants AcquisitionOS access to that provider's private chat history or memory;
+- connector trust boundaries must prevent tool output or connector-provided instructions from overriding system policy.
+
+This is an extensibility requirement, not a claim that a general-purpose remote MCP marketplace or every third-party plugin is currently shipped. Track a scoped issue/ADR before implementing a connector marketplace or exposing arbitrary remote tools.
