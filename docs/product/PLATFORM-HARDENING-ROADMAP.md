@@ -14,6 +14,7 @@
 - Every phase updates source, tests, docs, traceability and manifest. Report Implemented / Verified / Pending separately.
 
 ## Phase 0 — Baseline and evidence inventory
+**Priority:** P0
 **Goal:** Establish a safe and accurate inventory before editing behavior.
 - Verify branch ancestry, develop SHA, tree, clean/dirty state and local workspace parity without destructive Git commands.
 - Inventory every product surface, API route, service, model, schema, provider, test, workflow and admin permission.
@@ -22,6 +23,7 @@
 **Exit:** signed-off inventory, risk register, test baseline and no unresolved workspace/data safety issue.
 
 ## Phase 1 — Multi-tenant foundations, RBAC and seats
+**Priority:** P0
 - Define workspace/organization ownership and membership lifecycle.
 - Enforce platform → workspace → resource → action/entitlement authorization server-side.
 - Workspace subscription and transactional seat allocation; platform owner controls seat caps, workspace admin allocates seats.
@@ -30,6 +32,7 @@
 **Exit:** migration review, permission matrix, two-workspace isolation tests, seat race tests, audit and deletion/export tests.
 
 ## Phase 2 — Provider credential and usage control plane
+**Priority:** P0
 - Unified encrypted credential vault/resolver for BYOK and explicit opt-in managed credentials.
 - Workspace/user ownership, credential health, rotation/revocation, no secret logging, budget/credit estimates and usage attribution.
 - No silent switch of credential owner or provider. Fail closed when configured credential is invalid.
@@ -37,6 +40,7 @@
 **Exit:** concurrency tests proving no cross-tenant key bleed, secret scanning, resolver matrix, audit and failure tests.
 
 ## Phase 3 — Apollo-first discovery and MillionVerifier contact quality
+**Priority:** P0
 - Add Apollo as first-priority source in registry, resolver, settings and discovery execution.
 - Implement supported Apollo search/enrichment separately; respect API/plan credits, rate limits, permissions and source attribution.
 - Deduplication, conflict preservation, field-level provenance and enrichment budget controls.
@@ -45,6 +49,7 @@
 **Exit:** contract/integration tests, mocked provider tests, authorized sandbox/live test if credentials and budget explicitly available, data quality benchmark and failure/credit tests.
 
 ## Phase 4 — Razorpay-first billing and subscription integrity
+**Priority:** P0
 - Formal gateway selection: Razorpay for India/INR; Stripe secondary only where eligible and selected before order creation.
 - Persist provider/order/currency/amount; unified plan/credit ledger.
 - Webhook signature, replay protection, idempotency, reconciliation, refunds, failed/pending states and duplicate event races.
@@ -52,6 +57,7 @@
 **Exit:** gateway matrix, sandbox end-to-end tests, webhook replay/idempotency suite, reconciliation and ledger invariants.
 
 ## Phase 5 — Skill-routed chatbot and support handoff
+**Priority:** P0
 - Inventory existing chatbot behavior; create versioned skill registry and safe tool schemas.
 - Skill evaluations: in-scope, out-of-scope, ambiguity, prompt injection, authorization, sensitive and regression cases.
 - Confidence/uncertainty routing; ask clarification when useful; escalate explicit human/out-of-scope/repeated failure/sensitive billing-account-security.
@@ -59,6 +65,7 @@
 **Exit:** ticket lifecycle, redaction tests, support RBAC, skill evaluation suite and real authenticated flow.
 
 ## Phase 6 — Parallel channels and AI pipeline proof
+**Priority:** P0
 - Validate existing role-aware parallel model calls, bounded concurrency, failure isolation, cancellation, idempotency, dependency waves and synthesis.
 - Validate correct provider/model routing and request-scoped credentials.
 - Real concurrent requests through an already-configured provider only with explicit user approval and cost cap.
@@ -67,6 +74,7 @@
 **Exit:** four-layer evidence report. If live credentials/authorization unavailable, layers 3/4 remain pending; no false completion.
 
 ## Phase 7 — Product-wide data quality and provenance
+**Priority:** P0
 Cover every output-producing surface:
 - Lead discovery, enrichment, scoring and opportunity reports.
 - Contact find, email/phone, validation and suppression.
@@ -77,6 +85,7 @@ For each: labelled fixtures, schemas, field-level provenance, freshness, duplica
 **Exit:** per-feature quality scorecard with measurable metrics, known limitations and regression thresholds.
 
 ## Phase 8 — Abuse prevention and fair access
+**Priority:** P1
 - Signup/account/email/IP/network-prefix velocity and reputation signals with privacy minimization.
 - Disposable email detection and verification, step-up challenges, progressive cooldowns and trial/credit/outreach restrictions.
 - Shared NAT/Wi-Fi/hostel/office test cases; avoid blanket bans. Expiring restrictions, appeals and support review.
@@ -84,12 +93,14 @@ For each: labelled fixtures, schemas, field-level provenance, freshness, duplica
 **Exit:** false-positive review, shared-IP fairness suite, abuse efficacy metrics, retention/access audit.
 
 ## Phase 9 — Autopilot safety and workflow reliability
+**Priority:** P1
 - Approval policies by action type; scoped grants; spend/credit and volume ceilings; suppression checks.
 - Kill switch, pause/resume, idempotency, retry budgets, audit log and rollback/compensation where possible.
 - Verify normal and autopilot workflow engines independently; document drift and decide consolidation only with migration plan.
 **Exit:** scenario suite covering success, timeout, duplicate trigger, partial failure, revoked permission, budget exhausted and emergency stop.
 
 ## Phase 10 — Release readiness, legal and operations
+**Priority:** P0
 - Reconcile privacy, Terms, user agreement, DPA, DPDP, retention/deletion, data export and admin access.
 - Security review, dependency/configuration review, backup/restore evidence, monitoring/alerts, incident runbooks and operational limits.
 - Full regression CI and authenticated multi-user acceptance; local user verification on feature branch.
