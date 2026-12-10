@@ -66,3 +66,22 @@
 - [PR #147 — post-merge verification and traceability refresh](https://github.com/Hugs-4-Bugs/AQ-OS/pull/147) — merged at 686db3304169d5b727ebd12de3c15087caf3872a; exact-head CI passed (3,668 passed, 6 skipped).
 
 Update this table whenever implementation/PR status changes. Do not mark PR-only changes as merged until develop contains the merge commit.
+
+
+
+## New approved requirements — 2026-12-10
+
+| ID | Requirement | Canonical source | Evidence gate |
+|---|---|---|---|
+| DATA-01 | Dual BYOK + opt-in managed Apollo/MillionVerifier credentials, tenant-scoped and budgeted | Master Requirements §11.1 | vault, resolver, tenant isolation, usage tests |
+| DISC-01 | Apollo first-priority lead source | Master Requirements §11.2 | registry, resolver, UI default, adapter/integration tests |
+| CONTACT-01 | MillionVerifier second-stage email verification, cache/TTL and outreach gate | Master Requirements §11.3 | adapter, cache/dedupe, status mapping and suppression tests |
+| PAY-01 | Razorpay default India/INR; Stripe secondary only when eligible before order creation | Master Requirements §11.4 | gateway matrix, webhook/idempotency/reconciliation tests |
+| BOT-01 | Versioned chatbot skills and support escalation | Master Requirements §11.5 | registry, evaluations, ticket redaction and support RBAC |
+| TEAM-01 | Workspace subscription, individual logins, RBAC and server-enforced seats | Master Requirements §11.6 | schema, transactional seat and tenant-isolation tests |
+| ABUSE-01 | Progressive risk scoring; shared IP never sole permanent-ban signal | Master Requirements §11.7 | shared-NAT tests, expiry, appeal and privacy controls |
+| QUALITY-01 | Provenance/validation across all AI outputs, imports/exports and workflows | Master Requirements §11.8; AI Platform §§16,20 | per-surface quality matrix and adversarial tests |
+| PARALLEL-01 | Four-layer proof for parallel channels/agent graph | AI Platform §17 | unit, adapter, real provider concurrency, authenticated product path |
+| LEGAL-01 | New data/admin access mapped to Privacy/Terms/DPA/DPDP/retention | Master Requirements §11.9 | privacy review, legal update, audit and deletion tests |
+
+At requirements lock, these are approved requirements; implementation and verification are not implied. Link exact code, tests, CI and live evidence before upgrading status.
