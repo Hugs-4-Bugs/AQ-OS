@@ -206,6 +206,7 @@ Use the separate requirements in CONTEXT-MEMORY-KNOWLEDGE-GRAPH.md. The target p
 - Every logical operation has one idempotency key and must not double-charge on retries, refresh or parallel worker restart.
 - Attribute provider/model, task, input/output tokens, latency, fallback and cost where available.
 - Enforce per-user/tenant rate limits, concurrency budgets, token/input/output limits and wall-clock ceilings.
+- Offer configurable per-user/tenant daily, weekly and monthly AI usage/spend views and budget alerts. Historical agent context mentions 80% and 100% alert thresholds; keep exact thresholds configurable and verify current behavior before treating those values as shipped defaults.
 - Do not make unlimited-provider claims; local/free providers are still subject to local compute and operational cost.
 - Do not charge for internal test or health probes unless explicitly defined.
 - A failed AI action should refund credits only under the defined ledger policy and exactly once.

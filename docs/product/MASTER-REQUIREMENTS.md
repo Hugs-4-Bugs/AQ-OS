@@ -71,9 +71,12 @@ The AI should combine only the relevant, authorized context for each task. One c
 
 ### 4.3 Lead discovery and enrichment
 
-- Discover businesses by niche, geography, industry, keywords and supported sources.
+- Discover businesses by niche, geography, industry, keywords and supported sources, including configured search providers (for example Google Programmable Search and SerpAPI where credentials are present).
+- Support optional proxy rotation/pools and per-source scraping metrics only when configured; expose source health, rate limits and safe fallback rather than silently rotating through untrusted infrastructure.
 - Support AI-assisted intent parsing/query generation where configured.
 - Normalize and deduplicate records; preserve source URLs and provenance.
+- Support CSV import/export, lead comparison and website screenshots where the source can be retrieved safely.
+- Detect high-engagement or recent activity spikes as hot leads; explain the trigger and avoid treating an unverified engagement heuristic as purchase intent.
 - Scrape/research public websites responsibly, respect robots.txt and applicable terms, protect against SSRF and unsafe URLs.
 - Detect website quality and digital-presence gaps using reproducible signals.
 - Enrich prospect/business information only from permitted sources; distinguish missing data from negative evidence.
