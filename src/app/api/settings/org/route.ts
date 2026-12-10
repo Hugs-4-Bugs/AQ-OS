@@ -113,10 +113,11 @@ export async function POST(request: NextRequest) {
         },
       });
 
-      await tx.user.update({
-        where: { id: effectiveOwnerId },
+      const workspaceClaim = await tx.user.updateMany({
+        where: { id: effectiveOwnerId, orgId: null },
         data: { orgId: organization.id },
       });
+      if (workspaceClaim.count !== 1) throw new Error('USER_ALREADY_IN_WORKSPACE');
 
       return organization;
     });
@@ -134,6 +135,9 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
+    if (error instanceof Error && error.message === 'USER_ALREADY_IN_WORKSPACE') {
+      return NextResponse.json({ error: 'You already belong to an organization' }, { status: 409 });
+    }
     console.error('Create organization error:', error);
     return NextResponse.json(
       { error: 'Failed to create organization' },
