@@ -56,3 +56,14 @@ Copy this block into the relevant phase section and fill every field before exit
 - Live/production checks (verified or explicitly blocked):
 - Remaining risks/blockers:
 - Phase exit decision and rationale:
+
+
+### Phase 1 — invitation recipient security follow-up (650cc42c00e8ae7cc01eb229fec7244326128ecc)
+- PR: #160 (draft; `test` → `develop`): https://github.com/Hugs-4-Bugs/AQ-OS/pull/160
+- Added `src/lib/invitation-recipient-guard.ts` to require a verified account email matching the invitation address (case-insensitive/trimmed comparison).
+- Enforced the recipient guard inside the shared `acceptInvitation` transaction, before membership/seat changes.
+- Applied the same guard to the legacy `/api/settings/team/accept` flow, which has its own acceptance transaction.
+- Added `tests/unit/invitation-recipient-guard.test.ts` covering exact match, normalized match, mismatched email, unverified email and missing user.
+- Exact branch head: `650cc42c00e8ae7cc01eb229fec7244326128ecc`.
+- Tests: not executed in this GitHub-only session. CI: no workflow run returned for the exact head (push or pull_request query); therefore no green CI evidence exists.
+- Phase 1 exit: **NOT COMPLETE**. Full RBAC, ownership invariants, audit coverage, two-workspace isolation, seat concurrency/downgrade and migration verification remain open.
