@@ -64,20 +64,13 @@ export async function POST(request: NextRequest) {
     });
     try {
       assertInvitationRecipient(acceptingUser, invitation.email);
-    } catch (recipientError) {
+    } catch {
       return NextResponse.json(
         { error: 'The signed-in account must have a verified email matching the invitation recipient' },
         { status: 403 }
       );
     }
 
-    // Verify the user's email matches the invitation
-    if (user.email.toLowerCase() !== invitation.email.toLowerCase()) {
-      return NextResponse.json(
-        { error: 'This invitation is not for your email address' },
-        { status: 403 }
-      );
-    }
 
     // Check if user already in an org
     const existingMembership = await db.orgMember.findFirst({
