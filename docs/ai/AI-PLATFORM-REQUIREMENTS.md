@@ -66,7 +66,23 @@ Do not silently switch providers when a user selected a specific provider unless
 
 **Open implementation evidence:** PR #140 proposes request-scoped credential isolation, per-slot resolution, strict fail-closed behavior and Gemini header authentication. It remains an open PR, not merged into develop as of this audit. Do not mark the develop branch as already containing this remediation until the PR is merged and verified.
 
-### 3.3 Local model execution
+### 3.3 Custom and local model endpoints
+
+Beyond named provider adapters, the product direction is model-agnostic and should support user-configured compatible endpoints where safe and technically feasible. This includes local model servers and approved OpenAI-compatible APIs.
+
+Requirements:
+- Treat custom endpoints as an explicit provider configuration with endpoint URL, model ID, authentication mode, capabilities and ownership.
+- Allow only HTTPS public endpoints or an explicitly allowed local/private-network endpoint selected by the user. Validate DNS resolution and every redirect to prevent SSRF, cloud metadata access and DNS rebinding.
+- Require explicit admin/user policy for local/private network access; do not let an untrusted imported workflow select an arbitrary URL.
+- Never log auth headers, tokens or full request/response bodies.
+- Store secrets encrypted and tenant-scoped, validate endpoint connectivity and model capability separately, and support disconnect/revocation.
+- Apply timeouts, concurrency, response-size, token and cost budgets.
+- Do not silently pass secrets across redirects or to a different hostname.
+- Clearly label endpoint/model as user supplied and do not claim provider-level guarantees not offered by that endpoint.
+
+This custom-endpoint capability is a future requirement unless a separately verified implementation supports the complete security contract above.
+
+### 3.4 Local model execution
 
 - Support a user-configured local inference endpoint and explicit model identifier.
 - Ollama is a supported local testing target through its HTTP/OpenAI-compatible interface.
@@ -100,7 +116,37 @@ Requirements:
 
 **Current branch evidence:** PR #140 adds an authenticated bounded agent-graph API path and route tests. Live dependency-wave execution, concurrent real inference, and cross-agent synthesis remain unverified until the Ollama test is completed. Do not count mocked parallel tests as live concurrency proof.
 
-## 5. Evidence-grounded output and synthesis
+## 5. AcquisitionOS AI task-specialist map
+
+The user-facing product may compose task-specialist agents/services for the following domains. This is a capability map, not a claim that there must be one permanently running autonomous agent per row. Tasks can be implemented as services, workflows or graph agents according to their risk and complexity.
+
+| Specialist role | Responsibility | Required inputs | Output / control |
+|---|---|---|---|
+| Discovery strategist | Convert niche/location/ICP objectives into source queries and discovery constraints | User context, business profile, campaign overrides | Search plan; no unapproved source or spend escalation |
+| Company researcher | Research a prospect's public business information | Lead ID, permitted URLs, source policy | Facts, source links, freshness and unknowns |
+| Website auditor | Detect digital-presence and website-quality gaps | Website fetch results and deterministic checks | Reproducible technical findings plus qualified AI interpretation |
+| Opportunity analyst | Relate verified prospect gaps to user's services/offers | Personal context, business profile, lead evidence | Opportunity report; no fabricated ROI |
+| Qualification/scoring analyst | Score fit, urgency, intent and outreach priority | Structured evidence and calibrated score definitions | Explainable dimensions, confidence and user override |
+| Competitor analyst | Summarize competitors, positioning, reviews, offerings and pricing signals | Public evidence and authorized sources | Comparison, source timestamps and limitations |
+| Outreach strategist/writer | Draft channel-specific personalized outreach and sequences | Verified prospect facts, sender context, style and consent | Editable draft, rationale and proposed follow-up |
+| Outreach critic | Review accuracy, tone, relevance, claims and compliance | Candidate draft and the evidence it references | Block/revise recommendations; never send independently |
+| Reply-intelligence analyst | Classify intent, objections, buying signals and unsubscribe requests | Inbound message under the owner's mailbox context | Classification, confidence, safe actions and suppression |
+| Meeting coordinator | Detect scheduling intent and propose available times | Reply context, timezone and authorized calendar availability | Proposed slots; booking obeys autonomy/approval policy |
+| Meeting analyst | Prepare agenda, prep notes, summaries and action items | Authorized meeting/lead/deal context | Evidence-linked notes and follow-up drafts |
+| Proposal strategist | Draft SOW/proposal sections from approved discovery and meeting context | User offer, scope, meeting notes, pricing inputs | Draft proposal; user confirms scope, fees, ROI and legal terms |
+| Workflow/SDR orchestrator | Coordinate discovery → score → draft → approval/send → reply → meeting loops | Workflow definition, policy, budgets, selected contexts | Bounded run with checkpoints, approvals, audit and idempotency |
+| Sales copilot/coach | Answer user questions and assist with messaging, objections and next steps | User-selected business/lead context and RAG sources | Advice with citations/limitations; no implied action authority |
+| Synthesizer/verifier | Reconcile multiple model/agent outputs and contradictions | All task evidence and limitations | Synthesis with disagreements retained; cannot turn opinions into verified facts |
+
+Cross-cutting requirements:
+- Each task must state its role, objective, allowed tools, context scope, output schema, timeout, maximum iterations, budget and approval boundary.
+- Simpler deterministic calculations should use deterministic code rather than an LLM.
+- High-impact claims should use independent verification, not just multiple copies of the same model.
+- Multi-agent fan-out must have explicit per-run concurrency and token/cost ceilings.
+- A critic/verifier should be independent enough to challenge the generating model; same-model self-critique is not proof.
+- Users should be able to see which task stages ran, which provider/model served each stage, what evidence was used and why a task failed or needs approval.
+
+## 6. Evidence-grounded output and synthesis
 
 Every material analytical output should separate:
 - verifiable facts;
@@ -122,7 +168,7 @@ Rules:
 
 Source anchor: src/lib/ai/evidence.ts defines structured facts/evidence/inferences/recommendations/confidence/limitations and merge/disagreement utilities.
 
-## 6. Agent runtime and tool governance
+## 7. Agent runtime and tool governance
 
 - Agent runtime follows a bounded reason → validate permission → invoke registered tool → observe → update context/memory → checkpoint → continue cycle.
 - Only tools in the registered AcquisitionOS tool registry may execute.
@@ -135,7 +181,7 @@ Source anchor: src/lib/ai/evidence.ts defines structured facts/evidence/inferenc
 - Checkpoint/resume must preserve authorization, user identity, consent and approval state. A resumed execution must not inherit another user's current credentials or privileges.
 - The execution history shown to users should be scoped to that user and contain safe metadata, not raw prompts, output, credentials or error bodies.
 
-## 7. RAG and knowledge retrieval
+## 8. RAG and knowledge retrieval
 
 - Support ingestion of explicitly authorized source material and retrieval within the owner/tenant boundary.
 - Current repository docs describe URL, CSV and text ingestion, context retrieval and vector search. Verify each ingestion route and its data deletion behavior before claiming it is complete.
@@ -147,11 +193,11 @@ Source anchor: src/lib/ai/evidence.ts defines structured facts/evidence/inferenc
 - Retrieval results should carry source references into the model response/evidence record.
 - Future extensions: additional document types, connectors, hybrid keyword/vector retrieval, reranking and user-managed knowledge collections. These remain planned until implemented and tested.
 
-## 8. Memory and context
+## 9. Memory and context
 
 Use the separate requirements in CONTEXT-MEMORY-KNOWLEDGE-GRAPH.md. The target platform should support distinct user, business, lead, agent, execution and evidence scopes with provenance, freshness, confidence, owner/tenant policy and lifecycle. Do not collapse durable agent memory, chat history, personal context, Business Profiles, RAG documents or Graphify source graphs into one generic "memory" bucket.
 
-## 9. Cost, credits, limits and routing policy
+## 10. Cost, credits, limits and routing policy
 
 - Estimate or calculate credit cost before billable work when feasible.
 - Enforce credits and entitlements on the server, not only in the UI.
@@ -163,7 +209,7 @@ Use the separate requirements in CONTEXT-MEMORY-KNOWLEDGE-GRAPH.md. The target p
 - Do not charge for internal test or health probes unless explicitly defined.
 - A failed AI action should refund credits only under the defined ledger policy and exactly once.
 
-## 10. Reliability, observability and privacy
+## 11. Reliability, observability and privacy
 
 - Normalize provider errors and avoid storing raw upstream response bodies.
 - Use bounded log volume and redact credentials, authorization headers, prompts, generated content and tool payloads.
@@ -176,7 +222,7 @@ Use the separate requirements in CONTEXT-MEMORY-KNOWLEDGE-GRAPH.md. The target p
 
 PR #143 proposes logger/memory/context bounds and observability fixes, but remains open and the latest known CI run failed. A load test is still required before claiming the memory/log-volume issue is resolved.
 
-## 11. Verification ladder — definition of done
+## 12. Verification ladder — definition of done
 
 A feature's verification level must be reported accurately:
 
@@ -192,7 +238,7 @@ A feature's verification level must be reported accurately:
 
 Never promote a requirement to V4/V5/V6 using mocks, static inspection or green generic CI alone.
 
-## 12. P0 AI verification checklist
+## 13. P0 AI verification checklist
 
 Track against issue #139 and PR #140:
 
@@ -207,7 +253,7 @@ Track against issue #139 and PR #140:
 
 Current Ollama issue: the user's Mac reported 7.6 GiB free disk and two terminated attempts while pulling qwen2.5:3b. Local model availability is therefore still blocked. Do not infer that the root cause is disk or memory pressure without logs.
 
-## 13. Current known implementation boundaries
+## 14. Current known implementation boundaries
 
 - Provider, routing, model-discovery, agent-runtime, memory, evidence and prompt-management source modules exist on develop.
 - PR #140 is not merged; its request-scoped credential hardening, graph API wiring and related UI/tests remain proposed changes.
@@ -216,7 +262,7 @@ Current Ollama issue: the user's Mac reported 7.6 GiB free disk and two terminat
 - A current local Ollama model and a two-user browser session were not available to this audit.
 
 
-## 14. Connector and plugin extensibility — future requirement
+## 15. Connector and plugin extensibility — future requirement
 
 The platform should be able to add approved external tools/connectors without coupling the agent runtime to one provider or client. A future connector framework may support standards-based interfaces such as MCP where the product/security review approves them.
 

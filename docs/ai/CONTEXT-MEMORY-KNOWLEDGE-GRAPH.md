@@ -164,7 +164,7 @@ The report's .graphify_root contains the historical absolute path /home/z/my-pro
 - scripts/vendor/graphify-deps-freeze.txt pins a Graphify Git source revision.
 - skills/graphify/references/api_reference.md describes CLI API v0.4.23+.
 
-These version strings may represent different packaging layers, but the repository currently does not explain the mapping. Before upgrading or invoking a command, verify the actual installed executable's version and help output. Do not blindly install a moving package or update the pinned tool without review.
+These version strings may represent different packaging layers, but the repository currently does not explain the mapping. Historical agent-ctx/0-bootstrap-b1eb92e0-baseline.md records Graphify as installed/indexed in a prior development workspace; that does not prove the current user's Mac installation or current CLI version. Before upgrading or invoking a command, verify the actual installed executable's version and help output. Do not blindly install a moving package or update the pinned tool without review.
 
 ### 5.4 Safe Graphify operating policy
 
