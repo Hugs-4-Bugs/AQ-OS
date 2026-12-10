@@ -67,3 +67,13 @@ Copy this block into the relevant phase section and fill every field before exit
 - Exact branch head: `650cc42c00e8ae7cc01eb229fec7244326128ecc`.
 - Tests: not executed in this GitHub-only session. CI: no workflow run returned for the exact head (push or pull_request query); therefore no green CI evidence exists.
 - Phase 1 exit: **NOT COMPLETE**. Full RBAC, ownership invariants, audit coverage, two-workspace isolation, seat concurrency/downgrade and migration verification remain open.
+
+
+### Phase 1 — additional route audit and authorization fixes (e60d056cf5902065fb3c258165d59c0c8c61dba4)
+- Organization creation now checks for an existing active/suspended membership inside the creation transaction; the settings create endpoint also checks the persisted User.orgId inside the same transaction before creating the workspace.
+- Invitation detail and resend authorization now requires an active owner/admin membership.
+- Legacy team-invitation revoke no longer grants a bypass to the original inviter after they lose active workspace admin authority; it requires an active owner/admin membership.
+- These are source changes only; no database was reset or mutated by these GitHub edits.
+- PR #160 has advanced with the `test` branch; latest branch head: `e60d056cf5902065fb3c258165d59c0c8c61dba4`.
+- Validation remains blocked: no Actions runs are being returned for either `push` or `pull_request` on the latest head; no local Mac runner is available to this session. The tests have not been executed here.
+- Phase 1 remains **IN PROGRESS / NOT VERIFIED**. Do not start Phase 2.
