@@ -101,7 +101,7 @@ export async function POST(request: NextRequest) {
           name,
           logo: logo ?? null,
           ownerId: effectiveOwnerId,
-          seatLimit: getFeatureLimit((authUser.plan || 'free') as PlanType, 'team_members') ?? 1,
+          seatLimit: getFeatureLimit((authUser.plan || 'free') as PlanType, 'team_members') || 1,
         },
       });
 
