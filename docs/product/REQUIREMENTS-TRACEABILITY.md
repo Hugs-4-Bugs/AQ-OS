@@ -1,0 +1,65 @@
+# AcquisitionOS — Requirements Traceability
+
+**Audit date:** 2026-12-10  
+**Baseline:** develop @ b4fa0f17cda7ee626e3cc93342adc4b9bf955a19  
+**Purpose:** link product intent to source anchors, tests, issues/PRs and honest verification states.
+
+## Status semantics
+
+- **Source present:** a relevant module or route exists; integration is not implied.
+- **Integrated:** the expected application call path is identified.
+- **Tested:** named automated tests pass for the stated commit.
+- **Live verified:** a real configured provider/browser/system interaction passed.
+- **Planned:** approved or documented future requirement without verified current implementation.
+- **Needs reconciliation:** source/docs/branches disagree or the current baseline was not fully audited.
+
+| ID | Requirement | Source / evidence anchors | Test / tracking evidence | Status at audit |
+|---|---|---|---|---|
+| PROD-01 | End-to-end prospect-to-client acquisition lifecycle | README.md; docs/01-overview/PRODUCT-OVERVIEW.md; docs/product/PRODUCT-VISION.md | Feature-specific tests and E2E flows required per stage | Source present across modules; full journey requires flow verification |
+| PROD-02 | Lead discovery, research, enrichment, dedup and website gap analysis | src/lib/lead-discovery-service.ts; src/lib/ai/lead-analysis-engine.ts; discovery/lead API routes | Existing discovery/research test suites; inspect exact current run before release claim | Source present; operational source/provider config varies |
+| PROD-03 | Personal User Context separate from Business Profiles | AGENTS.md §§11,13; src/lib/personal-context.ts is recorded in old checkpoint | personal-context tests listed in historical state manifest; re-run on current HEAD | Protected requirement; current integration needs full regression verification |
+| PROD-04 | Discover page context/campaign selector and no-override behavior | AGENTS.md §12; discover and discovery API paths | tests/integration/discovery-context.test.ts named in historical state record | Protected requirement; verify on current HEAD |
+| PROD-05 | Business Profiles with ownership and profile-aware use | AGENTS.md §13; src/app/api/business-profiles/* and profile settings paths in current tree | tests/integration/business-profiles.test.ts in historical checkpoint | Source paths exist; exact behavior needs current integration verification |
+| PROD-06 | Pro and Elite AI workflow creation via workflow_access | AGENTS.md §§14–15; src/lib/entitlement-service.ts; workflow generation route | tests/integration/workflow-ai-generate-entitlement.test.ts | Requirement and code anchor documented; verify current entitlement matrix |
+| PROD-07 | Autonomous workflow scheduling, approval and checkpoint behavior | workflow engine/executor/triggers and workflow API routes | tests/unit/workflow-schedule-timezone.test.ts in historical checkpoint | Source present; scheduler/provider operation requires environment verification |
+| PROD-08 | Draft-first outreach and explicit autonomous permission | docs/product/PRODUCT-VISION.md; outreach/sequence routes and services | send/draft/approval tests required; no live sends in tests | Policy requirement; channel-specific readiness varies |
+| PROD-09 | Reply intelligence, meetings and calendar orchestration | src/lib/reply-intelligence-service.ts; src/lib/reply-intelligence.ts, meeting assistant and calendar/meeting routes | provider OAuth and calendar browser test required | Source present; external configuration and adapter completion vary |
+| PROD-10 | Credit ledger idempotency and transparent costs | src/lib/credit-service.ts; src/lib/ai/credit-enforcement.ts; pricing strategy | credit service regression tests; tests should use isolated DB/mocks | Core requirement; exact release status must follow current CI |
+| PROD-11 | Notification preferences, multi-channel delivery and realtime updates | /api/notifications/*; notification-engine.ts; /api/events/*; /api/ws; SSE manager | Channel delivery, retry, ownership and duplicate-event tests | Source present; Telegram/WhatsApp/Web Push and realtime delivery are configuration-dependent |
+| PROD-12 | Competitor intelligence, dashboards and scheduled/on-demand reports | /api/competitors/*; competitor-intelligence-service.ts; /api/analytics/*; /api/reports/*; dashboard widget routes | Snapshot freshness, metric attribution, report ACL and schedule tests | Source present in feature catalog; validate exact metrics, provider configs and user-facing call paths |
+| PROD-13 | Subscription/payment lifecycle, invoices, dunning and refunds | /api/payments/*; Stripe/Razorpay services and webhooks; Subscription/CreditsLedger/Invoice models | Signed webhook, idempotency, reconciliation, refund and invoice tests | Feature catalog marks core paths partial where provider secrets/webhook URLs are missing; live payment verification not performed |
+| PROD-14 | Organization/team management and scoped API key administration | /api/settings/org/*; /api/team/*; /api/settings/api-keys/* | Tenant/role isolation, scope, expiry, rotate/revoke tests | Source present in feature catalog; current entitlement and role matrices require release verification |
+| PROD-15 | Feedback, crash reports, admin triage and comments | /api/feedback/*; /api/admin/feedback/*; CrashReport and FeedbackComment models | Upload sanitization, access control and PII-safe logging tests | Source present; operational moderation configuration requires verification |
+| PROD-16 | Messaging hub, delivery tracking and DLQ | /api/messaging/*; MessageBroadcast/MessageDelivery/DeliveryDeadLetter models | Duplicate-send, retry, DLQ replay and channel policy tests | Source present; channels are connector/credential dependent |
+| DATA-02 | Consent, export, delete, DPA and retention toolkit | /api/gdpr/*; GdprRequest; DataExport | Cross-domain deletion/export coverage including RAG, memory and backup policy | Feature catalog documents these endpoints; legal compliance and end-to-end deletion proof still require audit |
+| PLAT-01 | Backups, health, telemetry, optional Redis and i18n | /api/admin/backup; /api/health/*; src/lib/observability; redis-pubsub-service.ts; next-intl | Restore drills, dependency health tests, multi-instance and locale coverage | Backups/health source present; telemetry collector/Sentry/Redis depend on configuration; i18n remains planned |
+| AI-01 | Provider-neutral adapters, model catalog and model discovery | src/lib/ai/ai-provider.ts; model-catalog.ts; model-discovery.ts | provider routing/validation tests | Source present; full provider matrix needs review |
+| AI-02 | Secure BYOK and request-scoped user credentials | src/lib/ai/user-ai-provider-service.ts; PR #140 | PR #140 run 48278339147 passed on head 8e48422906be9abe56e93bc829bf925656de701c | Proposed on open PR #140; not merged to develop |
+| AI-03 | Multi-model single/sequential/parallel/fallback orchestration | src/lib/ai/orchestrator.ts; agent-orchestrator.ts; model invocation | orchestration tests; live concurrency not yet proven | Source present; live provider concurrency pending |
+| AI-04 | Dependency-based multi-agent graph execution and synthesis | src/lib/ai/agent-runtime.ts; synthesis.ts; PR #140 graph API path | graph unit/route tests in PR #140; live test file exists on PR #140 branch only (tests/live/local-ai-live.test.ts) | Graph API proposed on PR #140; live graph execution pending |
+| AI-05 | Evidence-first output and disagreement handling | src/lib/ai/evidence.ts; src/lib/ai/synthesis.ts | evidence extraction/merge/disagreement tests | Source present; calibrated quality requires evaluation |
+| AI-06 | RAG ingestion, contextual retrieval and vector search | /api/ai/rag/*; /api/ai/vector-search | ingestion/retrieval/ACL tests | Source present; supported formats and tenant isolation require per-path verification |
+| AI-07 | Registered tools, permission checks and approval flow | src/lib/ai/agent-tools/*; src/lib/ai/agent-authz.ts; agent runtime | agent tools/authz/runtime tests | Source present; check each sensitive tool path |
+| AI-08 | Predictive analytics and anomaly detection | src/lib/predictive-analytics-engine.ts; src/lib/anomaly-detection-engine.ts | Compare forecasts with actualized outcomes; threshold/anomaly regression tests | Source files present; verify whether each metric is heuristic, statistical or model-based before advertising predictive accuracy |
+| MEM-01 | Scoped agent memory with provenance | src/lib/ai/agent-memory-service.ts; AgentMemory model | agent memory tests; cross-user isolation tests | Durable service source exists; policy/read/update scope review remains |
+| MEM-02 | General lead/org/session memory | src/lib/ai/memory-service.ts | memory service tests | Process-local Map cache; not equivalent to durable cross-instance memory |
+| MEM-03 | Bounded prompt/context/tool/log payloads | PR #143 and issue #141 | latest known PR #143 run 48252149761 failed | Proposed on open PR #143; not merged/green; load test pending |
+| MEM-04 | User context, profiles, conversation memory and RAG remain distinct | AGENTS.md §§11–13; memory/context services; RAG routes | Cross-context ownership and non-leakage tests required | Required architecture; reconciliation ongoing |
+| KG-01 | Developer code knowledge graph via Graphify | skills/graphify/*; scripts/reinstall-graphify.sh; graphify-out/* | graph report source SHA b1eb92e0 vs current develop b4fa0f17cda7ee626e3cc93342adc4b9bf955a19 | Graphify assets present; committed graph is stale |
+| KG-02 | Safe Graphify indexing and current graph freshness | .graphifyignore; Graphify skill | local version/CLI/freshness check required | Secret exclusions need hardening; current local CLI unverified |
+| API-01 | Public API, versioning and customer webhooks | /api-docs; workflow webhook routes; docs/product/FEATURE-ROADMAP.md | issue #128 and feature roadmap items | API surface exists; versioned customer events/subscriptions remain planned |
+| OPS-01 | Observability, safe logs and memory/load bounds | src/lib/observability/*; PR #143; issue #141 | PR #143 CI failed; load measurements outstanding | Partial/proposed; do not claim symptom resolved |
+| DATA-01 | Export/import, portability and retention | docs/01-overview/FEATURE-LIST.md; issue #126 | issue #126 open | Planned/incomplete pending coverage proof |
+| INT-01 | LinkedIn/Instagram and full WhatsApp outreach | README.md; feature list; integration routes | connector-specific tests and approved external setup | Connector status varies; README treats LinkedIn/Instagram outreach as roadmap, WhatsApp notifications-only in parts |
+| FUT-01 | Proposals, e-sign, invoicing and client lifecycle extension | docs/product/FEATURE-ROADMAP.md | no complete end-to-end acceptance flow recorded here | Future roadmap |
+| FUT-02 | Vertical templates, marketplace and anonymized benchmarks | docs/product/FEATURE-ROADMAP.md | privacy/corpus/unit-economics review required | Future roadmap / exploratory |
+| FUT-03 | PostgreSQL migration, durable queue, multi-region and SDKs | docs/product/FEATURE-ROADMAP.md; issue #73 | issue #73 open; production schema parity blocked | Planned; do not execute migration without approved plan |
+
+## Active GitHub work relevant to this map
+
+- [Issue #139 — P0 AI verification](https://github.com/Hugs-4-Bugs/AQ-OS/issues/139)
+- [PR #140 — request-scoped credentials and agent graph execution](https://github.com/Hugs-4-Bugs/AQ-OS/pull/140) — open; latest known CI run #181 succeeded on exact PR head; live Ollama and two-user browser checks pending.
+- [Issue #141 — memory/log volume and execution telemetry](https://github.com/Hugs-4-Bugs/AQ-OS/issues/141)
+- [PR #143 — agent memory/log bounds](https://github.com/Hugs-4-Bugs/AQ-OS/pull/143) — open; latest known CI run failed; load test and design follow-ups remain.
+
+Update this table whenever implementation/PR status changes. Do not mark PR-only changes as merged until develop contains the merge commit.

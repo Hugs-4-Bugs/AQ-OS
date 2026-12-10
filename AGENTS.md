@@ -670,3 +670,33 @@ ALL VERIFIED TESTS
 **NO "RECOVERY" BY REPLACING THE CURRENT WORKSPACE.**
 
 **IF THE CURRENT CODEBASE IS MISSING, STOP — DO NOT GUESS.**
+
+---
+
+# PART H — CANONICAL PRODUCT + AI REQUIREMENTS
+
+## 43. CANONICAL PRODUCT AND AI DOCUMENTS
+
+Before making product or AI architecture changes, read the relevant canonical documents:
+
+- Product scope and roadmap: docs/product/MASTER-REQUIREMENTS.md
+- AI architecture and runtime requirements: docs/ai/AI-PLATFORM-REQUIREMENTS.md
+- User/business/lead/agent memory and Graphify boundaries: docs/ai/CONTEXT-MEMORY-KNOWLEDGE-GRAPH.md
+- AI agent execution procedure: docs/ai/AGENT-OPERATING-CONTRACT.md
+- Requirement-to-code/test/issue map: docs/product/REQUIREMENTS-TRACEABILITY.md
+
+These documents consolidate intent; they do NOT prove implementation. Current source, schema, tests and exact-HEAD CI remain implementation evidence. Feature-branch work must be labelled proposed until merged. Live provider, authenticated browser and production verification must be reported separately.
+
+## 44. CONTEXT AND MEMORY ARE DISTINCT DOMAINS
+
+Do not conflate Personal User Context, Business Profiles, per-discovery campaign/context overrides, lead facts, conversation history, agent memory, evidence memory, RAG knowledge, execution metadata, repository instructions and Graphify code graphs. Their ownership, retention, access policy and persistence characteristics differ. See the canonical context/memory document before changing any of these systems.
+
+## 45. GRAPHIFY FRESHNESS AND DATA SAFETY
+
+Graphify is developer-side code navigation, not customer-facing AcquisitionOS memory and not a production runtime dependency. Before using it, verify .graphifyignore, tool provenance/version, local working-tree state and report commit freshness. The committed graph report may be stale. Never index secrets, credentials, private keys, local databases, backups, private customer data or unreviewed uploads. Semantic extraction may send selected documents to an external LLM; obtain explicit approval before enabling it. Do not install local/global hooks or mutate global agent configuration unless the task authorizes it.
+
+## 46. PRODUCT REQUIREMENTS STATUS DISCIPLINE
+
+Every feature statement must distinguish: specified/planned; source present; integrated into the user/API path; automated tests passed on an exact SHA; live provider/browser verification passed; production operation verified.
+
+Do not promote open PR changes to develop behavior until merged. Never claim E2E/live proof from mocks. Maintain docs/product/REQUIREMENTS-TRACEABILITY.md when feature state changes.

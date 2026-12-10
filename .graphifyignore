@@ -1,16 +1,77 @@
-# Graphify indexing scope for AcquisitionOS
-# High-noise / dependency / build / data dirs — NOT application source
+# Graphify indexing scope for AcquisitionOS.
+# Keep application source, tests, architecture docs and approved product requirements indexable.
+# Exclude secrets, credentials, private data, local state, dependencies, build output and graph caches.
+
+# Repository metadata, dependencies and build output
+.git/
+**/.git/**
 node_modules/
 .next/
-upload/
-download/
-skills/
+dist/
+build/
+out/
+target/
+vendor/
+scripts/vendor/
+coverage/
+tmp/
+temp/
+
+# Graphify generated output/cache
 graphify-out/
+
+# Local databases, backups, logs and user data
 db/
 db-backups/
-.git/
-*.lock
-*.log
+backups/
+backup/
+upload/
+uploads/
+download/
+downloads/
+storage/private/
 *.db
+*.sqlite
+*.sqlite3
 *.db-wal
 *.db-shm
+*.log
+*.lock
+*.lockb
+
+# Secret files, secret directories and credentials
+.env
+.env.*
+*.env
+**/*.env
+**/.env
+**/.env.*
+**/secrets/**
+**/secret/**
+**/credentials/**
+**/credential/**
+credentials.json
+secrets.json
+token.json
+**/*service-account*.json
+**/*private-key*.json
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+*.jks
+*.keystore
+id_rsa*
+id_ed25519*
+**/id_rsa*
+**/id_ed25519*
+
+# Safe template example may be indexed
+!.env.example
+
+# Historical session context; use canonical product/engineering docs instead
+agent-ctx/
+worklog.md
+ACQUISITIONOS_CONTROL_CENTER/
