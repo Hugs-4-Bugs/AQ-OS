@@ -256,7 +256,17 @@ Track against issue #139 and PR #140:
 - [ ] Browser verification with two separate authenticated users proving configuration/history isolation (Phase G).
 - [ ] Merge PR #140 only after live/browser requirements are satisfied or the product owner explicitly accepts the remaining limitations.
 
-Current Ollama issue: the user's Mac reported 7.6 GiB free disk and two terminated attempts while pulling qwen2.5:3b. Local model availability is therefore still blocked. Do not infer that the root cause is disk or memory pressure without logs.
+Latest user-provided Ollama diagnostics (2026-12-10; Apple M1 MacBook Air; Ollama 0.13.5):
+- Server health is good: listening on 127.0.0.1:11434 and a local HEAD / request returned HTTP 200.
+- Metal reports 5.3 GiB available and Ollama enters low-VRAM mode.
+- Filesystem reports 8.6 GiB free (96% used); ~/.ollama/models reports 0 B. The public qwen2.5:3b library listing reports a 1.9 GB model, so the reported free space nominally exceeds the model size, but low disk headroom can still be a contributing risk. Disk exhaustion is not proven; no ENOSPC/disk-full error appears in the submitted output.
+- The server log records the same blob (5ee4f07cdb9b) beginning a 16-part download at 07:55:29 and again at 08:04:02. Server initialization is logged at 08:00:20 and 08:05:20, but the supplied excerpts do not contain the Ollama CLI pull output or an explicit download exception.
+- The macOS memorystatus_control Invalid argument messages originate from runningboardd. The visible SIGKILL/idle-exit records refer to other macOS services; there is no Ollama-specific Jetsam/SIGKILL record in the supplied excerpt. Therefore memory pressure has not been proven as the cause.
+- A DNS lookup failure for ollama.com appears in the app updater log on 2026-12-09. This is a clue that connectivity/DNS was intermittently unreliable, but it is not direct evidence that the model registry download failed for the same reason.
+
+Conclusion: a model is still not installed and the download is being restarted, but the root cause is UNKNOWN from these logs. Capture the stdout/stderr and exit code from the exact `ollama pull qwen2.5:3b` command and correlate it with a live server.log tail before choosing a disk, network or process-kill remediation.
+
+Concurrency note from the same server config: `OLLAMA_NUM_PARALLEL=1` and `OLLAMA_CONTEXT_LENGTH=4096`. Ollama can accept/queue multiple requests, but this setting limits a given model to one model-level parallel request. Do not claim actual parallel inference from concurrent HTTP clients alone. Ollama's documentation explains that model-level parallelism needs sufficient memory and increases memory/context allocation; evaluate `OLLAMA_NUM_PARALLEL=2` only after a single inference succeeds, then measure memory and latency. Do not force 3 parallel requests on this 5.3 GiB Metal configuration without evidence that it fits.
 
 ## 14. Current known implementation boundaries
 
