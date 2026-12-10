@@ -14,6 +14,16 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ organization: null });
     }
 
+    // The authenticated user's orgId is not sufficient authorization:
+    // membership lifecycle state is the source of truth for workspace access.
+    const activeMembership = await db.orgMember.findFirst({
+      where: { orgId: authUser.orgId, userId: authUser.id, status: 'active' },
+      select: { id: true },
+    });
+    if (!activeMembership) {
+      return NextResponse.json({ error: 'Active workspace membership required' }, { status: 403 });
+    }
+
     const organization = await db.organization.findUnique({
       where: { id: authUser.orgId },
       include: {
