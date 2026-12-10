@@ -119,6 +119,18 @@ export async function completeInvocation(
 }
 
 /** Durable failure — retriable in place, error surfaced for audit. */
+function safeInvocationErrorCode(error: string): string {
+  const status = error.match(/(?:status|HTTP)\s*[:=]?\s*(\d{3})/i)?.[1];
+  if (status === '401' || status === '403') return 'provider_authentication';
+  if (status === '429' || /rate.?limit/i.test(error)) return 'provider_rate_limited';
+  if (status && Number(status) >= 500) return 'provider_server_error';
+  if (/timeout|timed out|abort/i.test(error)) return 'provider_timeout';
+  if (/network|fetch failed|econn|enotfound/i.test(error)) return 'provider_network_error';
+  if (/not set|missing|not configured|credential/i.test(error)) return 'provider_configuration_error';
+  return 'provider_error';
+}
+
+/** Durable failure — store a bounded classification, never a raw provider body. */
 export async function failInvocation(id: string, error: string) {
   const finishedAt = new Date();
   return db.modelInvocation.update({
@@ -126,7 +138,7 @@ export async function failInvocation(id: string, error: string) {
     data: {
       status: 'FAILED',
       finishedAt,
-      error: error.slice(0, 2000),
+      error: safeInvocationErrorCode(error),
     },
   });
 }
