@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser } from '@/lib/auth';
 import { db } from '@/lib/db';
+import { getFeatureLimit, type PlanType } from '@/lib/entitlement-service';
 
 export async function GET(request: NextRequest) {
   try {
@@ -100,6 +101,7 @@ export async function POST(request: NextRequest) {
           name,
           logo: logo ?? null,
           ownerId: effectiveOwnerId,
+          seatLimit: getFeatureLimit((authUser.plan || 'free') as PlanType, 'team_members') ?? 1,
         },
       });
 
