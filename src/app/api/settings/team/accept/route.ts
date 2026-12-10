@@ -5,6 +5,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { assertInvitationRecipient } from '@/lib/invitation-recipient-guard';
 import { requireAuth, logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
 
 // POST /api/settings/team/accept - Accept team invitation
@@ -53,6 +54,21 @@ export async function POST(request: NextRequest) {
         });
       }
       return NextResponse.json({ error: 'Invitation has expired' }, { status: 400 });
+    }
+
+    // Verify the authenticated account owns the invited address and has
+    // completed email verification before consuming the invitation.
+    const acceptingUser = await db.user.findUnique({
+      where: { id: user.id },
+      select: { email: true, emailVerified: true },
+    });
+    try {
+      assertInvitationRecipient(acceptingUser, invitation.email);
+    } catch (recipientError) {
+      return NextResponse.json(
+        { error: 'The signed-in account must have a verified email matching the invitation recipient' },
+        { status: 403 }
+      );
     }
 
     // Verify the user's email matches the invitation
@@ -152,9 +168,6 @@ export async function POST(request: NextRequest) {
       role: invitation.role,
     });
   } catch (error) {
-    if (error instanceof Error && error.message === 'USER_ALREADY_IN_WORKSPACE') {
-      return NextResponse.json({ error: 'This account already has an active workspace membership' }, { status: 409 });
-    }
     if (error instanceof Error && error.message === 'USER_ALREADY_IN_WORKSPACE') {
       return NextResponse.json({ error: 'This account already belongs to another workspace' }, { status: 409 });
     }
