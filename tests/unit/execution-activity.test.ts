@@ -68,7 +68,7 @@ describe('logExecutionActivity', () => {
         eventType: 'RUN_STARTED',
         fromStatus: 'QUEUED',
         toStatus: 'RUNNING',
-        detail: 'manual trigger',
+        detail: 'manual_trigger',
         userId: 'u1',
       },
     });
@@ -102,15 +102,37 @@ describe('logExecutionActivity', () => {
     })).resolves.toBeUndefined();
   });
 
-  it('logs a warning on DB failure (non-fatal)', async () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    mockPrisma.executionActivity.create.mockRejectedValue(new Error('table missing'));
+  it('logs a bounded warning on DB failure without exposing raw error detail', async () => {
+    const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    mockPrisma.executionActivity.create.mockRejectedValue(new Error('table missing with private payload'));
     await logExecutionActivity({ eventType: 'RUN_FAILED', userId: 'u1' });
-    expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining('[ExecutionActivity]'),
-      expect.any(String)
-    );
-    warnSpy.mockRestore();
+    expect(stderrSpy).toHaveBeenCalled();
+    const output = String(stderrSpy.mock.calls[0][0]);
+    expect(output).toContain('Execution activity persistence failed');
+    expect(output).not.toContain('private payload');
+    stderrSpy.mockRestore();
+  });
+
+  it('redacts sensitive metadata and caps persisted detail size', async () => {
+    await logExecutionActivity({
+      eventType: 'MODEL_FAILED',
+      userId: 'u1',
+      detail: 'Bearer top-secret ' + 'x'.repeat(12000),
+      metadata: {
+        provider: 'gemini',
+        model: 'gemini-test',
+        prompt: 'private customer prompt',
+        apiKey: 'secret-api-key',
+        durationMs: 123,
+      },
+    });
+    const detail = mockPrisma.executionActivity.create.mock.calls[0][0].data.detail as string;
+    expect(Buffer.byteLength(detail, 'utf8')).toBeLessThanOrEqual(4 * 1024);
+    expect(detail).not.toContain('top-secret');
+    expect(detail).not.toContain('private customer prompt');
+    expect(detail).not.toContain('secret-api-key');
+    expect(detail).toContain('gemini-test');
+    expect(detail).toContain('detail_omitted');
   });
 });
 
@@ -143,7 +165,7 @@ describe('state type coverage', () => {
   it('FAILED → logs RUN_FAILED event with detail (failure reason)', async () => {
     await logExecutionActivity({ runId: 'r1', eventType: 'RUN_FAILED', fromStatus: 'RUNNING', toStatus: 'FAILED', detail: 'Insufficient credits', userId: 'u1' });
     expect(mockPrisma.executionActivity.create).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ eventType: 'RUN_FAILED', detail: 'Insufficient credits' }) })
+      expect.objectContaining({ data: expect.objectContaining({ eventType: 'RUN_FAILED', detail: 'insufficient_credits' }) })
     );
   });
 
@@ -262,7 +284,7 @@ describe('per-lead tracking', () => {
   it('logs LEAD_FAILED with leadId + detail (failure reason)', async () => {
     await logExecutionActivity({ runId: 'r1', executionId: 'e1', leadId: 'lead2', eventType: 'LEAD_FAILED', toStatus: 'EXEC_FAILED', detail: 'send failed', userId: 'u1' });
     expect(mockPrisma.executionActivity.create).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ leadId: 'lead2', eventType: 'LEAD_FAILED', detail: 'send failed' }) })
+      expect.objectContaining({ data: expect.objectContaining({ leadId: 'lead2', eventType: 'LEAD_FAILED', detail: 'detail_omitted' }) })
     );
   });
 

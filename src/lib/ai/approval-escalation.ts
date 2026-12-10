@@ -22,6 +22,7 @@
 import { db } from '@/lib/db';
 import { enqueueEvent } from '@/lib/ai/agent-event-dispatcher';
 import { withIdempotency } from '@/lib/ai/agent-idempotency';
+import { debug as logDebug } from '@/lib/logger';
 
 const DEFAULT_EXPIRY_MS = 24 * 60 * 60 * 1000; // 24h
 
@@ -317,7 +318,10 @@ export async function handleApprovalResponseEvent(payload: Record<string, unknow
         approvalPolicy: 'autonomous',
         permissionCategoriesJson: (agent as { permissionCategories?: string | null }).permissionCategories ?? null,
         invocationId: `approval:${approval.id}`,
-        log: (event: string, details?: Record<string, unknown>) => console.log(`[ApprovalExec ${approval.id}] ${event}`, details || ''),
+        log: (event: string) => logDebug('Approval execution authorization event', { service: 'agent-approval' }, {
+          approvalId: approval.id,
+          event: String(event).slice(0, 120),
+        }),
       };
       const toolResult = await authorizeAndInvokeTool(approval.toolName, toolInput, authzCtx);
 

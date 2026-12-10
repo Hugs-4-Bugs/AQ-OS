@@ -361,6 +361,25 @@ describe('agent-memory-service — scope + provenance + isolation', () => {
     expect(mockDb.agentMemory.create.mock.calls[0][0].data.source).toBe('tool:lead.lookup');
   });
 
+  it('caps persisted memory items by UTF-8 bytes', async () => {
+    const { appendMemoryScoped } = await import('@/lib/ai/agent-memory-service');
+    await appendMemoryScoped({
+      agentId: 'agent-large',
+      role: 'tool_result',
+      content: '😀'.repeat(10000),
+    });
+
+    const stored = mockDb.agentMemory.create.mock.calls[0][0].data.content as string;
+    expect(Buffer.byteLength(stored, 'utf8')).toBeLessThanOrEqual(8 * 1024);
+    expect(stored).toContain('[TRUNCATED: memory item byte limit]');
+  });
+
+  it('caps memory query limits to prevent unbounded reads', async () => {
+    const { readMemoryScoped } = await import('@/lib/ai/agent-memory-service');
+    await readMemoryScoped({ agentId: 'agent-large', limit: 100000 });
+    expect(mockDb.agentMemory.findMany.mock.calls[0][0].take).toBe(100);
+  });
+
   it('confidence out of range throws', async () => {
     const { appendMemoryScoped } = await import('@/lib/ai/agent-memory-service');
     await expect(

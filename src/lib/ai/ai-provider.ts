@@ -17,6 +17,7 @@ import ZAI from 'z-ai-web-dev-sdk';
 import { readZaiGatewayConfigStatus } from './zai-gateway-config';
 import { getCircuitBreaker, BreakerOpenError } from '@/lib/resilience/circuit-breaker';
 import { hasConsent } from '@/lib/compliance/consent-enforcement';
+import { warn as logWarn } from '@/lib/logger';
 
 // ===== TYPES =====
 
@@ -604,6 +605,52 @@ const PROVIDER_CALL_MAP: Record<ProviderType, typeof callZAI> = {
   local: callLocal,
 };
 
+const PROVIDER_FAILURE_LOG_WINDOW_MS = Math.max(
+  10000,
+  Math.min(10 * 60 * 1000, Number(process.env.AI_PROVIDER_FAILURE_LOG_WINDOW_MS) || 60000)
+);
+const providerFailureLogState = new Map<string, { lastLoggedAt: number; suppressed: number }>();
+
+export function _takeProviderFailureLogSlot(key: string, now: number = Date.now()): { shouldLog: boolean; suppressedCount: number } {
+  const current = providerFailureLogState.get(key);
+  if (current && now - current.lastLoggedAt < PROVIDER_FAILURE_LOG_WINDOW_MS) {
+    current.suppressed += 1;
+    return { shouldLog: false, suppressedCount: current.suppressed };
+  }
+  const suppressedCount = current?.suppressed ?? 0;
+  providerFailureLogState.set(key, { lastLoggedAt: now, suppressed: 0 });
+  if (providerFailureLogState.size > 500) {
+    const cutoff = now - PROVIDER_FAILURE_LOG_WINDOW_MS * 2;
+    for (const [entryKey, entry] of providerFailureLogState) {
+      if (entry.lastLoggedAt < cutoff) providerFailureLogState.delete(entryKey);
+    }
+    while (providerFailureLogState.size > 500) {
+      const oldestKey = providerFailureLogState.keys().next().value;
+      if (oldestKey === undefined) break;
+      providerFailureLogState.delete(oldestKey);
+    }
+  }
+  return { shouldLog: true, suppressedCount };
+}
+
+export function _resetProviderFailureLogState(): void {
+  providerFailureLogState.clear();
+}
+
+function summarizeProviderFailure(error: unknown): { failureClass: string; statusCode?: number } {
+  const message = error instanceof Error ? error.message : String(error);
+  const statusMatch = message.match(/(?:status|HTTP)\s*[:=]?\s*(\d{3})/i);
+  const statusCode = statusMatch ? Number(statusMatch[1]) : undefined;
+  const failureClass = statusCode === 401 || statusCode === 403 ? 'authentication'
+    : statusCode === 429 ? 'rate_limited'
+    : statusCode && statusCode >= 500 ? 'provider_server_error'
+    : /timeout|timed out|abort/i.test(message) ? 'timeout'
+    : /network|fetch failed|econn|enotfound/i.test(message) ? 'network'
+    : /not set|missing|not configured|invalid credential/i.test(message) ? 'configuration'
+    : 'provider_error';
+  return { failureClass, ...(statusCode ? { statusCode } : {}) };
+}
+
 // ===== CORE COMPLETION WITH FAILOVER =====
 
 /**
@@ -770,9 +817,25 @@ export async function executeAICompletion(
         lastError = error instanceof Error ? error.message : 'Unknown error';
         const latencyMs = Date.now() - startTime;
 
-        console.warn(
-          `[AIProvider] ${provider} attempt ${attempt + 1}/${maxRetries + 1} failed: ${lastError} (${latencyMs}ms)`
-        );
+        const failureSummary = summarizeProviderFailure(error);
+        const failureLog = _takeProviderFailureLogSlot([
+          provider,
+          config.model || 'unknown',
+          failureSummary.failureClass,
+          failureSummary.statusCode ?? 'none',
+        ].join(':'));
+        if (failureLog.shouldLog) {
+          logWarn('AI provider attempt failed', { service: 'ai-provider' }, {
+            provider,
+            model: config.model || 'unknown',
+            action,
+            attempt: attempt + 1,
+            maxAttempts: maxRetries + 1,
+            latencyMs,
+            suppressedIdenticalFailures: failureLog.suppressedCount,
+            ...failureSummary,
+          });
+        }
 
         // Record failed usage
         await recordUsage({
@@ -790,10 +853,10 @@ export async function executeAICompletion(
         // this provider — break out of the per-provider retry loop and
         // move on to the next provider in the fallback chain.
         if (error instanceof BreakerOpenError) {
-          console.warn(
-            `[AIProvider] ${provider} circuit breaker is OPEN — skipping remaining retries, ` +
-            `moving to next provider in fallback chain (breaker reopens in ${Math.round(error.retryAfterMs / 1000)}s)`
-          );
+          logWarn('AI provider circuit breaker is open; skipping retries', { service: 'ai-provider' }, {
+            provider,
+            retryAfterMs: error.retryAfterMs,
+          });
           break;
         }
 
