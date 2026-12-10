@@ -120,10 +120,13 @@ export async function POST(request: NextRequest) {
         });
       }
 
-      await tx.user.update({
-        where: { id: user.id },
+      // Conditional user-row claim prevents two concurrent accepts from
+      // attaching one identity to different workspaces.
+      const workspaceClaim = await tx.user.updateMany({
+        where: { id: user.id, OR: [{ orgId: null }, { orgId: invitation.orgId }] },
         data: { orgId: invitation.orgId },
       });
+      if (workspaceClaim.count !== 1) throw new Error('USER_ALREADY_IN_WORKSPACE');
 
       return invitation.organization;
     });
@@ -151,6 +154,9 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     if (error instanceof Error && error.message === 'USER_ALREADY_IN_WORKSPACE') {
       return NextResponse.json({ error: 'This account already has an active workspace membership' }, { status: 409 });
+    }
+    if (error instanceof Error && error.message === 'USER_ALREADY_IN_WORKSPACE') {
+      return NextResponse.json({ error: 'This account already belongs to another workspace' }, { status: 409 });
     }
     if (error instanceof Error && error.message === 'MEMBERSHIP_ALREADY_ACTIVE') {
       return NextResponse.json({ error: 'This account already has an active workspace membership' }, { status: 409 });
