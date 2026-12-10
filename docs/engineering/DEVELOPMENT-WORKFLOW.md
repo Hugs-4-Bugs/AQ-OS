@@ -44,3 +44,27 @@ For every requirement report these states separately: **Specified**, **Implement
 `GitHub test branch → focused PR/review/CI → local branch switch and pull → local tests → fixes on test → green exact-head CI → explicit approval → merge to develop → full develop CI → explicit approval → merge to main → explicit deployment approval`.
 
 No shortcut, branch substitution, extra project directory, automatic merge, or automatic deployment is permitted.
+
+
+## Strict one-phase-at-a-time execution gate (mandatory)
+
+The ten phases are executed sequentially. The agent owns the checklist and must enforce it without waiting for the product owner to remind it.
+
+For **each phase**, complete every gate below before starting any work in the next phase:
+
+1. **Preflight:** read this workflow, the complete root `AGENTS.md`, canonical product/AI requirements, traceability, current-state and codebase manifests. Verify the exact `develop` SHA, exact `test` SHA, branch ancestry, existing issues/labels/milestone/PRs, and the previous phase's accepted evidence. Preserve the single local checkout and all local-only data.
+2. **Scope lock:** translate every requirement in the phase into a requirement-to-code-to-test-to-evidence checklist. Identify dependencies, migration impact, security/privacy risks, API/UI surfaces, failure modes, and explicit non-goals. Update the existing phase issue; do not create duplicate tracking issues.
+3. **Implement:** make the complete scoped implementation on GitHub `test` only. Include additive/reversible migrations where needed, unit/integration/API/security tests, docs, traceability, and both current-state/manifests. Do not weaken, skip, delete, or dilute tests to obtain green CI.
+4. **Local/static checks:** inspect the complete diff; run every relevant available check and test. If the GitHub environment cannot execute a required check, mark it blocked—not passed—and do not imply success.
+5. **Pull request and review:** create/update a focused `test` → `develop` PR for the phase, with linked issue(s), scope, migration/rollback notes, test evidence, known limitations, and risk assessment. Review the full diff, check permissions/tenant boundaries, and address review findings.
+6. **Exact-head CI gate:** trigger/observe GitHub Actions for the exact latest `test`/PR head. All required workflows and jobs must finish successfully. A queued, pending, skipped-required, cancelled, stale-head, or partially green run is not a pass. If any job fails, diagnose root cause, fix on `test`, update docs/tests, push, and rerun against the new exact head. Repeat until green.
+7. **Phase exit review:** verify every requirement is implemented and mapped to passing test evidence; verify migration behavior against an isolated disposable database; verify no secrets/runtime data were committed; update issue and phase status with exact commit SHA and CI run URL. Explicitly list any unverified live/production checks as blocked. A phase cannot be called complete if any required acceptance criterion remains open.
+8. **Stop before next phase:** only after gates 1–7 are evidenced may the agent report the phase as complete and begin the next phase. If a gate is blocked by missing credentials, user action, external access, or unavailable infrastructure, stop at that phase and request only the specific required action. Never silently move forward.
+
+### Mandatory phase status ledger
+
+Maintain one canonical ledger in `docs/product/PHASE-EXECUTION-LEDGER.md`. For each phase record: status; requirements; implementation commit(s); changed files; migrations; tests and exact commands/results; PR; exact tested head SHA; CI workflow/run IDs and URLs; review findings; issue links; unresolved blockers; and explicit phase-exit decision. Use only these states: `NOT STARTED`, `IN PROGRESS`, `BLOCKED`, `FIX REQUIRED`, `VERIFICATION IN PROGRESS`, `COMPLETE (CI GREEN)`. Never mark a phase complete from code inspection alone.
+
+### No-reminder operating contract
+
+The agent must proactively maintain the ledger and issue/PR records, run the next required check, inspect CI, fix failures, and report the next concrete action. The product owner should not have to repeat the phase order, test-before-advance rule, CI gate, documentation requirement, or GitHub tracking requirement. The agent must not claim it can run Mac-local commands, access local files, or verify production integrations unless the relevant tool/evidence actually exists.
