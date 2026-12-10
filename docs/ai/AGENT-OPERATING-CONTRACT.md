@@ -123,3 +123,21 @@ Use four status labels:
 - **Not supported / blocked:** capability cannot currently be truthfully delivered.
 
 Never use "complete", "production-ready", "real-time" or "fully working" without the corresponding evidence level.
+
+
+
+## 9. Newly locked requirements and execution rules
+
+Read Master Product Requirements §11 and AI Platform Requirements §§16–20 before work on these surfaces.
+
+- Apollo first-priority lead discovery; MillionVerifier second-stage email verification.
+- Both providers support customer/team BYOK and explicit opt-in Paragonel-managed access. Never silently switch credential owner or incur managed-service usage after BYOK failure.
+- Razorpay default India/INR; Stripe secondary where eligible. Persist gateway before order creation; never switch an existing checkout silently.
+- Existing chatbot uses a governed, versioned skill registry. Out-of-scope, low-confidence, explicit human and sensitive cases route to existing support queue with redacted context.
+- Team means separate individual logins in a workspace, not shared credentials. Platform owner configures seat caps; workspace admin allocates seats within cap. Workspace activity is tenant-scoped.
+- IP is a risk signal, not identity. Shared Wi-Fi/CGNAT cannot trigger automatic blanket bans; use progressive friction and expiring enforcement.
+- Every AI/provider output requires provenance, validation and uncertainty. Mocks are not live-provider evidence.
+- Parallel execution requires real concurrent provider calls through authenticated product path in addition to unit/adapter tests.
+- Never expose credentials via process-global env mutation, logs, traces, exports, prompts or support tickets.
+- Preserve databases, user data, local uncommitted changes and historical snapshots. Additive migrations only; no destructive reset.
+- Branch flow: feature branch based on current develop; user verifies that branch locally; merge to develop only after exact-head CI/review and explicit user authorization; main is a separate promotion and never updated automatically.
