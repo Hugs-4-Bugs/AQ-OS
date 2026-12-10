@@ -163,7 +163,7 @@
 
 - This audit inspected selected GitHub source/docs and metadata on develop. It did not inspect the user's local Mac working tree, database or local Graphify executable.
 - PR #140 merged into develop at 684339e3; live provider/graph/browser verification remains pending.
-- PR #143's original branch was superseded after conflicts with #140; observability work is on PR #146, pending exact-head CI.
+- PR #143's original branch was closed as superseded; its observability work was merged through PR #146 at 96719caff4659074d84fd5eaa6feb7a7313c2b35.
 - PR #145 merged into develop at 017e7d45; canonical product/AI requirements are present.
 - Graphify report remains stale; freshness check now rejects dirty worktrees.
 - GitHub Discussions are disabled for this repository; use issue and PR conversation comments.
