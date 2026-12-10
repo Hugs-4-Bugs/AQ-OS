@@ -208,3 +208,10 @@ Forward-only implementation on top of the verified codebase (no rollback, no res
 - Verification state: **source committed on test; tests not executed; migration not applied locally; GitHub Actions run not yet present for current head; Phase 1 not complete**.
 - Known remaining Phase 1 work: inspect every org/team/invite API path for policy consistency; add transaction/integration tests for seat races and membership transitions; reconcile workspace subscription ownership and downgrade semantics; audit all workspace-scoped resources and data export/deletion; run local migration/tests and exact-head CI.
 
+
+
+### Latest Phase 1 checkpoint
+- Current `test` head after follow-up hardening and manifest update: `a8158159dc96ff9e09f09ef2dd9a71383bb08139`.
+- The immediately preceding implementation source head was `64ac3041695ad2a0a859394e8af03b483ef0c652`.
+- No Actions run is associated with the latest head yet. The safe invitation presenter test is added but not executed.
+- Phase 1 remains **IN PROGRESS / NOT VERIFIED**. Do not pull this branch into the local Mac checkout until the user explicitly asks for the first local verification pass.
