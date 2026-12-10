@@ -2,7 +2,7 @@
 
 **Status:** Canonical AI engineering requirements baseline  
 **Audit date:** 2026-12-10  
-**Repository baseline reviewed:** develop @ b4fa0f17cda7ee626e3cc93342adc4b9bf955a19  
+**Repository baseline reviewed:** develop @ 686db3304169d5b727ebd12de3c15087caf3872a  
 **Related:** [Master Product Requirements](../product/MASTER-REQUIREMENTS.md) · [Context, memory and Graphify](CONTEXT-MEMORY-KNOWLEDGE-GRAPH.md) · [Agent operating contract](AGENT-OPERATING-CONTRACT.md) · [Traceability](../product/REQUIREMENTS-TRACEABILITY.md)
 
 > This specification defines the target AI platform and records the current evidence state. A provider adapter, UI control, test mock or agent graph function is not the same as a proven live, multi-user, multi-model system.
@@ -273,6 +273,7 @@ Concurrency note from the same server config: `OLLAMA_NUM_PARALLEL=1` and `OLLAM
 - Provider, routing, model-discovery, agent-runtime, memory, evidence and prompt-management source modules exist on develop.
 - PR #140 is merged into develop (merge commit 684339e3d60d4f05b03143f2b8d5d9ce1c60eeae); live E/F/G remain pending.
 - PR #143 is closed as superseded. Its observability changes were integrated forward and merged through PR #146 at 96719caff4659074d84fd5eaa6feb7a7313c2b35; the representative load test remains pending.
+- PR #147 merged the post-merge verification and traceability refresh into develop at 686db3304169d5b727ebd12de3c15087caf3872a. Its exact-head CI run 48472136962 passed (3,668 tests passed, 6 skipped; TypeScript/ESLint, production build and GitGuardian passed).
 - The two memory modules have different persistence semantics; see the companion memory document.
 - A current local Ollama model and a two-user browser session were not available to this audit. A later user-provided Ollama Desktop screenshot (2026-12-10, 09:17 local) shows `POST http://127.0.0.1:11434/api/show` failing with `connect: connection refused`; treat the endpoint as currently unavailable despite the earlier CLI log showing a successful health check. The user has explicitly declined further model downloads for now. Phases E/F remain pending until a real local endpoint/model is available; no extra model download is a prerequisite for merging or developing the platform.
 
