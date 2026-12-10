@@ -5,6 +5,7 @@
 
 import { db } from '@/lib/db';
 import crypto from 'crypto';
+import { assertInvitationRecipient } from '@/lib/invitation-recipient-guard';
 
 // ─── Types ───────────────────────────────────────────────────────
 
@@ -461,11 +462,7 @@ export async function acceptInvitation(token: string, userId: string): Promise<I
       where: { id: userId },
       select: { id: true, email: true, emailVerified: true },
     });
-    if (!acceptingUser) throw new Error('INVITATION_ACCEPTING_USER_NOT_FOUND');
-    if (!acceptingUser.emailVerified) throw new Error('INVITATION_EMAIL_NOT_VERIFIED');
-    if (acceptingUser.email.toLowerCase().trim() !== invitation.email.toLowerCase().trim()) {
-      throw new Error('INVITATION_EMAIL_MISMATCH');
-    }
+    assertInvitationRecipient(acceptingUser, invitation.email);
 
     const activeMembership = await tx.orgMember.findFirst({
       where: { userId, status: 'active' },
