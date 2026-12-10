@@ -1,6 +1,6 @@
 # ACQUISITIONOS_CURRENT_STATE.md — Latest Known Codebase Checkpoint
 
-# ACQUISITIONOS_CURRENT_STATE.md — Repository Audit Addendum
+## GitHub Repository Audit Addendum
 
 > Audit scope: GitHub repository metadata and selected source/document files only. The user's Mac, local working tree, database, environment files and local Graphify executable were NOT inspected. This addendum is not a local-workspace checkpoint and must not be used to claim workspace parity.
 

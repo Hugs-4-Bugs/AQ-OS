@@ -133,7 +133,7 @@
 
 ---
 
-## Current System Summary (Verified from Source)
+## Previously documented system summary (from 2026-11-06; NOT re-verified in the 2026-12-10 audit)
 
 | Property | Value |
 |---|---|

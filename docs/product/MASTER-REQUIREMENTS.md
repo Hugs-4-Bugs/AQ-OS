@@ -177,7 +177,7 @@ The existing pricing strategy document defines the commercial direction as **cre
 - Hard stop rather than surprise overage by default.
 - Pre-action credit cost preview, ledger integrity, refunds on failed eligible operations and idempotent billing.
 
-The pricing document's $0 / approximately $29 / approximately $99, credit allowances and feature matrices are strategic specifications last reviewed 2026-09-09, not verified live prices. Confirm current code, payment configuration and approved pricing before showing or charging those amounts.
+The pricing document's $0 / approximately $29 / approximately $99, credit allowances and feature matrices are strategic specifications last reviewed 2026-09-09, not verified live prices. Confirm current code, payment configuration and approved pricing before showing or charging those amounts. A prior conversation note also records an idea of 5 Free credits per day and unlimited premium usage. That conflicts with the strategy document's monthly capped allowances and its explicit rejection of unlimited plans. Treat this as an unresolved product decision: do not implement or advertise either conflicting schedule until the owner confirms the intended policy.
 
 ### 4.14 Integrations and extensibility
 
