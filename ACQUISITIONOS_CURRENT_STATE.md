@@ -192,3 +192,19 @@ Forward-only implementation on top of the verified codebase (no rollback, no res
 - Selector choice persists client-side (localStorage); discovery effective context IS persisted server-side on DiscoveryJob.contextJson.
 - Two parallel workflow engines remain (engine vs executor) — drift risk documented; not merged (risk control).
 - Remote git backup (safety branch `acquisitionos-current-state-2026-10-04` @ f0ee0a2) is armed locally but push blocked by missing GitHub credentials.
+
+
+---
+
+## GitHub implementation update — Phase 1 first slice (2026-12-10)
+
+- Implementation branch: `test`, created from `develop` SHA `f76726d76528b5dda0e238c78be7c160a4aee679`.
+- Existing `feat/acquisitionos-platform-hardening` remains untouched and separate.
+- Non-negotiable GitHub-first, single-checkout branch/test/merge/deploy workflow is recorded in `AGENTS.md` §47 and `docs/engineering/DEVELOPMENT-WORKFLOW.md`.
+- Phase tracking issues created: #150–#159 (one per roadmap phase).
+- Phase 1 source changes on `test`: additive workspace seat fields and membership lifecycle status; migration backfills existing seat usage; plan-derived initial seat limits on both organization creation routes; atomic seat reservation for invite creation; reservation claim on acceptance; release on expiry/revocation/member deactivation; status transitions; conditional user workspace claim; invitation-list token redaction; active workspace seat usage now includes pending invites.
+- Regression test added for safe invitation serialization: `tests/unit/workspace-invitation-presenter.test.ts`.
+- No local Mac files, database, .env, runtime scheduler DB, or bytecode were changed by GitHub operations.
+- Verification state: **source committed on test; tests not executed; migration not applied locally; GitHub Actions run not yet present for current head; Phase 1 not complete**.
+- Known remaining Phase 1 work: inspect every org/team/invite API path for policy consistency; add transaction/integration tests for seat races and membership transitions; reconcile workspace subscription ownership and downgrade semantics; audit all workspace-scoped resources and data export/deletion; run local migration/tests and exact-head CI.
+
