@@ -700,3 +700,21 @@ Graphify is developer-side code navigation, not customer-facing AcquisitionOS me
 Every feature statement must distinguish: specified/planned; source present; integrated into the user/API path; automated tests passed on an exact SHA; live provider/browser verification passed; production operation verified.
 
 Do not promote open PR changes to develop behavior until merged. Never claim E2E/live proof from mocks. Maintain docs/product/REQUIREMENTS-TRACEABILITY.md when feature state changes.
+
+
+
+## 39. Approved AcquisitionOS platform requirements lock (2026-12-10)
+
+The canonical new product decisions and phase plan are in:
+- `docs/product/MASTER-REQUIREMENTS.md` §11
+- `docs/ai/AI-PLATFORM-REQUIREMENTS.md` §§16–20
+- `docs/product/REQUIREMENTS-TRACEABILITY.md`
+- `docs/product/PLATFORM-HARDENING-ROADMAP.md`
+
+All agents MUST read these before touching lead discovery, contacts, payments, chatbot, workspace/team, abuse prevention, AI output quality, parallel channels or workflow/autopilot code.
+
+Binding decisions: Apollo first-priority; MillionVerifier second-stage email verification; both support customer/team BYOK and explicit opt-in Paragonel-managed usage; Razorpay India/INR first and Stripe secondary; existing chatbot uses governed skills and escalates to the existing support queue; teams use individual accounts in workspaces with RBAC and platform-admin-controlled seat caps; IP is a risk signal and shared IP must not cause blanket bans; all outputs require provenance/validation; parallel completion requires real provider and authenticated product-path proof.
+
+**Data safety clarification:** Preserve existing databases, user records, leads, subscriptions, credits, audit history, local uncommitted changes and historical checkpoints. Never delete or recreate user/development data as a convenience. Use additive, reversible migrations and disposable isolated test data. If a migration cannot preserve existing data, STOP and ask before proceeding.
+
+**Branch rule:** Feature work starts from current remote `develop` on a separate feature branch. User verifies that branch locally. Merge to `develop` only after exact-head CI, diff/security review and explicit user approval. Merge `develop` to `main` only as a separately approved release action. Never auto-merge or skip the local verification handoff.
