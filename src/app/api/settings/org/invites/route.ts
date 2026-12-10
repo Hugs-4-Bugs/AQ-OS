@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
     // SECURITY HARDENING: listing invitations is an admin function.
     // Require owner/admin membership (mirrors POST + settings/team/invite).
     const membership = await db.orgMember.findFirst({
-      where: { orgId: authUser.orgId, userId: authUser.id },
+      where: { orgId: authUser.orgId, userId: authUser.id, status: 'active' },
     });
     if (!membership || !['owner', 'admin'].includes(membership.role)) {
       return NextResponse.json(
@@ -59,7 +59,7 @@ export async function POST(request: NextRequest) {
     // org admin. Enforce owner/admin membership (same as the parallel
     // route at /api/settings/team/invite).
     const membership = await db.orgMember.findFirst({
-      where: { orgId: authUser.orgId, userId: authUser.id },
+      where: { orgId: authUser.orgId, userId: authUser.id, status: 'active' },
     });
     if (!membership) {
       return NextResponse.json(
