@@ -108,7 +108,7 @@ export async function POST(request: NextRequest) {
       const existingUser = await db.user.findUnique({ where: { email } });
       if (existingUser) {
         const existingMember = await db.orgMember.findFirst({
-          where: { orgId: user.orgId, userId: existingUser.id, status: 'active' },
+          where: { orgId: user.orgId, userId: existingUser.id, status: { in: ['active', 'suspended'] } },
         });
         if (existingMember) {
           return NextResponse.json(
