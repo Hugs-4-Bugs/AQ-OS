@@ -352,7 +352,7 @@
     }
   },
   "latestGitHubImplementation": {
-    "updatedAtUTC": "2026-12-10T16:30:00Z",
+    "updatedAtUTC": "2026-12-10T16:45:00Z",
     "branch": "test",
     "baseDevelopCommit": "f76726d76528b5dda0e238c78be7c160a4aee679",
     "phase": 1,
@@ -398,7 +398,9 @@
     "notes": [
       "Existing organization and invitation systems were extended; no parallel workspace subsystem was introduced.",
       "Invitation bearer tokens are omitted from list responses; creation response still returns token to the authorized inviter where existing flow requires it.",
-      "Workspace subscription ownership and plan-change reconciliation remain open; current initial seat cap is derived from owner plan."
-    ]
+      "Workspace subscription ownership and plan-change reconciliation remain open; current initial seat cap is derived from owner plan.",
+      "Active workspace role checks are now performed from OrgMember membership on the team mutation routes; remaining route-wide RBAC audit is pending."
+    ],
+    "headCommit": "64ac3041695ad2a0a859394e8af03b483ef0c652"
   }
 }
