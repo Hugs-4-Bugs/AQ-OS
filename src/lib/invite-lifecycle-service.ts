@@ -196,6 +196,20 @@ export async function sendInviteEmail(invitationId: string): Promise<{ sent: boo
   }
 
   if (invitation.expiresAt < new Date()) {
+    if (invitation.seatReserved) {
+      await db.$transaction(async (tx) => {
+        const released = await tx.orgInvitation.updateMany({
+          where: { id: invitation.id, acceptedAt: null, seatReserved: true },
+          data: { seatReserved: false },
+        });
+        if (released.count === 1) {
+          await tx.organization.updateMany({
+            where: { id: invitation.orgId, seatsReserved: { gt: 0 } },
+            data: { seatsReserved: { decrement: 1 } },
+          });
+        }
+      });
+    }
     throw new Error('Invitation has expired');
   }
 
