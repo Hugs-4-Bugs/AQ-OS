@@ -33,7 +33,7 @@ export async function DELETE(
 
     // RBAC: Only owner/admin of the org, or the person who sent the invite, can revoke
     const membership = await db.orgMember.findFirst({
-      where: { userId: user.id, orgId: invitation.orgId },
+      where: { userId: user.id, orgId: invitation.orgId, status: 'active' },
     });
 
     const isInviter = invitation.invitedBy === user.id;
