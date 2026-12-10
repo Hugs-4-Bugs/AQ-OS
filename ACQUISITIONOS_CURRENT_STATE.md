@@ -6,9 +6,9 @@ Scope: GitHub branch/PR/CI metadata and repository files only. The user's Mac wo
 
 - PR #140 was merged into develop via squash commit 684339e3d60d4f05b03143f2b8d5d9ce1c60eeae. Exact-head CI run 48278339147 passed unit/integration tests, TypeScript/lint, production build and GitGuardian. Live provider concurrency (Phase E), live graph/synthesis (Phase F) and signed-in two-user browser verification (Phase G) remain pending by explicit owner acceptance for local testing.
 - PR #145 was merged into develop via squash commit 017e7d45c4f2cb4e10349baf1f881c10d0e9aa0a. Its canonical product/AI requirements and agent operating contract are now on develop; issue #144 is closed.
-- PR #143's old branch conflicted with #140 after #140 merged. Its observability/resource changes and corrected memory-alert test were ported forward while preserving #140's credential isolation into PR #146, branch fix/observability-rebased-on-develop, head 40c5ea5659576f52ec328fb6a0ff1d53fa6f908e. Exact-head CI is pending; do not treat as merged yet.
+- PR #143's old branch conflicted with #140 and was closed as superseded. Its observability/resource changes and corrected memory-alert test were ported forward while preserving #140's credential isolation into PR #146; merged at 96719caff4659074d84fd5eaa6feb7a7313c2b35. Exact-head CI run 48471192179 passed (3,668 passed, 6 skipped; TS/lint/build/GitGuardian passed). Representative heavy-operation load test remains pending.
 - No database/schema changes, database writes/deletes, .env changes, secret changes, paid provider calls, real outreach or payments were performed in these GitHub operations.
-- Current develop SHA at this snapshot: 017e7d45c4f2cb4e10349baf1f881c10d0e9aa0a.
+- Current develop SHA at this snapshot: 96719caff4659074d84fd5eaa6feb7a7313c2b35.
 
 ## GitHub Repository Audit Addendum
 
