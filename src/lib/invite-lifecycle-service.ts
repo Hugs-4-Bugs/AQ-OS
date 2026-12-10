@@ -118,6 +118,17 @@ export async function createInvitation(input: CreateInvitationInput): Promise<In
     });
     if (!organization) throw new Error('Organization not found');
 
+    const duplicateInvite = await tx.orgInvitation.findFirst({
+      where: {
+        orgId,
+        email: email.toLowerCase().trim(),
+        acceptedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+      select: { id: true },
+    });
+    if (duplicateInvite) throw new Error('An active invitation already exists for this email');
+
     const expiredInvites = await tx.orgInvitation.findMany({
       where: {
         orgId,
