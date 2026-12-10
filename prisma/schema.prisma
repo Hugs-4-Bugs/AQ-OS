@@ -359,6 +359,7 @@ model OrgMember {
   @@unique([orgId, userId])
   @@index([orgId])
   @@index([userId])
+  @@index([orgId, status])
 }
 
 model OrgInvitation {
@@ -381,6 +382,7 @@ model OrgInvitation {
   @@index([orgId])
   @@index([token])
   @@index([email])
+  @@index([orgId, seatReserved])
 }
 
 // ═══════════════════════════════════════════════════════════════════
