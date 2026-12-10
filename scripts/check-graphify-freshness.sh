@@ -7,6 +7,14 @@ if [[ ! -f "$report" ]]; then
   exit 2
 fi
 
+# A commit match alone cannot prove freshness when the checkout contains
+# uncommitted tracked or untracked files that Graphify may index.
+if [[ -n "$(git status --porcelain --untracked-files=all)" ]]; then
+  echo "Cannot verify Graphify freshness: the worktree has uncommitted changes." >&2
+  echo "Commit or otherwise account for the changes, regenerate Graphify, then rerun this check." >&2
+  exit 1
+fi
+
 head_sha="$(git rev-parse HEAD)"
 report_line="$(grep -m 1 'Built from commit:' "$report" || true)"
 report_sha="$(printf '%s' "$report_line" | sed 's/.*Built from commit: //' | tr -d ' `')"
