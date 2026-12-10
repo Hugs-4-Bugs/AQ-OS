@@ -137,6 +137,7 @@ Do not fabricate revenue, traffic, customer counts, pain, budgets, conversion ra
 - Provide a coherent lead/deal pipeline with configurable stages, notes, tasks, reminders and activity history.
 - Track acquisition attribution from discovery and outreach to reply, meeting and won/lost outcomes.
 - Provide proposal/SOW generation based on verified meeting notes and approved service/business context.
+- The structured proposal draft should cover Executive Summary, Problem Statement, Proposed Solution, Implementation Timeline, Investment & ROI (only where evidence supports quantified claims) and Next Steps.
 - Proposals must be drafts until reviewed; pricing and legal terms require user confirmation.
 - Long-term extension: e-signature, invoice/payment follow-up and post-sale delivery/client lifecycle management.
 
@@ -164,6 +165,8 @@ Do not fabricate revenue, traffic, customer counts, pain, budgets, conversion ra
 - Track discovery, qualification, outreach, replies, meetings, pipeline conversion and outcomes.
 - Separate actual measured metrics from AI estimates or heuristic scores.
 - Provide per-user/tenant AI cost and credit usage visibility.
+- Where predictive analytics is enabled, forecast lead conversion/close likelihood, lead velocity, credit/provider spend, throughput and workflow risk with clear baselines and limitations; detect anomalies in lead, AI usage/cost, billing and workflow signals.
+- Distinguish deterministic/statistical forecasts from learned or LLM-generated predictions. Track model/version, forecast horizon and actualized outcomes so accuracy can be measured; do not represent heuristic estimates as calibrated ML probabilities.
 - Include health, latency, provider failure, retry, queue, memory, logging and execution metrics.
 - Avoid logging prompts, generated content, provider response bodies, credentials or sensitive tool data.
 - Report SLA, conversion or performance claims only when the underlying measurement and sample definition are available.

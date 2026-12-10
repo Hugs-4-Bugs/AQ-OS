@@ -2,7 +2,9 @@
 # Keep application source, tests, architecture docs and approved product requirements indexable.
 # Exclude secrets, credentials, private data, local state, dependencies, build output and graph caches.
 
-# Dependencies and build output
+# Repository metadata, dependencies and build output
+.git/
+**/.git/**
 node_modules/
 .next/
 dist/
@@ -35,10 +37,13 @@ storage/private/
 *.db-shm
 *.log
 *.lock
+*.lockb
 
 # Secret files, secret directories and credentials
 .env
 .env.*
+*.env
+**/*.env
 **/.env
 **/.env.*
 **/secrets/**

@@ -1,4 +1,4 @@
-# ACQUISITIONOS_CURRENT_STATE.md — Latest Known Codebase Checkpoint
+# ACQUISITIONOS_CURRENT_STATE.md — Historical Local-Workspace Checkpoint + GitHub Audit
 
 ## GitHub Repository Audit Addendum
 
