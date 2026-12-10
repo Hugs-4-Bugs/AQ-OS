@@ -26,7 +26,7 @@ export async function PATCH(
 
       // Find the member
       const member = await db.orgMember.findFirst({
-        where: { id, orgId: user.orgId },
+        where: { id, orgId: user.orgId, status: 'active' },
       });
 
       if (!member) {
@@ -142,12 +142,32 @@ export async function DELETE(
         );
       }
 
-      await db.orgMember.delete({
-        where: { id },
+      // Soft-deactivate the membership so its audit/history remains intact.
+      // Release exactly one occupied seat only when the row was active.
+      const changed = await db.$transaction(async (tx) => {
+        const deactivated = await tx.orgMember.updateMany({
+          where: { id, orgId: user.orgId!, status: 'active' },
+          data: { status: 'deactivated' },
+        });
+        if (deactivated.count !== 1) return false;
+
+        await tx.organization.updateMany({
+          where: { id: user.orgId!, seatsReserved: { gt: 0 } },
+          data: { seatsReserved: { decrement: 1 } },
+        });
+        await tx.user.updateMany({
+          where: { id: member.userId, orgId: user.orgId },
+          data: { orgId: null, role: 'member' },
+        });
+        return true;
       });
 
+      if (!changed) {
+        return NextResponse.json({ error: 'Team membership is no longer active' }, { status: 409 });
+      }
+
       return NextResponse.json({
-        message: 'Team member removed successfully',
+        message: 'Team member deactivated and workspace seat released',
       });
     } catch (error) {
       console.error('Error removing team member:', error);
