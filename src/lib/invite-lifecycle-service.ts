@@ -300,14 +300,30 @@ export async function autoExpire(): Promise<{ expired: number }> {
     where: {
       acceptedAt: null,
       expiresAt: { lt: new Date() },
+      seatReserved: true,
     },
+    select: { id: true, orgId: true },
   });
 
-  // In practice, we don't delete them — we just mark them as expired
-  // The expiresAt < now check in queries handles this naturally
-  // But we could update status here if we had a status field
+  let releasedCount = 0;
+  for (const invitation of expiredInvites) {
+    const released = await db.$transaction(async (tx) => {
+      const claimed = await tx.orgInvitation.updateMany({
+        where: { id: invitation.id, acceptedAt: null, seatReserved: true },
+        data: { seatReserved: false },
+      });
+      if (claimed.count !== 1) return false;
 
-  return { expired: expiredInvites.length };
+      await tx.organization.updateMany({
+        where: { id: invitation.orgId, seatsReserved: { gt: 0 } },
+        data: { seatsReserved: { decrement: 1 } },
+      });
+      return true;
+    });
+    if (released) releasedCount++;
+  }
+
+  return { expired: releasedCount };
 }
 
 /**
