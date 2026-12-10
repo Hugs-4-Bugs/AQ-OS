@@ -1,0 +1,58 @@
+# AcquisitionOS — Phase Execution Ledger
+
+**Implementation branch:** `test`  
+**Base branch:** `develop`  
+**Policy:** Strict sequential execution. No phase N+1 work begins until phase N meets all acceptance criteria and exact-head required CI is green.  
+**Phase 0:** Baseline/evidence inventory recorded as complete for planning purposes; implementation verification continues per phase-specific evidence.  
+**Last updated:** 2026-12-10
+
+## Global gate
+
+For every phase, record requirement-to-code-to-test mapping, additive/reversible migrations, security/privacy review, complete diff review, local/static test evidence, focused PR, exact tested commit SHA, all required GitHub Actions results, issue updates, docs/manifest updates, blockers and explicit exit decision. A missing or unavailable check is BLOCKED, never passed. Failed CI must be fixed on `test` and rerun on the new exact head. Do not proceed to the next phase on a red, stale, pending, skipped-required, cancelled, or partial CI run.
+
+## Phase status
+
+| Phase | Scope | Issue | Status | Exit gate |
+|---|---|---:|---|---|
+| 1 | Multi-tenant foundations, RBAC, seats | #150 | IN PROGRESS | Not met — implementation review, migrations, tests, local verification and exact-head CI pending |
+| 2 | Provider credential and usage control plane | #151 | NOT STARTED | Blocked until Phase 1 is COMPLETE (CI GREEN) |
+| 3 | Apollo-first discovery and MillionVerifier email verification | #152 | NOT STARTED | Blocked until Phase 2 is COMPLETE (CI GREEN) |
+| 4 | Razorpay-first India billing, Stripe fallback, ledger and webhooks | #153 | NOT STARTED | Blocked until Phase 3 is COMPLETE (CI GREEN) |
+| 5 | Governed skill chatbot and support handoff | #154 | NOT STARTED | Blocked until Phase 4 is COMPLETE (CI GREEN) |
+| 6 | Parallel channels and AI pipeline evidence | #155 | NOT STARTED | Blocked until Phase 5 is COMPLETE (CI GREEN) |
+| 7 | Product-wide data quality and provenance | #156 | NOT STARTED | Blocked until Phase 6 is COMPLETE (CI GREEN) |
+| 8 | Abuse prevention and shared-IP fairness | #157 | NOT STARTED | Blocked until Phase 7 is COMPLETE (CI GREEN) |
+| 9 | Autopilot safety and workflow reliability | #158 | NOT STARTED | Blocked until Phase 8 is COMPLETE (CI GREEN) |
+| 10 | Release, legal and operations readiness | #159 | NOT STARTED | Blocked until Phase 9 is COMPLETE (CI GREEN) |
+
+## Phase 1 evidence log
+
+- Implementation branch: `test`.
+- Initial phase implementation and follow-up changes exist on GitHub; see issue #150 for implementation notes.
+- Current documentation-policy commits: workflow gate `7cf101a921ff03a491137eb47d64f51f1da9b1f5`; AGENTS gate `c7cb25d06c2c53faf3f78ad6e978891b90ffc398`.
+- Latest test head must be re-read before every verification; these documentation commits do not constitute Phase 1 source-code verification.
+- Tests run/results: NOT YET VERIFIED for the latest exact head.
+- PR: not yet confirmed in this ledger.
+- Required migration/concurrency/two-workspace/seat downgrade integration evidence: pending.
+- Local Mac verification: pending owner-controlled branch switch and pull.
+- Exact-head CI: pending; no green run is recorded here.
+- Phase exit decision: **NOT COMPLETE**.
+
+## Per-phase evidence template
+
+Copy this block into the relevant phase section and fill every field before exit:
+
+- Status:
+- Requirement IDs and acceptance criteria:
+- Implementation commits and exact changed files:
+- Database migrations and isolated apply/rollback evidence:
+- Unit/integration/API/security tests (commands, counts, results):
+- Static checks (typecheck, lint, build):
+- PR URL and review findings:
+- Exact tested head SHA:
+- GitHub Actions workflow/run IDs and URLs; all required jobs:
+- Local Mac verification evidence:
+- Issue/discussion links and documentation/manifest updates:
+- Live/production checks (verified or explicitly blocked):
+- Remaining risks/blockers:
+- Phase exit decision and rationale:
