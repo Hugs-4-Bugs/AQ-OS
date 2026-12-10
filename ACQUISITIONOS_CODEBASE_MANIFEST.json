@@ -276,7 +276,7 @@
     "source": "GitHub repository metadata and selected files on develop; no local filesystem access",
     "repository": "Hugs-4-Bugs/AQ-OS",
     "branch": "develop",
-    "headCommit": "b4fa0f17cda7ee626e3cc93342adc4b9bf955a19",
+    "headCommit": "96719caff4659074d84fd5eaa6feb7a7313c2b35",
     "mainHeadCommit": "30926c31cccbfb82bc0d047948f69c1e40221908",
     "localWorkspaceVerification": "NOT_VERIFIED",
     "localDatabaseOrEnvironmentAccess": "NONE",
@@ -284,31 +284,61 @@
       "assetsPresent": true,
       "reportGeneratedAt": "2026-10-19",
       "reportSourceCommit": "b1eb92e0",
-      "auditedDevelopCommit": "b4fa0f17cda7ee626e3cc93342adc4b9bf955a19",
+      "auditedDevelopCommit": "96719caff4659074d84fd5eaa6feb7a7313c2b35",
       "freshness": "STALE",
       "localCliInstalled": "UNKNOWN"
     },
     "openAiWork": {
       "pr140": {
-        "state": "OPEN",
+        "state": "MERGED",
         "head": "8e48422906be9abe56e93bc829bf925656de701c",
+        "mergeCommit": "684339e3d60d4f05b03143f2b8d5d9ce1c60eeae",
         "ciRun": 48278339147,
         "ciConclusion": "SUCCESS",
         "liveInference": "PENDING",
-        "twoUserBrowserTest": "PENDING"
+        "graphSynthesis": "PENDING",
+        "twoUserBrowserTest": "PENDING",
+        "ownerAcceptedDeferred": true
       },
       "pr143": {
-        "state": "OPEN",
-        "head": "99046a5a5b187a5bf9f3da07e6e92fbde897dc74",
-        "ciRun": 48252149761,
-        "ciConclusion": "FAILURE",
+        "state": "CLOSED_SUPERSEDED",
+        "head": "707095e7c2ecf663d20a838f48645e3120e23bc5",
+        "ciRun": 48470657308,
+        "ciConclusion": "SUCCESS",
+        "supersededBy": 146,
         "loadTest": "PENDING"
+      },
+      "pr145": {
+        "state": "MERGED",
+        "head": "40fbde6e1316ee2c306cf1265771e02cbf2193f1",
+        "mergeCommit": "017e7d45c4f2cb4e10349baf1f881c10d0e9aa0a",
+        "ciRun": 48470630002,
+        "ciConclusion": "SUCCESS"
+      },
+      "pr146": {
+        "state": "MERGED",
+        "head": "40c5ea5659576f52ec328fb6a0ff1d53fa6f908e",
+        "mergeCommit": "96719caff4659074d84fd5eaa6feb7a7313c2b35",
+        "ciRun": 48471192179,
+        "ciConclusion": "SUCCESS",
+        "loadTest": "PENDING"
+      },
+      "pr147": {
+        "state": "OPEN",
+        "purpose": "Refresh post-merge verification and traceability documentation"
       }
     },
     "openIssues": [
       139,
       141
     ],
-    "note": "This snapshot supplements but does not replace the 2026-10-04 local-workspace hashes and feature manifest below. Do not infer local workspace parity from GitHub."
+    "note": "This snapshot supplements but does not replace the 2026-10-04 local-workspace hashes and feature manifest below. Do not infer local workspace parity from GitHub.",
+    "ollamaDesktop": {
+      "observedAt": "2026-12-10",
+      "endpoint": "http://127.0.0.1:11434",
+      "status": "CONNECTION_REFUSED in user-provided desktop screenshot",
+      "modelDownload": "USER_DECLINED_FURTHER_MODEL_DOWNLOADS",
+      "liveInference": "NOT_VERIFIED"
+    }
   }
 }

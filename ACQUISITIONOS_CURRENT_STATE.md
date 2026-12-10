@@ -1,5 +1,15 @@
 # ACQUISITIONOS_CURRENT_STATE.md — Historical Local-Workspace Checkpoint + GitHub Audit
 
+## Latest GitHub-only status update — 2026-12-10 (post-merge)
+
+Scope: GitHub branch/PR/CI metadata and repository files only. The user's Mac working tree, database, local .env and running application were not accessed or changed.
+
+- PR #140 was merged into develop via squash commit 684339e3d60d4f05b03143f2b8d5d9ce1c60eeae. Exact-head CI run 48278339147 passed unit/integration tests, TypeScript/lint, production build and GitGuardian. Live provider concurrency (Phase E), live graph/synthesis (Phase F) and signed-in two-user browser verification (Phase G) remain pending by explicit owner acceptance for local testing.
+- PR #145 was merged into develop via squash commit 017e7d45c4f2cb4e10349baf1f881c10d0e9aa0a. Its canonical product/AI requirements and agent operating contract are now on develop; issue #144 is closed.
+- PR #143's old branch conflicted with #140 and was closed as superseded. Its observability/resource changes and corrected memory-alert test were ported forward while preserving #140's credential isolation into PR #146; merged at 96719caff4659074d84fd5eaa6feb7a7313c2b35. Exact-head CI run 48471192179 passed (3,668 passed, 6 skipped; TS/lint/build/GitGuardian passed). Representative heavy-operation load test remains pending.
+- No database/schema changes, database writes/deletes, .env changes, secret changes, paid provider calls, real outreach or payments were performed in these GitHub operations.
+- Current develop SHA at this snapshot: 96719caff4659074d84fd5eaa6feb7a7313c2b35.
+
 ## GitHub Repository Audit Addendum
 
 > Audit scope: GitHub repository metadata and selected source/document files only. The user's Mac, local working tree, database, environment files and local Graphify executable were NOT inspected. This addendum is not a local-workspace checkpoint and must not be used to claim workspace parity.

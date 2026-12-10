@@ -67,7 +67,7 @@ Do not silently switch providers when a user selected a specific provider unless
 - For providers with catalog-only metadata, perform a minimal authenticated completion probe before reporting credentials as verified where safe and supported.
 - Support connection test, rotate, revoke and safe error reporting.
 
-**Open implementation evidence:** PR #140 proposes request-scoped credential isolation, per-slot resolution, strict fail-closed behavior and Gemini header authentication. It remains an open PR, not merged into develop as of this audit. Do not mark the develop branch as already containing this remediation until the PR is merged and verified.
+**Merged implementation evidence (2026-12-10):** PR #140 was merged into `develop` via squash commit `684339e3d60d4f05b03143f2b8d5d9ce1c60eeae`. Its request-scoped credential isolation, per-slot resolution, fail-closed behavior, Gemini header authentication, graph API and dashboard changes are now present on develop. Exact-head CI run `48278339147` passed all jobs. This proves the reviewed commit's automated checks, not live provider execution or signed-in browser isolation.
 
 ### 3.3 Custom and local model endpoints
 
@@ -117,7 +117,7 @@ Requirements:
 - Cancellation and timeout must stop or safely terminate outstanding work; late completions must not corrupt a newer run.
 - Graph tasks must not be able to read another user's data or invoke tools outside their approved ownership/permission context.
 
-**Current branch evidence:** PR #140 adds an authenticated bounded agent-graph API path and route tests. Live dependency-wave execution, concurrent real inference, and cross-agent synthesis remain unverified until the Ollama test is completed. Do not count mocked parallel tests as live concurrency proof.
+**Current develop evidence:** PR #140's authenticated bounded agent-graph API, route tests and dashboard execution-history/configuration changes are merged. Live dependency-wave execution, concurrent real inference and cross-agent synthesis remain unverified. Do not count mocked parallel tests as live concurrency proof.
 
 ## 5. AcquisitionOS AI task-specialist map
 
@@ -225,7 +225,7 @@ Use the separate requirements in CONTEXT-MEMORY-KNOWLEDGE-GRAPH.md. The target p
 - Memory cleanup, archival and retention must be explicit, reversible where practical and tenant scoped.
 - Keep provider credential validation and actual inference execution auditable without storing secrets.
 
-PR #143 proposes logger/memory/context bounds and observability fixes, but remains open and the latest known CI run failed. A load test is still required before claiming the memory/log-volume issue is resolved.
+The original PR #143 branch was based on the pre-#140 develop baseline and conflicted with the merged credential-isolation changes. Its observability work and corrected V8 heap-alert test were ported forward to PR #146 and merged into develop at `96719caff4659074d84fd5eaa6feb7a7313c2b35`. Exact-head CI run `48471192179` passed: 3,668 tests passed, 6 skipped; TypeScript, ESLint, production build and GitGuardian passed. A representative load test is still required before claiming the reported memory/log-volume symptom is resolved.
 
 ## 12. Verification ladder — definition of done
 
@@ -249,12 +249,12 @@ Track against issue #139 and PR #140:
 
 - [x] Static source audit for the reviewed provider and agent-graph code paths (Phase A).
 - [x] Full CI on PR #140 exact head 8e48422906be9abe56e93bc829bf925656de701c; run 48278339147 passed (Phase B).
-- [x] Route/unit test coverage for fail-closed provider behavior and request-scoped credential design on the PR branch (Phase C test coverage; merge/runtime still gated).
+- [x] Route/unit test coverage for fail-closed provider behavior and request-scoped credential design; PR #140 is merged into develop (Phase C implementation + automated coverage).
 - [x] Free/local-provider assessment completed without paid provider calls (Phase D).
 - [ ] Live local inference with at least three genuinely concurrent requests (Phase E).
 - [ ] Live authenticated graph execution with independent dependency waves and cross-agent synthesis (Phase F).
 - [ ] Browser verification with two separate authenticated users proving configuration/history isolation (Phase G).
-- [ ] Merge PR #140 only after live/browser requirements are satisfied or the product owner explicitly accepts the remaining limitations.
+- [x] PR #140 merged after the product owner explicitly accepted live E/F and signed-in browser G as deferred local acceptance tests; this does NOT mark E/F/G verified.
 
 Latest user-provided Ollama diagnostics (2026-12-10; Apple M1 MacBook Air; Ollama 0.13.5):
 - Server health is good: listening on 127.0.0.1:11434 and a local HEAD / request returned HTTP 200.
@@ -264,17 +264,17 @@ Latest user-provided Ollama diagnostics (2026-12-10; Apple M1 MacBook Air; Ollam
 - The macOS memorystatus_control Invalid argument messages originate from runningboardd. The visible SIGKILL/idle-exit records refer to other macOS services; there is no Ollama-specific Jetsam/SIGKILL record in the supplied excerpt. Therefore memory pressure has not been proven as the cause.
 - A DNS lookup failure for ollama.com appears in the app updater log on 2026-12-09. This is a clue that connectivity/DNS was intermittently unreliable, but it is not direct evidence that the model registry download failed for the same reason.
 
-Conclusion: a model is still not installed and the download is being restarted, but the root cause is UNKNOWN from these logs. Capture the stdout/stderr and exit code from the exact `ollama pull qwen2.5:3b` command and correlate it with a live server.log tail before choosing a disk, network or process-kill remediation.
+Conclusion from the earlier CLI logs: a model was not installed and the download was being restarted, but the root cause was UNKNOWN from those logs. Capture the stdout/stderr and exit code from the exact `ollama pull qwen2.5:3b` command and correlate it with a live server.log tail before choosing a disk, network or process-kill remediation.
 
 Concurrency note from the same server config: `OLLAMA_NUM_PARALLEL=1` and `OLLAMA_CONTEXT_LENGTH=4096`. Ollama can accept/queue multiple requests, but this setting limits a given model to one model-level parallel request. Do not claim actual parallel inference from concurrent HTTP clients alone. Ollama's documentation explains that model-level parallelism needs sufficient memory and increases memory/context allocation; evaluate `OLLAMA_NUM_PARALLEL=2` only after a single inference succeeds, then measure memory and latency. Do not force 3 parallel requests on this 5.3 GiB Metal configuration without evidence that it fits.
 
 ## 14. Current known implementation boundaries
 
 - Provider, routing, model-discovery, agent-runtime, memory, evidence and prompt-management source modules exist on develop.
-- PR #140 is not merged; its request-scoped credential hardening, graph API wiring and related UI/tests remain proposed changes.
-- PR #143 is not merged; its logging/memory guardrails remain proposed changes and latest CI is not green.
+- PR #140 is merged into develop (merge commit 684339e3d60d4f05b03143f2b8d5d9ce1c60eeae); live E/F/G remain pending.
+- PR #143 is closed as superseded. Its observability changes were integrated forward and merged through PR #146 at 96719caff4659074d84fd5eaa6feb7a7313c2b35; the representative load test remains pending.
 - The two memory modules have different persistence semantics; see the companion memory document.
-- A current local Ollama model and a two-user browser session were not available to this audit.
+- A current local Ollama model and a two-user browser session were not available to this audit. A later user-provided Ollama Desktop screenshot (2026-12-10, 09:17 local) shows `POST http://127.0.0.1:11434/api/show` failing with `connect: connection refused`; treat the endpoint as currently unavailable despite the earlier CLI log showing a successful health check. The user has explicitly declined further model downloads for now. Phases E/F remain pending until a real local endpoint/model is available; no extra model download is a prerequisite for merging or developing the platform.
 
 
 ## 15. Connector and plugin extensibility — future requirement
