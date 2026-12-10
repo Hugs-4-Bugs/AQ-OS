@@ -5,7 +5,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { NextRequest, NextResponse } from 'next/server';
-import { withAuth, withPermission } from '@/lib/auth-middleware';
+import { withAuth } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
 
 /** PATCH /api/team/[id] — Update a member role or lifecycle status */
@@ -13,11 +13,19 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  return withPermission(request, 'team:write', async (user) => {
+  return withAuth(request, async (user) => {
     try {
       const { id } = await params;
       if (!user.orgId) {
         return NextResponse.json({ error: 'You are not part of an organization' }, { status: 400 });
+      }
+
+      const actorMembership = await db.orgMember.findFirst({
+        where: { orgId: user.orgId, userId: user.id, status: 'active' },
+        select: { role: true },
+      });
+      if (!actorMembership || !['owner', 'admin'].includes(actorMembership.role)) {
+        return NextResponse.json({ error: 'Only active workspace owners and admins can manage members' }, { status: 403 });
       }
 
       const member = await db.orgMember.findFirst({ where: { id, orgId: user.orgId } });
@@ -129,7 +137,7 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  return withPermission(request, 'team:write', async (user) => {
+  return withAuth(request, async (user) => {
     try {
       const { id } = await params;
 
@@ -138,6 +146,14 @@ export async function DELETE(
           { error: 'You are not part of an organization' },
           { status: 400 }
         );
+      }
+
+      const actorMembership = await db.orgMember.findFirst({
+        where: { orgId: user.orgId, userId: user.id, status: 'active' },
+        select: { role: true },
+      });
+      if (!actorMembership || !['owner', 'admin'].includes(actorMembership.role)) {
+        return NextResponse.json({ error: 'Only active workspace owners and admins can manage members' }, { status: 403 });
       }
 
       // Find the member
