@@ -31,17 +31,16 @@ export async function DELETE(
       return NextResponse.json({ error: 'Invitation not found' }, { status: 404 });
     }
 
-    // RBAC: Only owner/admin of the org, or the person who sent the invite, can revoke
+    // RBAC: only an active workspace owner/admin can revoke an invitation
     const membership = await db.orgMember.findFirst({
       where: { userId: user.id, orgId: invitation.orgId, status: 'active' },
     });
 
-    const isInviter = invitation.invitedBy === user.id;
     const isOrgAdmin = membership && ['owner', 'admin'].includes(membership.role);
 
-    if (!isInviter && !isOrgAdmin) {
+    if (!isOrgAdmin) {
       return NextResponse.json(
-        { error: 'Only organization owners, admins, or the original inviter can revoke invitations' },
+        { error: 'Only active workspace owners and admins can revoke invitations' },
         { status: 403 }
       );
     }
