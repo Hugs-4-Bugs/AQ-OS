@@ -140,6 +140,17 @@ export async function POST(request: NextRequest) {
         });
         if (!organization) throw new Error('WORKSPACE_NOT_FOUND');
 
+        const duplicateInvite = await tx.orgInvitation.findFirst({
+          where: {
+            orgId: organization.id,
+            email: email.toLowerCase().trim(),
+            acceptedAt: null,
+            expiresAt: { gt: new Date() },
+          },
+          select: { id: true },
+        });
+        if (duplicateInvite) throw new Error('INVITATION_ALREADY_EXISTS');
+
         // Release expired, still-pending invitations before checking capacity.
         // Conditional updates ensure a reservation can be released only once.
         const expiredInvitations = await tx.orgInvitation.findMany({
@@ -203,6 +214,9 @@ export async function POST(request: NextRequest) {
           { error: 'Workspace seat limit reached. Upgrade the workspace plan or release an unused seat.', code: 'WORKSPACE_SEAT_LIMIT_REACHED' },
           { status: 409 }
         );
+      }
+      if (error instanceof Error && error.message === 'INVITATION_ALREADY_EXISTS') {
+        return NextResponse.json({ error: 'An active invitation already exists for this email' }, { status: 409 });
       }
       if (error instanceof Error && error.message === 'WORKSPACE_NOT_FOUND') {
         return NextResponse.json({ error: 'Workspace not found' }, { status: 404 });
