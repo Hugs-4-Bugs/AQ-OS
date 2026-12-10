@@ -109,7 +109,7 @@ export async function POST(request: NextRequest) {
     // Check if user is already a member
     const existingMember = await db.user.findUnique({
       where: { email },
-      include: { organizations: { where: { orgId, status: 'active' } } },
+      include: { organizations: { where: { orgId, status: { in: ['active', 'suspended'] } } } },
     });
 
     if (existingMember && existingMember.organizations.length > 0) {
