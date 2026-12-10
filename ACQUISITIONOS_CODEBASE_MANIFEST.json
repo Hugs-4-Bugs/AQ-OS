@@ -350,5 +350,32 @@
       "modelDownload": "USER_DECLINED_FURTHER_MODEL_DOWNLOADS",
       "liveInference": "NOT_VERIFIED"
     }
+  },
+  "approvedRequirementsLock": {
+    "date": "2026-12-10",
+    "branch": "feat/acquisitionos-platform-hardening",
+    "baselineDevelop": "f76726d76528b5dda0e238c78be7c160a4aee679",
+    "canonicalDocuments": [
+      "docs/product/MASTER-REQUIREMENTS.md",
+      "docs/ai/AI-PLATFORM-REQUIREMENTS.md",
+      "docs/product/REQUIREMENTS-TRACEABILITY.md",
+      "docs/product/PLATFORM-HARDENING-ROADMAP.md",
+      "docs/ai/AGENT-OPERATING-CONTRACT.md",
+      "AGENTS.md",
+      "ACQUISITIONOS_CURRENT_STATE.md"
+    ],
+    "decisions": {
+      "dataProviders": "Apollo and MillionVerifier support tenant/user BYOK plus explicit opt-in Paragonel-managed service",
+      "leadDiscovery": "Apollo first priority",
+      "emailVerification": "MillionVerifier second-stage verifier with cache, TTL, dedupe and outreach policy gate",
+      "payments": "Razorpay default India/INR; Stripe secondary; gateway fixed before order creation",
+      "chatbot": "Existing chatbot uses governed skills; unsupported/low-confidence/human-request cases escalate to existing support queue",
+      "teams": "Individual identities in workspaces; RBAC; platform owner sets seat caps; workspace admins allocate seats",
+      "abuse": "Layered risk scoring; IP alone and shared Wi-Fi never trigger blanket permanent bans",
+      "quality": "Field-level provenance, validation and uncertainty across all product outputs",
+      "parallel": "Four-layer verification including real provider concurrency and authenticated product path"
+    },
+    "status": "REQUIREMENTS_APPROVED_IMPLEMENTATION_NOT_YET_VERIFIED",
+    "roadmap": "docs/product/PLATFORM-HARDENING-ROADMAP.md"
   }
 }
