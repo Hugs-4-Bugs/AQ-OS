@@ -109,16 +109,56 @@ export async function createInvitation(input: CreateInvitationInput): Promise<In
   // Generate unique token
   const token = crypto.randomBytes(32).toString('hex');
 
-  // Create invitation
-  const invitation = await db.orgInvitation.create({
-    data: {
-      orgId,
-      email: email.toLowerCase().trim(),
-      role,
-      token,
-      invitedBy,
-      expiresAt: new Date(Date.now() + INVITE_EXPIRY_DAYS * 24 * 60 * 60 * 1000),
-    },
+  // Reserve capacity and create the invitation atomically. Pending invites
+  // consume seats so concurrent invitations cannot exceed the workspace cap.
+  const invitation = await db.$transaction(async (tx) => {
+    const organization = await tx.organization.findUnique({
+      where: { id: orgId },
+      select: { id: true, seatLimit: true },
+    });
+    if (!organization) throw new Error('Organization not found');
+
+    const expiredInvites = await tx.orgInvitation.findMany({
+      where: {
+        orgId,
+        acceptedAt: null,
+        expiresAt: { lte: new Date() },
+        seatReserved: true,
+      },
+      select: { id: true },
+    });
+    for (const expired of expiredInvites) {
+      const released = await tx.orgInvitation.updateMany({
+        where: { id: expired.id, acceptedAt: null, seatReserved: true },
+        data: { seatReserved: false },
+      });
+      if (released.count === 1) {
+        await tx.organization.updateMany({
+          where: { id: orgId, seatsReserved: { gt: 0 } },
+          data: { seatsReserved: { decrement: 1 } },
+        });
+      }
+    }
+
+    const reserved = await tx.organization.updateMany({
+      where: { id: orgId, seatsReserved: { lt: organization.seatLimit } },
+      data: { seatsReserved: { increment: 1 } },
+    });
+    if (reserved.count !== 1) {
+      throw new Error('Workspace seat limit reached');
+    }
+
+    return tx.orgInvitation.create({
+      data: {
+        orgId,
+        email: email.toLowerCase().trim(),
+        role,
+        token,
+        invitedBy,
+        expiresAt: new Date(Date.now() + INVITE_EXPIRY_DAYS * 24 * 60 * 60 * 1000),
+        seatReserved: true,
+      },
+    });
   });
 
   return {
@@ -280,9 +320,19 @@ export async function revokeInvitation(invitationId: string, revokedBy: string):
     throw new Error('Only organization owners and admins can revoke invitations');
   }
 
-  // Delete the invitation (or soft-delete by setting expiresAt to now)
-  await db.orgInvitation.delete({
-    where: { id: invitationId },
+  // Release a pending seat reservation exactly once, then remove the invite.
+  await db.$transaction(async (tx) => {
+    const released = await tx.orgInvitation.updateMany({
+      where: { id: invitationId, acceptedAt: null, seatReserved: true },
+      data: { seatReserved: false },
+    });
+    if (released.count === 1) {
+      await tx.organization.updateMany({
+        where: { id: invitation.orgId, seatsReserved: { gt: 0 } },
+        data: { seatsReserved: { decrement: 1 } },
+      });
+    }
+    await tx.orgInvitation.delete({ where: { id: invitationId } });
   });
 }
 
@@ -350,33 +400,46 @@ export async function acceptInvitation(token: string, userId: string): Promise<I
     throw new Error('Invitation has expired');
   }
 
-  // Check if user is already a member
-  const existingMember = await db.orgMember.findFirst({
-    where: { orgId: invitation.orgId, userId },
-  });
-  if (existingMember) {
-    throw new Error('You are already a member of this organization');
-  }
+  const updated = await db.$transaction(async (tx) => {
+    const activeMembership = await tx.orgMember.findFirst({
+      where: { userId, status: 'active' },
+    });
+    if (activeMembership) {
+      throw new Error('You already belong to an organization');
+    }
 
-  // Add user as org member
-  await db.orgMember.create({
-    data: {
-      orgId: invitation.orgId,
-      userId,
-      role: invitation.role,
-    },
-  });
+    const claimed = await tx.orgInvitation.updateMany({
+      where: {
+        id: invitation.id,
+        acceptedAt: null,
+        expiresAt: { gt: new Date() },
+        seatReserved: true,
+      },
+      data: { acceptedAt: new Date(), seatReserved: false },
+    });
+    if (claimed.count !== 1) {
+      throw new Error('Invitation is no longer valid or its seat reservation was released');
+    }
 
-  // Update invitation as accepted
-  const updated = await db.orgInvitation.update({
-    where: { id: invitation.id },
-    data: { acceptedAt: new Date() },
-  });
+    const priorMembership = await tx.orgMember.findUnique({
+      where: { orgId_userId: { orgId: invitation.orgId, userId } },
+    });
+    if (priorMembership) {
+      if (priorMembership.status !== 'deactivated') {
+        throw new Error('You are already a member of this organization');
+      }
+      await tx.orgMember.update({
+        where: { id: priorMembership.id },
+        data: { role: invitation.role, status: 'active', joinedAt: new Date() },
+      });
+    } else {
+      await tx.orgMember.create({
+        data: { orgId: invitation.orgId, userId, role: invitation.role, status: 'active' },
+      });
+    }
 
-  // Update user's orgId
-  await db.user.update({
-    where: { id: userId },
-    data: { orgId: invitation.orgId },
+    await tx.user.update({ where: { id: userId }, data: { orgId: invitation.orgId } });
+    return tx.orgInvitation.findUniqueOrThrow({ where: { id: invitation.id } });
   });
 
   return formatInvitation(updated);
