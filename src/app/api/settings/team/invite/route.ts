@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser } from '@/lib/auth';
 import { db } from '@/lib/db';
 import crypto from 'crypto';
+import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
 
 export async function GET(request: NextRequest) {
   try {
@@ -124,6 +125,7 @@ export async function POST(request: NextRequest) {
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
     const invitation = await db.$transaction(async (tx) => {
+      await assertActiveWorkspaceAdmin(tx, orgId, authUser.id);
       const organization = await tx.organization.findUnique({
         where: { id: orgId },
         select: { id: true, seatLimit: true },
@@ -182,6 +184,9 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
+    if (error instanceof Error && error.message === 'WORKSPACE_ADMIN_REQUIRED') {
+      return NextResponse.json({ error: 'Only active workspace owners and admins can send invitations' }, { status: 403 });
+    }
     if (error instanceof Error && error.message === 'WORKSPACE_SEAT_LIMIT_REACHED') {
       return NextResponse.json({ error: 'Workspace seat limit reached', code: 'WORKSPACE_SEAT_LIMIT_REACHED' }, { status: 409 });
     }
