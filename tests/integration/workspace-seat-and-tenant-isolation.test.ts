@@ -8,8 +8,8 @@ import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
 import { reserveWorkspaceSeat } from '@/lib/workspace-seat-service';
 
 describe('workspace seat and tenant isolation (real SQLite)', () => {
-  let prisma: PrismaClient;
-  let isolatedDir: string;
+  let prisma!: PrismaClient;
+  let isolatedDir: string | undefined;
 
   beforeAll(() => {
     isolatedDir = mkdtempSync(join(tmpdir(), 'aqos-workspace-phase1-'));
@@ -34,7 +34,7 @@ describe('workspace seat and tenant isolation (real SQLite)', () => {
   }, 120_000);
 
   afterAll(async () => {
-    await prisma?.$disconnect();
+    if (prisma) await prisma.$disconnect();
     if (isolatedDir) rmSync(isolatedDir, { recursive: true, force: true });
   });
 
@@ -97,11 +97,11 @@ describe('workspace seat and tenant isolation (real SQLite)', () => {
         name: 'Tenant Isolation User',
       },
     });
-    await prisma.organization.createMany({
-      data: [
-        { id: 'tenant-workspace-a', name: 'Workspace A', ownerId: 'owner-a' },
-        { id: 'tenant-workspace-b', name: 'Workspace B', ownerId: 'owner-b' },
-      ],
+    await prisma.organization.create({
+      data: { id: 'tenant-workspace-a', name: 'Workspace A', ownerId: 'owner-a' },
+    });
+    await prisma.organization.create({
+      data: { id: 'tenant-workspace-b', name: 'Workspace B', ownerId: 'owner-b' },
     });
     await prisma.orgMember.create({
       data: {
