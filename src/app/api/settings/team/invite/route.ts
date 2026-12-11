@@ -67,20 +67,13 @@ export async function POST(request: NextRequest) {
     if (!orgId) {
       return NextResponse.json({ error: 'You are not part of an organization' }, { status: 403 });
     }
-    if (typeof email !== 'string' || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email.trim())) {
+    if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       return NextResponse.json({ error: 'A valid email address is required' }, { status: 400 });
     }
     if (typeof role !== 'string' || !['admin', 'member', 'viewer'].includes(role)) {
       return NextResponse.json({ error: 'Valid role is required (admin, member, viewer)' }, { status: 400 });
     }
     const normalizedEmail = email.trim().toLowerCase();
-
-    if (!normalizedEmail || !role) {
-      return NextResponse.json(
-        { error: 'Email, role, and orgId are required' },
-        { status: 400 }
-      );
-    }
 
     // Verify the user belongs to this org
     const membership = await db.orgMember.findFirst({
@@ -106,7 +99,7 @@ export async function POST(request: NextRequest) {
     const existingInvitation = await db.orgInvitation.findFirst({
       where: {
         orgId,
-        email,
+        email: normalizedEmail,
         acceptedAt: null,
         expiresAt: { gt: new Date() },
       },
