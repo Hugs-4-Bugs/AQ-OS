@@ -7,6 +7,7 @@ import { db } from '@/lib/db';
 import crypto from 'crypto';
 import { assertInvitationRecipient } from '@/lib/invitation-recipient-guard';
 import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
+import { reserveWorkspaceSeat } from '@/lib/workspace-seat-service';
 
 // ─── Types ───────────────────────────────────────────────────────
 
@@ -155,13 +156,7 @@ export async function createInvitation(input: CreateInvitationInput): Promise<In
       }
     }
 
-    const reserved = await tx.organization.updateMany({
-      where: { id: orgId, seatLimit: organization.seatLimit, seatsReserved: { lt: organization.seatLimit } },
-      data: { seatsReserved: { increment: 1 } },
-    });
-    if (reserved.count !== 1) {
-      throw new Error('Workspace seat limit reached');
-    }
+    await reserveWorkspaceSeat(tx, orgId, organization.seatLimit);
 
     return tx.orgInvitation.create({
       data: {
