@@ -188,7 +188,10 @@ export async function POST(
       if (error.message === 'INVITATION_EMAIL_MISMATCH' || error.message === 'INVITATION_EMAIL_NOT_VERIFIED') {
         return NextResponse.json({ error: 'The signed-in account must have a verified email matching the invitation recipient' }, { status: 403 });
       }
-      if (error.message === 'INVITATION_ACCEPTING_USER_NOT_FOUND') {
+      if (error.message === 'INVALID_INVITATION_ROLE') {
+        return NextResponse.json({ error: 'Invitation contains an invalid workspace role' }, { status: 409 });
+      }
+            if (error.message === 'INVITATION_ACCEPTING_USER_NOT_FOUND') {
         return NextResponse.json({ error: 'Authenticated account not found' }, { status: 401 });
       }
       if (error.message.includes('not found') || error.message.includes('already') || error.message.includes('expired') || error.message.includes('Only organization') || error.message.includes('Cannot')) {
