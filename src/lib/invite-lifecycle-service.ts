@@ -448,6 +448,10 @@ export async function acceptInvitation(token: string, userId: string): Promise<I
   if (!invitation) {
     throw new Error('Invalid invitation token');
   }
+  // Reject legacy/poisoned invitations created before role allowlisting.
+  if (!['admin', 'member', 'viewer'].includes(invitation.role)) {
+    throw new Error('INVALID_INVITATION_ROLE');
+  }
 
   if (invitation.acceptedAt) {
     throw new Error('Invitation has already been accepted');
