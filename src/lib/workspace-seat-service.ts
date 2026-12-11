@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { db } from '@/lib/db';
 import { getFeatureLimit, type PlanType } from '@/lib/entitlement-service';
 
@@ -23,4 +24,31 @@ export async function syncWorkspaceSeatLimitForOwner(
   });
 
   return result.count;
+}
+
+
+type WorkspaceSeatClient = Pick<Prisma.TransactionClient, 'organization'>;
+
+/**
+ * Atomically reserve one seat using the seat cap read in this transaction.
+ * Including seatLimit in the predicate prevents a stale pre-read from
+ * reserving capacity after a concurrent plan downgrade.
+ */
+export async function reserveWorkspaceSeat(
+  client: WorkspaceSeatClient,
+  orgId: string,
+  expectedSeatLimit: number,
+): Promise<void> {
+  const result = await client.organization.updateMany({
+    where: {
+      id: orgId,
+      seatLimit: expectedSeatLimit,
+      seatsReserved: { lt: expectedSeatLimit },
+    },
+    data: { seatsReserved: { increment: 1 } },
+  });
+
+  if (result.count !== 1) {
+    throw new Error('WORKSPACE_SEAT_LIMIT_REACHED');
+  }
 }
