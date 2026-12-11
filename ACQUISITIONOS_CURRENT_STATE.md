@@ -215,3 +215,51 @@ Forward-only implementation on top of the verified codebase (no rollback, no res
 - The immediately preceding implementation source head was `64ac3041695ad2a0a859394e8af03b483ef0c652`.
 - No Actions run is associated with the latest head yet. The safe invitation presenter test is added but not executed.
 - Phase 1 remains **IN PROGRESS / NOT VERIFIED**. Do not pull this branch into the local Mac checkout until the user explicitly asks for the first local verification pass.
+
+
+---
+
+## UPDATE 2026-12-11 — Phase 1 workspace security and verification checkpoint
+
+The historical sections above describe earlier product snapshots. For the current Phase 1 implementation, use the exact branch/head and evidence below rather than the older 2026-10-04 test summary.
+
+### Current branch and verification
+
+- Branch: `test`
+- Exact source head: `563cc2d97e353ad11a3b4d3116a30d1cabb2693c`
+- PR #160: draft, not merged: https://github.com/Hugs-4-Bugs/AQ-OS/pull/160
+- Exact-head CI run #48722540627: **SUCCESS**: https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/48722540627
+- Passed: TypeScript, ESLint, production build, complete Vitest suite, migration fixture apply/rollback, GitGuardian.
+- Local Mac checkout and production database were not accessed or changed by the GitHub operations.
+
+### Phase 1 implementation added or hardened
+
+1. Active persisted membership is required for workspace/team reads.
+2. Admin/owner membership is revalidated and conditionally written inside protected transactions to serialize against concurrent demotion/deactivation.
+3. Invitation creation, revocation, role changes and member lifecycle mutations use transactional authorization.
+4. Seat reservation is centralized in `src/lib/workspace-seat-service.ts`. The atomic update checks both the expected seat limit and current reservation count, rejecting stale reads after plan changes.
+5. Workspace seat limits synchronize with the owner's effective subscription plan on payment activation, scheduled plan changes, trial expiry, refunds and subscription expiry. Existing active members and already-reserved invitations are grandfathered; new reservations/reactivations must fit the current cap.
+6. Invitation bearer tokens are omitted from general API responses, including create, accept and role-change responses.
+7. Legacy invitation creation accepts only `admin`, `member`, or `viewer`; acceptance rejects older invitations containing an invalid privileged role.
+8. Owner and self-membership protections are rechecked inside member mutation transactions.
+9. Actor-attributed audit events cover invitation creation, acceptance, resend, revocation, role changes, member updates and deactivation.
+
+### Verification evidence
+
+- `tests/integration/workspace-seat-and-tenant-isolation.test.ts` uses a unique temporary SQLite database and proves:
+  - only one concurrent reservation consumes the final seat;
+  - a stale seat-limit read cannot reserve after a downgrade;
+  - an admin in Workspace B cannot authorize Workspace A.
+- `scripts/verify-workspace-seat-migration.sh` applies the committed migration SQL to a disposable pre-migration fixture, verifies plan/seat backfills and tests reverse-schema rollback while preserving original rows.
+- Full Vitest suite and all CI jobs passed on the exact source head above.
+
+### Remaining Phase 1 blockers
+
+- Full tenant isolation review across every workspace-scoped resource, API key, export, analytics and file route is not complete.
+- Membership transition and seat-counter invariant coverage is not exhaustive.
+- Audit events are emitted after mutations in several routes; atomic audit/business-transaction guarantees are not yet proven everywhere.
+- Migration fixture success is not a production migration rehearsal or restore drill.
+- SQLite concurrency tests do not prove PostgreSQL concurrency behavior.
+- Local Mac branch checkout, local migration rehearsal and signed-in two-user browser verification remain pending.
+
+**Phase 1 remains IN PROGRESS. Phase 2 must not start. PR #160 must not be merged until the remaining gates are explicitly accepted.**
