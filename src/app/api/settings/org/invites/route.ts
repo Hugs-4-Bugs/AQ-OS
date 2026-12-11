@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { createInvitation, listOrgInvitations, sendInviteEmail, type InviteRole } from '@/lib/invite-lifecycle-service';
+import { toSafeWorkspaceInvitation } from '@/lib/workspace-invitation-presenter';
 
 // ═══════════════════════════════════════════════════════════════════
 // GET /api/settings/org/invites — List all org invitations
@@ -118,7 +119,7 @@ export async function POST(request: NextRequest) {
       // Continue even if email fails — invitation is still created
     }
 
-    return NextResponse.json({ invitation }, { status: 201 });
+    return NextResponse.json({ invitation: toSafeWorkspaceInvitation(invitation) }, { status: 201 });
   } catch (error) {
     if (error instanceof Error) {
       if (error.message === 'WORKSPACE_ADMIN_REQUIRED') {
