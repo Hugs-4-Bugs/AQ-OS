@@ -3,6 +3,7 @@ import { getAuthUser } from '@/lib/auth';
 import { db } from '@/lib/db';
 import crypto from 'crypto';
 import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
+import { reserveWorkspaceSeat } from '@/lib/workspace-seat-service';
 
 export async function GET(request: NextRequest) {
   try {
@@ -160,11 +161,7 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      const reserved = await tx.organization.updateMany({
-        where: { id: orgId, seatLimit: organization.seatLimit, seatsReserved: { lt: organization.seatLimit } },
-        data: { seatsReserved: { increment: 1 } },
-      });
-      if (reserved.count !== 1) throw new Error('WORKSPACE_SEAT_LIMIT_REACHED');
+      await reserveWorkspaceSeat(tx, orgId, organization.seatLimit);
 
       return tx.orgInvitation.create({
         data: { orgId, email: email.toLowerCase().trim(), role, token, invitedBy: authUser.id, expiresAt, seatReserved: true },
