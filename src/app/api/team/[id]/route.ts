@@ -7,7 +7,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
-import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
+import { assertActiveWorkspaceAdmin, assertWorkspaceMemberCanBeManaged } from '@/lib/workspace-access-guard';
 import { reserveWorkspaceSeat } from '@/lib/workspace-seat-service';
 import { logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
 
@@ -62,8 +62,7 @@ export async function PATCH(
         await assertActiveWorkspaceAdmin(tx, user.orgId!, user.id);
         const current = await tx.orgMember.findFirst({ where: { id, orgId: user.orgId! } });
         if (!current) throw new Error('TEAM_MEMBER_NOT_FOUND');
-        if (current.role === 'owner') throw new Error('WORKSPACE_OWNER_PROTECTED');
-        if (current.userId === user.id) throw new Error('WORKSPACE_SELF_MANAGEMENT_FORBIDDEN');
+        assertWorkspaceMemberCanBeManaged(current, user.id);
 
         if (status === 'active' && current.status !== 'active') {
           const otherActiveMembership = await tx.orgMember.findFirst({
