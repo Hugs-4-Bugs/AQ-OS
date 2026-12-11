@@ -202,6 +202,7 @@ export async function POST(request: NextRequest) {
         const reserved = await tx.organization.updateMany({
           where: {
             id: organization.id,
+            seatLimit: organization.seatLimit,
             seatsReserved: { lt: organization.seatLimit },
           },
           data: { seatsReserved: { increment: 1 } },
