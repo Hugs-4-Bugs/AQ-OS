@@ -64,7 +64,18 @@ export async function POST(request: NextRequest) {
     const { email, role } = body;
     const orgId = authUser.orgId;
 
-    if (!email || !role || !orgId) {
+    if (!orgId) {
+      return NextResponse.json({ error: 'You are not part of an organization' }, { status: 403 });
+    }
+    if (typeof email !== 'string' || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email.trim())) {
+      return NextResponse.json({ error: 'A valid email address is required' }, { status: 400 });
+    }
+    if (typeof role !== 'string' || !['admin', 'member', 'viewer'].includes(role)) {
+      return NextResponse.json({ error: 'Valid role is required (admin, member, viewer)' }, { status: 400 });
+    }
+    const normalizedEmail = email.trim().toLowerCase();
+
+    if (!normalizedEmail || !role) {
       return NextResponse.json(
         { error: 'Email, role, and orgId are required' },
         { status: 400 }
@@ -110,7 +121,7 @@ export async function POST(request: NextRequest) {
 
     // Check if user is already a member
     const existingMember = await db.user.findUnique({
-      where: { email },
+      where: { email: normalizedEmail },
       include: { organizations: { where: { orgId, status: { in: ['active', 'suspended'] } } } },
     });
 
@@ -164,7 +175,7 @@ export async function POST(request: NextRequest) {
       await reserveWorkspaceSeat(tx, orgId, organization.seatLimit);
 
       return tx.orgInvitation.create({
-        data: { orgId, email: email.toLowerCase().trim(), role, token, invitedBy: authUser.id, expiresAt, seatReserved: true },
+        data: { orgId, email: normalizedEmail, role, token, invitedBy: authUser.id, expiresAt, seatReserved: true },
       });
     });
 
