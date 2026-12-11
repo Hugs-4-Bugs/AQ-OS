@@ -40,3 +40,20 @@ export async function assertActiveWorkspaceAdmin(
 
   return { role: membership.role };
 }
+
+
+/**
+ * Protect the immutable workspace-owner invariant and prevent self-management.
+ * Call this again against the target membership read inside the mutation tx.
+ */
+export function assertWorkspaceMemberCanBeManaged(
+  member: { role: string; userId: string },
+  actorUserId: string,
+): void {
+  if (member.role === 'owner') {
+    throw new Error('WORKSPACE_OWNER_PROTECTED');
+  }
+  if (member.userId === actorUserId) {
+    throw new Error('WORKSPACE_SELF_MANAGEMENT_FORBIDDEN');
+  }
+}
