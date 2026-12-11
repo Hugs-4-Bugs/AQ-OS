@@ -7,6 +7,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
+import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
 
 /** PATCH /api/team/[id] — Update a member role or lifecycle status */
 export async function PATCH(
@@ -56,6 +57,7 @@ export async function PATCH(
       }
 
       const updated = await db.$transaction(async (tx) => {
+        await assertActiveWorkspaceAdmin(tx, user.orgId!, user.id);
         const current = await tx.orgMember.findFirst({ where: { id, orgId: user.orgId! } });
         if (!current) throw new Error('TEAM_MEMBER_NOT_FOUND');
 
@@ -117,6 +119,9 @@ export async function PATCH(
         },
       });
     } catch (error) {
+      if (error instanceof Error && error.message === 'WORKSPACE_ADMIN_REQUIRED') {
+        return NextResponse.json({ error: 'Only active workspace owners and admins can manage members' }, { status: 403 });
+      }
       if (error instanceof Error && error.message === 'WORKSPACE_SEAT_LIMIT_REACHED') {
         return NextResponse.json({ error: 'Workspace seat limit reached', code: 'WORKSPACE_SEAT_LIMIT_REACHED' }, { status: 409 });
       }
@@ -187,6 +192,7 @@ export async function DELETE(
       // Soft-deactivate the membership so its audit/history remains intact.
       // Release exactly one occupied seat only when the row was active.
       const changed = await db.$transaction(async (tx) => {
+        await assertActiveWorkspaceAdmin(tx, user.orgId!, user.id);
         const deactivated = await tx.orgMember.updateMany({
           where: { id, orgId: user.orgId!, status: 'active' },
           data: { status: 'deactivated' },
@@ -212,6 +218,9 @@ export async function DELETE(
         message: 'Team member deactivated and workspace seat released',
       });
     } catch (error) {
+      if (error instanceof Error && error.message === 'WORKSPACE_ADMIN_REQUIRED') {
+        return NextResponse.json({ error: 'Only active workspace owners and admins can manage members' }, { status: 403 });
+      }
       console.error('Error removing team member:', error);
       return NextResponse.json(
         { error: 'Failed to remove team member' },
