@@ -17,6 +17,7 @@ import { db } from '@/lib/db';
 import { confirmPaymentAndActivate } from '@/lib/subscription-service';
 import { logPaymentEvent, logSubscriptionEvent, logCreditEvent } from '@/lib/billing-audit';
 import { PLAN_CREDITS, type PlanType } from '@/lib/entitlement-service';
+import { syncWorkspaceSeatLimitForOwner } from '@/lib/workspace-seat-service';
 import { incrementCouponUsage } from '@/lib/coupon-service';
 import { resetMonthlyCredits } from '@/lib/credit-service';
 import { generateInvoicePdf } from '@/lib/invoice-pdf-service';
@@ -765,6 +766,7 @@ export async function POST(request: Request) {
           data: { plan: newPlan, creditsMonthly: planCredits },
         });
       }
+      await syncWorkspaceSeatLimitForOwner(subscription.userId, newPlan);
 
       // Notify user when subscription is scheduled for cancellation
       if (typeof stripeSub.cancel_at_period_end === 'boolean') {
@@ -855,6 +857,8 @@ export async function POST(request: Request) {
           rolloverCredits: 0,
         },
       });
+      await syncWorkspaceSeatLimitForOwner(subscription.userId, 'free');
+      await syncWorkspaceSeatLimitForOwner(order.userId, 'free');
 
       // Create credit ledger entry
       await db.creditsLedger.create({
