@@ -9,6 +9,7 @@ import { withAuth } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
 import crypto from 'crypto';
 import { toSafeWorkspaceInvitation } from '@/lib/workspace-invitation-presenter';
+import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
 
 /** GET /api/team — List organization members and pending invitations */
 export async function GET(request: NextRequest) {
@@ -152,6 +153,10 @@ export async function POST(request: NextRequest) {
       // reservation and invitation write share one transaction, so a failed
       // invitation insert cannot leak capacity.
       const invitation = await db.$transaction(async (tx) => {
+        // Revalidate authorization in the same transaction as seat reservation
+        // and invitation creation to close the pre-check/write race.
+        await assertActiveWorkspaceAdmin(tx, user.orgId!, user.id);
+
         const organization = await tx.organization.findUnique({
           where: { id: user.orgId! },
           select: { id: true, seatLimit: true },
@@ -227,6 +232,9 @@ export async function POST(request: NextRequest) {
         },
       }, { status: 201 });
     } catch (error) {
+      if (error instanceof Error && error.message === 'WORKSPACE_ADMIN_REQUIRED') {
+        return NextResponse.json({ error: 'Only active workspace owners and admins can invite members' }, { status: 403 });
+      }
       if (error instanceof Error && error.message === 'WORKSPACE_SEAT_LIMIT_REACHED') {
         return NextResponse.json(
           { error: 'Workspace seat limit reached. Upgrade the workspace plan or release an unused seat.', code: 'WORKSPACE_SEAT_LIMIT_REACHED' },
