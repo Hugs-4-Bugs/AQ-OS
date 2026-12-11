@@ -213,8 +213,7 @@ export async function DELETE(
         await assertActiveWorkspaceAdmin(tx, user.orgId!, user.id);
         const current = await tx.orgMember.findFirst({ where: { id, orgId: user.orgId! } });
         if (!current) throw new Error('TEAM_MEMBER_NOT_FOUND');
-        if (current.role === 'owner') throw new Error('WORKSPACE_OWNER_PROTECTED');
-        if (current.userId === user.id) throw new Error('WORKSPACE_SELF_MANAGEMENT_FORBIDDEN');
+        assertWorkspaceMemberCanBeManaged(current, user.id);
 
         const deactivated = await tx.orgMember.updateMany({
           where: { id, orgId: user.orgId!, status: 'active', role: { not: 'owner' } },
