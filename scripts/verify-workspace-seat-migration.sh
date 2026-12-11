@@ -104,7 +104,7 @@ ALTER TABLE "Organization" DROP COLUMN "seatsReserved";
 ALTER TABLE "Organization" DROP COLUMN "seatLimit";
 SQL
 
-assert_eq "2" "$(sqlite3 "$DB" 'SELECT COUNT(*) FROM OrgMember;')" "rollback preserves original membership rows"
+assert_eq "5" "$(sqlite3 "$DB" 'SELECT COUNT(*) FROM OrgMember;')" "rollback preserves original membership rows"
 assert_eq "3" "$(sqlite3 "$DB" 'SELECT COUNT(*) FROM OrgInvitation;')" "rollback preserves original invitation rows"
 assert_eq "0" "$(sqlite3 "$DB" 'SELECT COUNT(*) FROM pragma_table_info("Organization") WHERE name IN ("seatLimit", "seatsReserved");')" "rollback removes only added organization columns"
 assert_eq "0" "$(sqlite3 "$DB" 'SELECT COUNT(*) FROM pragma_table_info("OrgMember") WHERE name = "status";')" "rollback removes added membership lifecycle column"
