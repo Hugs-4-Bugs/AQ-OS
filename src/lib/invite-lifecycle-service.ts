@@ -6,6 +6,7 @@
 import { db } from '@/lib/db';
 import crypto from 'crypto';
 import { assertInvitationRecipient } from '@/lib/invitation-recipient-guard';
+import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
 
 // ─── Types ───────────────────────────────────────────────────────
 
@@ -113,6 +114,8 @@ export async function createInvitation(input: CreateInvitationInput): Promise<In
   // Reserve capacity and create the invitation atomically. Pending invites
   // consume seats so concurrent invitations cannot exceed the workspace cap.
   const invitation = await db.$transaction(async (tx) => {
+    await assertActiveWorkspaceAdmin(tx, orgId, invitedBy);
+
     const organization = await tx.organization.findUnique({
       where: { id: orgId },
       select: { id: true, seatLimit: true },
@@ -376,6 +379,8 @@ export async function revokeInvitation(invitationId: string, revokedBy: string):
 
   // Release a pending seat reservation exactly once, then remove the invite.
   await db.$transaction(async (tx) => {
+    await assertActiveWorkspaceAdmin(tx, invitation.orgId, revokedBy);
+
     const released = await tx.orgInvitation.updateMany({
       where: { id: invitationId, acceptedAt: null, seatReserved: true },
       data: { seatReserved: false },
@@ -426,9 +431,12 @@ export async function changeInviteRole(
     throw new Error('Only organization owners and admins can change invitation roles');
   }
 
-  const updated = await db.orgInvitation.update({
-    where: { id: invitationId },
-    data: { role: newRole },
+  const updated = await db.$transaction(async (tx) => {
+    await assertActiveWorkspaceAdmin(tx, invitation.orgId, changedBy);
+    return tx.orgInvitation.update({
+      where: { id: invitationId },
+      data: { role: newRole },
+    });
   });
 
   return formatInvitation(updated);
