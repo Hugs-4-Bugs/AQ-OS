@@ -156,7 +156,7 @@ export async function createInvitation(input: CreateInvitationInput): Promise<In
     }
 
     const reserved = await tx.organization.updateMany({
-      where: { id: orgId, seatsReserved: { lt: organization.seatLimit } },
+      where: { id: orgId, seatLimit: organization.seatLimit, seatsReserved: { lt: organization.seatLimit } },
       data: { seatsReserved: { increment: 1 } },
     });
     if (reserved.count !== 1) {
