@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
 import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
+import { logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
 
 /** PATCH /api/team/[id] — Update a member role or lifecycle status */
 export async function PATCH(
@@ -105,6 +106,16 @@ export async function PATCH(
           await tx.user.updateMany({ where: { id: current.userId, orgId: user.orgId }, data: { orgId: null } });
         }
         return result;
+      });
+
+      await logAuthEvent({
+        userId: user.id,
+        action: 'workspace_member_updated',
+        details: JSON.stringify({ orgId: user.orgId, membershipId: updated.id, targetUserId: updated.userId, role: updated.role, status: updated.status }),
+        ipAddress: getClientIp(request),
+        userAgent: getUserAgent(request),
+        resource: 'org_member',
+        resourceId: updated.id,
       });
 
       return NextResponse.json({
@@ -213,6 +224,16 @@ export async function DELETE(
       if (!changed) {
         return NextResponse.json({ error: 'Team membership is no longer active' }, { status: 409 });
       }
+
+      await logAuthEvent({
+        userId: user.id,
+        action: 'workspace_member_deactivated',
+        details: JSON.stringify({ orgId: user.orgId, membershipId: id, targetUserId: member.userId }),
+        ipAddress: getClientIp(request),
+        userAgent: getUserAgent(request),
+        resource: 'org_member',
+        resourceId: id,
+      });
 
       return NextResponse.json({
         message: 'Team member deactivated and workspace seat released',
