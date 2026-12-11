@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const updateMany = vi.fn();
+const { updateMany } = vi.hoisted(() => ({ updateMany: vi.fn() }));
 
 vi.mock('@/lib/db', () => ({
   db: {
