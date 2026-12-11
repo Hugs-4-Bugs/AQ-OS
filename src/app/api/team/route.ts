@@ -226,7 +226,6 @@ export async function POST(request: NextRequest) {
           id: invitation.id,
           email: invitation.email,
           role: invitation.role,
-          token: invitation.token,
           createdAt: invitation.createdAt,
           expiresAt: invitation.expiresAt,
         },
