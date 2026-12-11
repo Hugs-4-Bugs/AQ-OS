@@ -150,6 +150,9 @@ export async function POST(
         role: invitation.role,
       });
     } catch (error) {
+      if (error instanceof Error && error.message === 'INVALID_INVITATION_ROLE') {
+        return NextResponse.json({ error: 'Invitation contains an invalid workspace role' }, { status: 409 });
+      }
       console.error('Error accepting invitation:', error);
       return NextResponse.json(
         { error: 'Failed to accept invitation' },
