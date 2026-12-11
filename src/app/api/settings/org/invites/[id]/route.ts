@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAuthUser } from '@/lib/auth';
+import { getAuthUser, logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { revokeInvitation, changeInviteRole, sendInviteEmail, acceptInvitation, type InviteRole } from '@/lib/invite-lifecycle-service';
 import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
@@ -122,12 +122,14 @@ export async function POST(
         }
 
         const invitation = await acceptInvitation(token, authUser.id);
+        await logAuthEvent({ userId: authUser.id, action: 'workspace_invitation_accepted', details: JSON.stringify({ orgId: invitation.orgId, invitationId: invitation.id }), ipAddress: getClientIp(request), userAgent: getUserAgent(request), resource: 'org_invitation', resourceId: invitation.id });
         return NextResponse.json({ invitation: toSafeWorkspaceInvitation(invitation), message: 'Invitation accepted successfully' });
       }
 
       case 'revoke': {
         // Admin/owner revoking the invitation
         await revokeInvitation(id, authUser.id);
+        await logAuthEvent({ userId: authUser.id, action: 'workspace_invitation_revoked', details: JSON.stringify({ invitationId: id }), ipAddress: getClientIp(request), userAgent: getUserAgent(request), resource: 'org_invitation', resourceId: id });
         return NextResponse.json({ message: 'Invitation revoked successfully' });
       }
 
@@ -153,6 +155,7 @@ export async function POST(
             return NextResponse.json({ error: 'Not authorized' }, { status: 403 });
           }
           const result = await sendInviteEmail(id);
+          await logAuthEvent({ userId: authUser.id, action: 'workspace_invitation_resent', details: JSON.stringify({ invitationId: id, orgId: invitation.orgId }), ipAddress: getClientIp(request), userAgent: getUserAgent(request), resource: 'org_invitation', resourceId: id });
           return NextResponse.json({ message: 'Invitation resent successfully', sent: result.sent });
         } catch (e) {
           return NextResponse.json(
@@ -170,6 +173,7 @@ export async function POST(
         }
 
         const invitation = await changeInviteRole(id, newRole, authUser.id);
+        await logAuthEvent({ userId: authUser.id, action: 'workspace_invitation_role_changed', details: JSON.stringify({ invitationId: id, role: newRole }), ipAddress: getClientIp(request), userAgent: getUserAgent(request), resource: 'org_invitation', resourceId: id });
         return NextResponse.json({ invitation: toSafeWorkspaceInvitation(invitation), message: `Role changed to ${newRole}` });
       }
 
@@ -251,6 +255,7 @@ export async function DELETE(
       await tx.orgInvitation.delete({ where: { id } });
     });
 
+    await logAuthEvent({ userId: authUser.id, action: 'workspace_invitation_deleted', details: JSON.stringify({ invitationId: id, orgId: invitation.orgId }), ipAddress: getClientIp(request), userAgent: getUserAgent(request), resource: 'org_invitation', resourceId: id });
     return NextResponse.json({ message: 'Invitation deleted successfully' });
   } catch (error) {
     if (error instanceof Error && error.message === 'WORKSPACE_ADMIN_REQUIRED') {
