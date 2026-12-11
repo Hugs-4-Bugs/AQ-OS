@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { revokeInvitation, changeInviteRole, sendInviteEmail, acceptInvitation, type InviteRole } from '@/lib/invite-lifecycle-service';
+import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
 
 // ═══════════════════════════════════════════════════════════════════
 // GET /api/settings/org/invites/[id] — Get invitation details
@@ -235,6 +236,7 @@ export async function DELETE(
     }
 
     await db.$transaction(async (tx) => {
+      await assertActiveWorkspaceAdmin(tx, invitation.orgId, authUser.id);
       const released = await tx.orgInvitation.updateMany({
         where: { id, acceptedAt: null, seatReserved: true },
         data: { seatReserved: false },
@@ -250,6 +252,9 @@ export async function DELETE(
 
     return NextResponse.json({ message: 'Invitation deleted successfully' });
   } catch (error) {
+    if (error instanceof Error && error.message === 'WORKSPACE_ADMIN_REQUIRED') {
+      return NextResponse.json({ error: 'Only active workspace owners and admins can delete invitations' }, { status: 403 });
+    }
     console.error('Delete invitation error:', error);
     return NextResponse.json(
       { error: 'Failed to delete invitation' },
