@@ -636,6 +636,7 @@ export async function POST(request: Request) {
             rolloverCredits: 0,
           },
         });
+        await syncWorkspaceSeatLimitForOwner(order.userId, 'free');
 
         // Create credit ledger entry with correct credit amount (not monetary)
         await db.creditsLedger.create({
@@ -858,7 +859,6 @@ export async function POST(request: Request) {
         },
       });
       await syncWorkspaceSeatLimitForOwner(subscription.userId, 'free');
-      await syncWorkspaceSeatLimitForOwner(order.userId, 'free');
 
       // Create credit ledger entry
       await db.creditsLedger.create({
@@ -1143,6 +1143,7 @@ export async function POST(request: Request) {
                 rolloverCredits: 0,
               },
             });
+            await syncWorkspaceSeatLimitForOwner(order.userId, 'free');
 
             // Create credit ledger entry
             const planCreditsGranted = PLAN_CREDITS[order.plan as PlanType] || 0;
