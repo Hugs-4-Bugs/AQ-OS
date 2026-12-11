@@ -88,6 +88,14 @@ export async function POST(request: NextRequest) {
     // one transaction. A conditional update prevents replay/concurrent
     // acceptance from creating duplicate memberships.
     const result = await db.$transaction(async (tx) => {
+      // Re-check verification inside the acceptance transaction so a change
+      // to account verification cannot race the membership/seat mutation.
+      const transactionUser = await tx.user.findUnique({
+        where: { id: user.id },
+        select: { email: true, emailVerified: true },
+      });
+      assertInvitationRecipient(transactionUser, invitation.email);
+
       const activeMembership = await tx.orgMember.findFirst({
         where: { userId: user.id, status: 'active' },
         select: { id: true },
