@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
+import { assertActiveWorkspaceAdmin, assertWorkspaceMemberCanBeManaged } from '@/lib/workspace-access-guard';
 
 describe('assertActiveWorkspaceAdmin', () => {
   it.each(['owner', 'admin'])('accepts an active %s membership', async (role) => {
@@ -64,5 +64,29 @@ describe('assertActiveWorkspaceAdmin concurrency guard', () => {
     await expect(assertActiveWorkspaceAdmin(client as never, 'org-1', 'user-1'))
       .rejects.toThrow('WORKSPACE_ADMIN_REQUIRED');
     expect(client.orgMember.updateMany).toHaveBeenCalledOnce();
+  });
+});
+
+
+describe('assertWorkspaceMemberCanBeManaged', () => {
+  it('allows an ordinary member to be managed by another workspace admin', () => {
+    expect(() => assertWorkspaceMemberCanBeManaged(
+      { role: 'member', userId: 'target-user' },
+      'actor-admin',
+    )).not.toThrow();
+  });
+
+  it('protects the workspace owner even when the caller is an admin', () => {
+    expect(() => assertWorkspaceMemberCanBeManaged(
+      { role: 'owner', userId: 'workspace-owner' },
+      'actor-admin',
+    )).toThrow('WORKSPACE_OWNER_PROTECTED');
+  });
+
+  it('prevents an actor from changing or removing their own membership', () => {
+    expect(() => assertWorkspaceMemberCanBeManaged(
+      { role: 'admin', userId: 'actor-admin' },
+      'actor-admin',
+    )).toThrow('WORKSPACE_SELF_MANAGEMENT_FORBIDDEN');
   });
 });
