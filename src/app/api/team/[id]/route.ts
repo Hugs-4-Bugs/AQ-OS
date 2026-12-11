@@ -255,6 +255,15 @@ export async function DELETE(
       if (error instanceof Error && error.message === 'WORKSPACE_ADMIN_REQUIRED') {
         return NextResponse.json({ error: 'Only active workspace owners and admins can manage members' }, { status: 403 });
       }
+      if (error instanceof Error && error.message === 'WORKSPACE_OWNER_PROTECTED') {
+        return NextResponse.json({ error: 'Cannot change or remove the organization owner' }, { status: 403 });
+      }
+      if (error instanceof Error && error.message === 'WORKSPACE_SELF_MANAGEMENT_FORBIDDEN') {
+        return NextResponse.json({ error: 'Cannot change or remove your own membership' }, { status: 403 });
+      }
+      if (error instanceof Error && error.message === 'TEAM_MEMBER_NOT_FOUND') {
+        return NextResponse.json({ error: 'Team member not found' }, { status: 404 });
+      }
       console.error('Error removing team member:', error);
       return NextResponse.json(
         { error: 'Failed to remove team member' },
