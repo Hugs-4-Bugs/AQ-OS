@@ -16,6 +16,7 @@ import { createHmac, timingSafeEqual } from 'crypto';
 import { confirmPaymentAndActivate } from '@/lib/subscription-service';
 import { logPaymentEvent, logSubscriptionEvent, logCreditEvent } from '@/lib/billing-audit';
 import { PLAN_CREDITS, type PlanType } from '@/lib/entitlement-service';
+import { syncWorkspaceSeatLimitForOwner } from '@/lib/workspace-seat-service';
 import { incrementCouponUsage } from '@/lib/coupon-service';
 import { resetMonthlyCredits } from '@/lib/credit-service';
 import { fulfillCreditAddon, isCreditAddonOrder } from '@/lib/credit-addon-fulfillment';
@@ -560,6 +561,7 @@ export async function POST(request: Request) {
               rolloverCredits: 0,
             },
           });
+          await syncWorkspaceSeatLimitForOwner(order.userId, 'free');
 
           // Create credit ledger entry with correct credit amount (not monetary)
           await db.creditsLedger.create({
@@ -675,6 +677,7 @@ export async function POST(request: Request) {
           rolloverCredits: 0,
         },
       });
+      await syncWorkspaceSeatLimitForOwner(subscription.userId, 'free');
 
       // Create credit ledger entry
       await db.creditsLedger.create({
@@ -938,6 +941,7 @@ export async function POST(request: Request) {
               rolloverCredits: 0,
             },
           });
+          await syncWorkspaceSeatLimitForOwner(subscription.userId, 'free');
 
           await db.creditsLedger.create({
             data: {
