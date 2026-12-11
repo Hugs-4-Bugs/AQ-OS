@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
 import { acceptInvitation } from '@/lib/invite-lifecycle-service';
+import { logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
 
 /** GET /api/team/invite/[token] — Get invitation details (public) */
 export async function GET(
@@ -141,6 +142,7 @@ export async function POST(
       // Use the shared acceptance service so all invitation entry points
       // enforce the same email, seat-reservation, replay and membership rules.
       await acceptInvitation(token, user.id);
+      await logAuthEvent({ userId: user.id, action: 'workspace_invitation_accepted', details: JSON.stringify({ orgId: invitation.orgId, invitationId: invitation.id }), ipAddress: getClientIp(request), userAgent: getUserAgent(request), resource: 'org_invitation', resourceId: invitation.id });
 
       return NextResponse.json({
         message: 'Invitation accepted successfully',
