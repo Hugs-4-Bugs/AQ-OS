@@ -6,6 +6,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withPermission } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
+import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
 
 /** DELETE /api/team/invite/revoke/[id] — Revoke a pending invitation */
 export async function DELETE(
@@ -35,6 +36,7 @@ export async function DELETE(
       }
 
       await db.$transaction(async (tx) => {
+        await assertActiveWorkspaceAdmin(tx, user.orgId!, user.id);
         const released = await tx.orgInvitation.updateMany({
           where: { id, acceptedAt: null, seatReserved: true },
           data: { seatReserved: false },
@@ -52,6 +54,9 @@ export async function DELETE(
         message: 'Invitation revoked successfully',
       });
     } catch (error) {
+      if (error instanceof Error && error.message === 'WORKSPACE_ADMIN_REQUIRED') {
+        return NextResponse.json({ error: 'Only active workspace owners and admins can revoke invitations' }, { status: 403 });
+      }
       console.error('Error revoking invitation:', error);
       return NextResponse.json(
         { error: 'Failed to revoke invitation' },
