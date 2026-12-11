@@ -3,6 +3,7 @@ import { getAuthUser } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { revokeInvitation, changeInviteRole, sendInviteEmail, acceptInvitation, type InviteRole } from '@/lib/invite-lifecycle-service';
 import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
+import { toSafeWorkspaceInvitation } from '@/lib/workspace-invitation-presenter';
 
 // ═══════════════════════════════════════════════════════════════════
 // GET /api/settings/org/invites/[id] — Get invitation details
@@ -121,7 +122,7 @@ export async function POST(
         }
 
         const invitation = await acceptInvitation(token, authUser.id);
-        return NextResponse.json({ invitation, message: 'Invitation accepted successfully' });
+        return NextResponse.json({ invitation: toSafeWorkspaceInvitation(invitation), message: 'Invitation accepted successfully' });
       }
 
       case 'revoke': {
@@ -169,7 +170,7 @@ export async function POST(
         }
 
         const invitation = await changeInviteRole(id, newRole, authUser.id);
-        return NextResponse.json({ invitation, message: `Role changed to ${newRole}` });
+        return NextResponse.json({ invitation: toSafeWorkspaceInvitation(invitation), message: `Role changed to ${newRole}` });
       }
 
       default:
