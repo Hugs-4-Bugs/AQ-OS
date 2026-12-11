@@ -4,7 +4,7 @@
 **Base branch:** `develop`  
 **Policy:** Strict sequential execution. No phase N+1 work begins until phase N meets all acceptance criteria and exact-head required CI is green.  
 **Phase 0:** Baseline/evidence inventory recorded as complete for planning purposes; implementation verification continues per phase-specific evidence.  
-**Last updated:** 2026-12-10
+**Last updated:** 2026-12-11
 
 ## Global gate
 
@@ -14,7 +14,7 @@ For every phase, record requirement-to-code-to-test mapping, additive/reversible
 
 | Phase | Scope | Issue | Status | Exit gate |
 |---|---|---:|---|---|
-| 1 | Multi-tenant foundations, RBAC, seats | #150 | IN PROGRESS | Not met — implementation review, migrations, tests, local verification and exact-head CI pending |
+| 1 | Multi-tenant foundations, RBAC, seats | #150 | IN PROGRESS | Not met — local Mac verification, full tenant-resource audit, remaining transition/audit evidence and operational migration plan pending |
 | 2 | Provider credential and usage control plane | #151 | NOT STARTED | Blocked until Phase 1 is COMPLETE (CI GREEN) |
 | 3 | Apollo-first discovery and MillionVerifier email verification | #152 | NOT STARTED | Blocked until Phase 2 is COMPLETE (CI GREEN) |
 | 4 | Razorpay-first India billing, Stripe fallback, ledger and webhooks | #153 | NOT STARTED | Blocked until Phase 3 is COMPLETE (CI GREEN) |
@@ -31,11 +31,12 @@ For every phase, record requirement-to-code-to-test mapping, additive/reversible
 - Initial phase implementation and follow-up changes exist on GitHub; see issue #150 for implementation notes.
 - Current documentation-policy commits: workflow gate `7cf101a921ff03a491137eb47d64f51f1da9b1f5`; AGENTS gate `c7cb25d06c2c53faf3f78ad6e978891b90ffc398`.
 - Latest test head must be re-read before every verification; these documentation commits do not constitute Phase 1 source-code verification.
-- Tests run/results: NOT YET VERIFIED for the latest exact head.
-- PR: not yet confirmed in this ledger.
-- Required migration/concurrency/two-workspace/seat downgrade integration evidence: pending.
-- Local Mac verification: pending owner-controlled branch switch and pull.
-- Exact-head CI: pending; no green run is recorded here.
+- Latest exact-head CI: run #48722540627 passed on `563cc2d97e353ad11a3b4d3116a30d1cabb2693c`; TypeScript/lint, production build, complete Vitest suite, migration fixture and GitGuardian all passed.
+- PR: #160 remains draft (`test` → `develop`): https://github.com/Hugs-4-Bugs/AQ-OS/pull/160.
+- Real-SQLite evidence: concurrent final-seat reservations serialize to one success; stale seat-cap reservations are rejected; an admin membership in Workspace B cannot authorize Workspace A.
+- Migration evidence: migration SQL apply/backfill and reverse-schema fixture passed in CI. This is a disposable fixture test, not proof of production DB migration or restore readiness.
+- Local Mac verification: pending owner-controlled branch switch and local environment review; no local DB was changed.
+- Remaining acceptance evidence: complete workspace-resource tenant isolation, all membership transition/counter invariants, audit completeness/atomicity, owner-transfer policy, operational migration/restore plan, and provider/billing live behavior.
 - Phase exit decision: **NOT COMPLETE**.
 
 ## Per-phase evidence template
@@ -77,3 +78,42 @@ Copy this block into the relevant phase section and fill every field before exit
 - PR #160 has advanced with the `test` branch; latest branch head: `e60d056cf5902065fb3c258165d59c0c8c61dba4`.
 - Validation remains blocked: no Actions runs are being returned for either `push` or `pull_request` on the latest head; no local Mac runner is available to this session. The tests have not been executed here.
 - Phase 1 remains **IN PROGRESS / NOT VERIFIED**. Do not start Phase 2.
+
+
+### Phase 1 verification checkpoint — 2026-12-11
+
+- Current implementation branch: `test`.
+- Current exact source head: `563cc2d97e353ad11a3b4d3116a30d1cabb2693c`.
+- PR #160 remains a draft and is intentionally unmerged.
+- Exact-head CI run #48722540627: **SUCCESS** — https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/48722540627.
+  - TypeScript: passed.
+  - ESLint: passed.
+  - Production build: passed.
+  - Complete Vitest suite: passed.
+  - GitGuardian: passed.
+  - Workspace-seat migration apply/backfill and reverse-schema fixture: passed.
+- Implemented on `test`:
+  - Persisted active membership checks for workspace/team reads.
+  - Transaction-scoped admin revalidation with a conditional membership write to serialize against demotion/deactivation.
+  - Transaction-scoped authorization across invite creation/revoke/change-role and member lifecycle mutations.
+  - Shared atomic seat reservation with a stale-seat-cap predicate.
+  - Owner-plan seat-cap synchronization on upgrade, scheduled downgrade, trial expiry, refunds and subscription expiry. Existing members and already-reserved invites are grandfathered; new reservations obey the lower cap.
+  - Invitation bearer tokens removed from general create/accept/role-change API responses; all discovered invitation response routes were reviewed.
+  - Legacy invitation creation restricted to admin/member/viewer; legacy poisoned owner-role invitations are rejected at acceptance.
+  - Owner and self-membership protection rechecked inside member mutation transactions.
+  - Actor-attributed audit events added for invitation and member lifecycle actions.
+- Added/expanded tests:
+  - Active workspace read authorization.
+  - Transactional admin guard including a simulated concurrent demotion.
+  - Owner/self-management invariants.
+  - Invitation token-safe projection.
+  - Legacy invitation owner-role and malformed-email rejection.
+  - Seat-plan synchronization and atomic reservation.
+  - Real SQLite concurrent seat reservation, stale cap rejection and cross-workspace admin isolation.
+- Important limitations:
+  - SQLite concurrency tests do not prove behavior on a future PostgreSQL deployment.
+  - Migration test applies the real SQL to a minimal disposable pre-migration fixture and reverses the added columns/indexes. It does not prove production database restore or data-recovery readiness.
+  - Workspace isolation coverage currently proves the admin authorization boundary, not every workspace-scoped resource, export, analytics, file or API-key path.
+  - Audit events are emitted by routes but are not yet proven atomic with every business mutation.
+  - Local Mac branch checkout, migration rehearsal and browser/two-user verification remain pending.
+- Phase exit decision: **NOT COMPLETE**. Do not start Phase 2 or merge PR #160.
