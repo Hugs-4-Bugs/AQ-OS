@@ -121,6 +121,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ invitation }, { status: 201 });
   } catch (error) {
     if (error instanceof Error) {
+      if (error.message === 'WORKSPACE_ADMIN_REQUIRED') {
+        return NextResponse.json({ error: 'Only active workspace owners and admins can send invitations' }, { status: 403 });
+      }
       if (error.message.includes('already') || error.message.includes('Invalid') || error.message.includes('Maximum') || error.message.includes('Only organization')) {
         return NextResponse.json({ error: error.message }, { status: 400 });
       }
