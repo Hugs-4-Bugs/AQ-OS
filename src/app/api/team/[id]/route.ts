@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
 import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
+import { reserveWorkspaceSeat } from '@/lib/workspace-seat-service';
 import { logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
 
 /** PATCH /api/team/[id] — Update a member role or lifecycle status */
@@ -75,11 +76,7 @@ export async function PATCH(
           });
           if (!organization) throw new Error('WORKSPACE_NOT_FOUND');
 
-          const reserved = await tx.organization.updateMany({
-            where: { id: user.orgId!, seatLimit: organization.seatLimit, seatsReserved: { lt: organization.seatLimit } },
-            data: { seatsReserved: { increment: 1 } },
-          });
-          if (reserved.count !== 1) throw new Error('WORKSPACE_SEAT_LIMIT_REACHED');
+          await reserveWorkspaceSeat(tx, user.orgId!, organization.seatLimit);
         } else if (status !== undefined && status !== 'active' && current.status === 'active') {
           await tx.organization.updateMany({
             where: { id: user.orgId!, seatsReserved: { gt: 0 } },
