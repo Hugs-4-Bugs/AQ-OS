@@ -6,6 +6,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withPermission } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
+import { logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
 import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
 
 /** DELETE /api/team/invite/revoke/[id] — Revoke a pending invitation */
@@ -49,6 +50,8 @@ export async function DELETE(
         }
         await tx.orgInvitation.delete({ where: { id } });
       });
+
+      await logAuthEvent({ userId: user.id, action: 'workspace_invitation_revoked', details: JSON.stringify({ invitationId: id, orgId: user.orgId }), ipAddress: getClientIp(request), userAgent: getUserAgent(request), resource: 'org_invitation', resourceId: id });
 
       return NextResponse.json({
         message: 'Invitation revoked successfully',
