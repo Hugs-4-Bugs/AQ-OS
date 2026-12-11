@@ -135,6 +135,9 @@ export async function POST(request: NextRequest) {
       if (error.message === 'WORKSPACE_ADMIN_REQUIRED') {
         return NextResponse.json({ error: 'Only active workspace owners and admins can send invitations' }, { status: 403 });
       }
+      if (error.message === 'WORKSPACE_SEAT_LIMIT_REACHED') {
+        return NextResponse.json({ error: 'Workspace seat limit reached', code: 'WORKSPACE_SEAT_LIMIT_REACHED' }, { status: 409 });
+      }
       if (error.message.includes('already') || error.message.includes('Invalid') || error.message.includes('Maximum') || error.message.includes('Only organization')) {
         return NextResponse.json({ error: error.message }, { status: 400 });
       }
