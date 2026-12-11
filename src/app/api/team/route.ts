@@ -10,6 +10,7 @@ import { db } from '@/lib/db';
 import crypto from 'crypto';
 import { toSafeWorkspaceInvitation } from '@/lib/workspace-invitation-presenter';
 import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
+import { reserveWorkspaceSeat } from '@/lib/workspace-seat-service';
 import { logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
 
 /** GET /api/team — List organization members and pending invitations */
@@ -199,15 +200,7 @@ export async function POST(request: NextRequest) {
           }
         }
 
-        const reserved = await tx.organization.updateMany({
-          where: {
-            id: organization.id,
-            seatLimit: organization.seatLimit,
-            seatsReserved: { lt: organization.seatLimit },
-          },
-          data: { seatsReserved: { increment: 1 } },
-        });
-        if (reserved.count !== 1) throw new Error('WORKSPACE_SEAT_LIMIT_REACHED');
+        await reserveWorkspaceSeat(tx, organization.id, organization.seatLimit);
 
         return tx.orgInvitation.create({
           data: {
