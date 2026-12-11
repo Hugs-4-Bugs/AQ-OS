@@ -62,6 +62,8 @@ export async function PATCH(
         await assertActiveWorkspaceAdmin(tx, user.orgId!, user.id);
         const current = await tx.orgMember.findFirst({ where: { id, orgId: user.orgId! } });
         if (!current) throw new Error('TEAM_MEMBER_NOT_FOUND');
+        if (current.role === 'owner') throw new Error('WORKSPACE_OWNER_PROTECTED');
+        if (current.userId === user.id) throw new Error('WORKSPACE_SELF_MANAGEMENT_FORBIDDEN');
 
         if (status === 'active' && current.status !== 'active') {
           const otherActiveMembership = await tx.orgMember.findFirst({
@@ -129,6 +131,15 @@ export async function PATCH(
     } catch (error) {
       if (error instanceof Error && error.message === 'WORKSPACE_ADMIN_REQUIRED') {
         return NextResponse.json({ error: 'Only active workspace owners and admins can manage members' }, { status: 403 });
+      }
+      if (error instanceof Error && error.message === 'WORKSPACE_OWNER_PROTECTED') {
+        return NextResponse.json({ error: 'Cannot change or remove the organization owner' }, { status: 403 });
+      }
+      if (error instanceof Error && error.message === 'WORKSPACE_SELF_MANAGEMENT_FORBIDDEN') {
+        return NextResponse.json({ error: 'Cannot change or remove your own membership' }, { status: 403 });
+      }
+      if (error instanceof Error && error.message === 'TEAM_MEMBER_NOT_FOUND') {
+        return NextResponse.json({ error: 'Team member not found' }, { status: 404 });
       }
       if (error instanceof Error && error.message === 'WORKSPACE_SEAT_LIMIT_REACHED') {
         return NextResponse.json({ error: 'Workspace seat limit reached', code: 'WORKSPACE_SEAT_LIMIT_REACHED' }, { status: 409 });
@@ -201,8 +212,13 @@ export async function DELETE(
       // Release exactly one occupied seat only when the row was active.
       const changed = await db.$transaction(async (tx) => {
         await assertActiveWorkspaceAdmin(tx, user.orgId!, user.id);
+        const current = await tx.orgMember.findFirst({ where: { id, orgId: user.orgId! } });
+        if (!current) throw new Error('TEAM_MEMBER_NOT_FOUND');
+        if (current.role === 'owner') throw new Error('WORKSPACE_OWNER_PROTECTED');
+        if (current.userId === user.id) throw new Error('WORKSPACE_SELF_MANAGEMENT_FORBIDDEN');
+
         const deactivated = await tx.orgMember.updateMany({
-          where: { id, orgId: user.orgId!, status: 'active' },
+          where: { id, orgId: user.orgId!, status: 'active', role: { not: 'owner' } },
           data: { status: 'deactivated' },
         });
         if (deactivated.count !== 1) return false;
