@@ -76,7 +76,7 @@ export async function PATCH(
           if (!organization) throw new Error('WORKSPACE_NOT_FOUND');
 
           const reserved = await tx.organization.updateMany({
-            where: { id: user.orgId!, seatsReserved: { lt: organization.seatLimit } },
+            where: { id: user.orgId!, seatLimit: organization.seatLimit, seatsReserved: { lt: organization.seatLimit } },
             data: { seatsReserved: { increment: 1 } },
           });
           if (reserved.count !== 1) throw new Error('WORKSPACE_SEAT_LIMIT_REACHED');
