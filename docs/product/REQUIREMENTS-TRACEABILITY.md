@@ -1,7 +1,8 @@
 # AcquisitionOS — Requirements Traceability
 
 **Audit date:** 2026-12-10  
-**Baseline:** develop @ 686db3304169d5b727ebd12de3c15087caf3872a  
+**Historical audit baseline:** develop @ 686db3304169d5b727ebd12de3c15087caf3872a  
+**Current implementation baseline:** test created from develop @ f76726d76528b5dda0e238c78be7c160a4aee679  
 **Purpose:** link product intent to source anchors, tests, issues/PRs and honest verification states.
 
 ## Status semantics
@@ -28,7 +29,7 @@
 | PROD-11 | Notification preferences, multi-channel delivery and realtime updates | /api/notifications/*; notification-engine.ts; /api/events/*; /api/ws; SSE manager | Channel delivery, retry, ownership and duplicate-event tests | Source present; Telegram/WhatsApp/Web Push and realtime delivery are configuration-dependent |
 | PROD-12 | Competitor intelligence, dashboards and scheduled/on-demand reports | /api/competitors/*; competitor-intelligence-service.ts; /api/analytics/*; /api/reports/*; dashboard widget routes | Snapshot freshness, metric attribution, report ACL and schedule tests | Source present in feature catalog; validate exact metrics, provider configs and user-facing call paths |
 | PROD-13 | Subscription/payment lifecycle, invoices, dunning and refunds | /api/payments/*; Stripe/Razorpay services and webhooks; Subscription/CreditsLedger/Invoice models | Signed webhook, idempotency, reconciliation, refund and invoice tests | Feature catalog marks core paths partial where provider secrets/webhook URLs are missing; live payment verification not performed |
-| PROD-14 | Organization/team management and scoped API key administration | /api/settings/org/*; /api/team/*; /api/settings/api-keys/* | Tenant/role isolation, scope, expiry, rotate/revoke tests | Source present in feature catalog; current entitlement and role matrices require release verification |
+| PROD-14 | Organization/team management and scoped API key administration | /api/settings/org/*; /api/team/*; /api/settings/api-keys/*; workspace access/seat services | Exact-head CI #48722540627 passed active-membership, transactional-admin, seat-reservation, owner-protection and invitation-role tests; real SQLite cross-workspace admin denial covered | Phase 1 source and current tests verified on test head `563cc2d`; complete workspace-resource audit and local two-user verification remain pending |
 | PROD-15 | Feedback, crash reports, admin triage and comments | /api/feedback/*; /api/admin/feedback/*; CrashReport and FeedbackComment models | Upload sanitization, access control and PII-safe logging tests | Source present; operational moderation configuration requires verification |
 | PROD-16 | Messaging hub, delivery tracking and DLQ | /api/messaging/*; MessageBroadcast/MessageDelivery/DeliveryDeadLetter models | Duplicate-send, retry, DLQ replay and channel policy tests | Source present; channels are connector/credential dependent |
 | DATA-02 | Consent, export, delete, DPA and retention toolkit | /api/gdpr/*; GdprRequest; DataExport | Cross-domain deletion/export coverage including RAG, memory and backup policy | Feature catalog documents these endpoints; legal compliance and end-to-end deletion proof still require audit |
@@ -66,3 +67,19 @@
 - [PR #147 — post-merge verification and traceability refresh](https://github.com/Hugs-4-Bugs/AQ-OS/pull/147) — merged at 686db3304169d5b727ebd12de3c15087caf3872a; exact-head CI passed (3,668 passed, 6 skipped).
 
 Update this table whenever implementation/PR status changes. Do not mark PR-only changes as merged until develop contains the merge commit.
+
+
+## Platform hardening implementation addendum — 2026-12-10
+
+| ID | Requirement | Source / evidence anchors | Test / tracking evidence | Status on test |
+|---|---|---|---|---|
+| PH1-01 | Workspace seat allowance and atomic reservation | `prisma/schema.prisma`; migration SQL; `src/lib/workspace-seat-service.ts`; invite and reactivation routes | CI #48722540627: migration fixture apply/backfill/rollback and real SQLite concurrent-final-seat/stale-cap tests passed | Implemented and CI-verified on `563cc2d`; production migration rehearsal/restore and PostgreSQL concurrency remain pending |
+| PH1-02 | Membership lifecycle and seat release | OrgMember.status; `src/app/api/team/[id]/route.ts`; invite expiry/revoke/accept paths | CI #48722540627 passed transactional admin guard and owner/self-management invariants; lifecycle source paths compile and full suite passes | Partially verified; exhaustive status-transition, seat-counter and concurrent accept/deactivate matrix still pending |
+| PH1-03 | Workspace scoping and atomic user-to-workspace claim | organization creation and invitation acceptance routes; conditional User.orgId updates; `workspace-access-guard.ts` | CI #48722540627 real SQLite test proves Workspace B admin cannot authorize Workspace A | Admin authorization boundary verified; full tenant-resource isolation and concurrent invitation-acceptance matrix remain pending |
+| PH1-04 | Invitation bearer-token confidentiality | `src/lib/workspace-invitation-presenter.ts`; team/settings invite create, accept and role-change routes | CI #48722540627 passed safe invitation projection and legacy owner-role rejection tests | General API responses no longer expose bearer tokens on reviewed routes; full external recipient-delivery/browser review remains pending |
+
+
+| PH1-05 | Transactional admin authorization and immutable owner protection | `src/lib/workspace-access-guard.ts`; `src/app/api/team/[id]/route.ts`; invite lifecycle routes | CI #48722540627 passed active owner/admin, simulated concurrent demotion, owner-protection and self-management tests | Implemented and CI-verified; production concurrency behavior and complete mutation-route review remain pending |
+| PH1-06 | Owner-plan seat-cap reconciliation and actor-attributed audit events | `src/lib/workspace-seat-service.ts`; `src/lib/subscription-service.ts`; Stripe/Razorpay webhook routes; team/invite routes | CI #48722540627 passed seat-cap sync tests and full suite | Implemented and CI-verified; grandfathering policy is documented; audit atomicity/completeness and live billing webhooks remain pending |
+
+Phase 1 is **in progress**, not complete. Current gaps include full workspace-resource tenant isolation, exhaustive membership/seat-counter transition tests, audit atomicity/completeness, production migration rehearsal and restore proof, PostgreSQL concurrency, live billing verification, and local Mac/two-user browser verification. CI is green on exact head `563cc2d97e353ad11a3b4d3116a30d1cabb2693c` (run #48722540627).

@@ -9,7 +9,7 @@
 
 import { db } from '@/lib/db';
 import { logSubscriptionEvent } from '@/lib/billing-audit';
-import { PLAN_CREDITS, type PlanType, getPlanLevel, getPlanChangeDirection, isValidPlanChange } from '@/lib/entitlement-service';
+import { PLAN_CREDITS, type PlanType, getFeatureLimit, getPlanLevel, getPlanChangeDirection, isValidPlanChange } from '@/lib/entitlement-service';
 import { resetMonthlyCredits } from '@/lib/credit-service';
 import { isHeadSuperAdmin } from '@/lib/head-admin';
 import { isPlatformAdminWithFullAccess } from '@/lib/platform-admin-policy';
@@ -551,6 +551,10 @@ export async function checkTrialExpiry(userId: string): Promise<boolean> {
           rolloverCredits: 0,
         },
       });
+      await tx.organization.updateMany({
+        where: { ownerId: userId },
+        data: { seatLimit: getFeatureLimit('free', 'team_members') || 1 },
+      });
 
       // Update subscription
       await tx.subscription.updateMany({
@@ -658,6 +662,10 @@ export async function handleSubscriptionStateTransition(
           rolloverCredits: 0,
         },
       });
+      await db.organization.updateMany({
+        where: { ownerId: userId },
+        data: { seatLimit: getFeatureLimit('free', 'team_members') || 1 },
+      });
 
       // Reset monthly credits
       await resetMonthlyCredits(userId, 'free');
@@ -761,6 +769,10 @@ export async function processScheduledPlanChange(userId: string): Promise<Schedu
           creditsMonthly: newCredits,
           // Don't change credits immediately — they'll reset on rollover
         },
+      });
+      await tx.organization.updateMany({
+        where: { ownerId: userId },
+        data: { seatLimit: getFeatureLimit(newPlan, 'team_members') || 1 },
       });
 
       // Auto-pause all active workflows on scheduled downgrade to free
@@ -950,6 +962,10 @@ export async function confirmPaymentAndActivate(
           creditsMonthly: newPlanCredits,
           rolloverCredits: rolloverCredits,
         },
+      });
+      await tx.organization.updateMany({
+        where: { ownerId: userId },
+        data: { seatLimit: getFeatureLimit(newPlan, 'team_members') || 1 },
       });
 
       // Create ledger entry — record the full credit adjustment

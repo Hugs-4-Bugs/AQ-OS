@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser } from '@/lib/auth';
 import { db } from '@/lib/db';
+import { getFeatureLimit, type PlanType } from '@/lib/entitlement-service';
 
 export async function GET(request: NextRequest) {
   try {
@@ -11,6 +12,16 @@ export async function GET(request: NextRequest) {
 
     if (!authUser.orgId) {
       return NextResponse.json({ organization: null });
+    }
+
+    // The authenticated user's orgId is not sufficient authorization:
+    // membership lifecycle state is the source of truth for workspace access.
+    const activeMembership = await db.orgMember.findFirst({
+      where: { orgId: authUser.orgId, userId: authUser.id, status: 'active' },
+      select: { id: true },
+    });
+    if (!activeMembership) {
+      return NextResponse.json({ error: 'Active workspace membership required' }, { status: 403 });
     }
 
     const organization = await db.organization.findUnique({
@@ -95,11 +106,18 @@ export async function POST(request: NextRequest) {
 
     // Create organization + owner membership + update user in a transaction
     const result = await db.$transaction(async (tx) => {
+      const existingMembership = await tx.orgMember.findFirst({
+        where: { userId: effectiveOwnerId, status: { in: ['active', 'suspended'] } },
+        select: { id: true },
+      });
+      if (existingMembership) throw new Error('USER_ALREADY_IN_WORKSPACE');
+
       const organization = await tx.organization.create({
         data: {
           name,
           logo: logo ?? null,
           ownerId: effectiveOwnerId,
+          seatLimit: getFeatureLimit((authUser.plan || 'free') as PlanType, 'team_members') || 1,
         },
       });
 
@@ -111,10 +129,11 @@ export async function POST(request: NextRequest) {
         },
       });
 
-      await tx.user.update({
-        where: { id: effectiveOwnerId },
+      const workspaceClaim = await tx.user.updateMany({
+        where: { id: effectiveOwnerId, orgId: null },
         data: { orgId: organization.id },
       });
+      if (workspaceClaim.count !== 1) throw new Error('USER_ALREADY_IN_WORKSPACE');
 
       return organization;
     });
@@ -132,6 +151,9 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
+    if (error instanceof Error && error.message === 'USER_ALREADY_IN_WORKSPACE') {
+      return NextResponse.json({ error: 'You already belong to an organization' }, { status: 409 });
+    }
     console.error('Create organization error:', error);
     return NextResponse.json(
       { error: 'Failed to create organization' },

@@ -350,5 +350,58 @@
       "modelDownload": "USER_DECLINED_FURTHER_MODEL_DOWNLOADS",
       "liveInference": "NOT_VERIFIED"
     }
+  },
+  "latestGitHubImplementation": {
+    "updatedAtUTC": "2026-12-10T16:45:00Z",
+    "branch": "test",
+    "baseDevelopCommit": "f76726d76528b5dda0e238c78be7c160a4aee679",
+    "phase": 1,
+    "status": "IN_PROGRESS_NOT_VERIFIED",
+    "trackingIssues": [
+      150,
+      151,
+      152,
+      153,
+      154,
+      155,
+      156,
+      157,
+      158,
+      159
+    ],
+    "implementationFiles": [
+      "prisma/schema.prisma",
+      "prisma/migrations/20261210100000_workspace_seat_foundation/migration.sql",
+      "src/app/api/settings/org/create/route.ts",
+      "src/app/api/settings/org/route.ts",
+      "src/app/api/team/route.ts",
+      "src/app/api/team/[id]/route.ts",
+      "src/app/api/settings/team/accept/route.ts",
+      "src/app/api/team/invite/[token]/route.ts",
+      "src/app/api/settings/team/invite/route.ts",
+      "src/app/api/settings/team/invite/[id]/route.ts",
+      "src/app/api/settings/org/invites/route.ts",
+      "src/app/api/settings/org/invites/[id]/route.ts",
+      "src/app/api/team/invite/revoke/[id]/route.ts",
+      "src/lib/invite-lifecycle-service.ts",
+      "src/lib/entitlement-middleware.ts",
+      "src/lib/workspace-invitation-presenter.ts",
+      "tests/unit/workspace-invitation-presenter.test.ts"
+    ],
+    "verification": {
+      "automatedTests": "ADDED_NOT_RUN",
+      "migration": "ADDED_NOT_APPLIED",
+      "localMac": "PENDING",
+      "githubActions": "NO_RUN_FOR_CURRENT_HEAD",
+      "phaseExitCriteria": "NOT_MET"
+    },
+    "notes": [
+      "Existing organization and invitation systems were extended; no parallel workspace subsystem was introduced.",
+      "Invitation bearer tokens are omitted from list responses; creation response still returns token to the authorized inviter where existing flow requires it.",
+      "Workspace subscription ownership and plan-change reconciliation remain open; current initial seat cap is derived from owner plan.",
+      "Active workspace role checks are now performed from OrgMember membership on the team mutation routes; remaining route-wide RBAC audit is pending."
+    ],
+    "implementationSourceHead": "64ac3041695ad2a0a859394e8af03b483ef0c652",
+    "lastDocumentationCheckpoint": "f90b76f0a091ddccfc9be8a1a99166d845b00be3"
   }
 }

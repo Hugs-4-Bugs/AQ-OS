@@ -1,0 +1,119 @@
+# AcquisitionOS — Phase Execution Ledger
+
+**Implementation branch:** `test`  
+**Base branch:** `develop`  
+**Policy:** Strict sequential execution. No phase N+1 work begins until phase N meets all acceptance criteria and exact-head required CI is green.  
+**Phase 0:** Baseline/evidence inventory recorded as complete for planning purposes; implementation verification continues per phase-specific evidence.  
+**Last updated:** 2026-12-11
+
+## Global gate
+
+For every phase, record requirement-to-code-to-test mapping, additive/reversible migrations, security/privacy review, complete diff review, local/static test evidence, focused PR, exact tested commit SHA, all required GitHub Actions results, issue updates, docs/manifest updates, blockers and explicit exit decision. A missing or unavailable check is BLOCKED, never passed. Failed CI must be fixed on `test` and rerun on the new exact head. Do not proceed to the next phase on a red, stale, pending, skipped-required, cancelled, or partial CI run.
+
+## Phase status
+
+| Phase | Scope | Issue | Status | Exit gate |
+|---|---|---:|---|---|
+| 1 | Multi-tenant foundations, RBAC, seats | #150 | IN PROGRESS | Not met — local Mac verification, full tenant-resource audit, remaining transition/audit evidence and operational migration plan pending |
+| 2 | Provider credential and usage control plane | #151 | NOT STARTED | Blocked until Phase 1 is COMPLETE (CI GREEN) |
+| 3 | Apollo-first discovery and MillionVerifier email verification | #152 | NOT STARTED | Blocked until Phase 2 is COMPLETE (CI GREEN) |
+| 4 | Razorpay-first India billing, Stripe fallback, ledger and webhooks | #153 | NOT STARTED | Blocked until Phase 3 is COMPLETE (CI GREEN) |
+| 5 | Governed skill chatbot and support handoff | #154 | NOT STARTED | Blocked until Phase 4 is COMPLETE (CI GREEN) |
+| 6 | Parallel channels and AI pipeline evidence | #155 | NOT STARTED | Blocked until Phase 5 is COMPLETE (CI GREEN) |
+| 7 | Product-wide data quality and provenance | #156 | NOT STARTED | Blocked until Phase 6 is COMPLETE (CI GREEN) |
+| 8 | Abuse prevention and shared-IP fairness | #157 | NOT STARTED | Blocked until Phase 7 is COMPLETE (CI GREEN) |
+| 9 | Autopilot safety and workflow reliability | #158 | NOT STARTED | Blocked until Phase 8 is COMPLETE (CI GREEN) |
+| 10 | Release, legal and operations readiness | #159 | NOT STARTED | Blocked until Phase 9 is COMPLETE (CI GREEN) |
+
+## Phase 1 evidence log
+
+- Implementation branch: `test`.
+- Initial phase implementation and follow-up changes exist on GitHub; see issue #150 for implementation notes.
+- Current documentation-policy commits: workflow gate `7cf101a921ff03a491137eb47d64f51f1da9b1f5`; AGENTS gate `c7cb25d06c2c53faf3f78ad6e978891b90ffc398`.
+- Latest test head must be re-read before every verification; these documentation commits do not constitute Phase 1 source-code verification.
+- Latest exact-head CI: run #48722540627 passed on `563cc2d97e353ad11a3b4d3116a30d1cabb2693c`; TypeScript/lint, production build, complete Vitest suite, migration fixture and GitGuardian all passed.
+- PR: #160 remains draft (`test` → `develop`): https://github.com/Hugs-4-Bugs/AQ-OS/pull/160.
+- Real-SQLite evidence: concurrent final-seat reservations serialize to one success; stale seat-cap reservations are rejected; an admin membership in Workspace B cannot authorize Workspace A.
+- Migration evidence: migration SQL apply/backfill and reverse-schema fixture passed in CI. This is a disposable fixture test, not proof of production DB migration or restore readiness.
+- Local Mac verification: pending owner-controlled branch switch and local environment review; no local DB was changed.
+- Remaining acceptance evidence: complete workspace-resource tenant isolation, all membership transition/counter invariants, audit completeness/atomicity, owner-transfer policy, operational migration/restore plan, and provider/billing live behavior.
+- Phase exit decision: **NOT COMPLETE**.
+
+## Per-phase evidence template
+
+Copy this block into the relevant phase section and fill every field before exit:
+
+- Status:
+- Requirement IDs and acceptance criteria:
+- Implementation commits and exact changed files:
+- Database migrations and isolated apply/rollback evidence:
+- Unit/integration/API/security tests (commands, counts, results):
+- Static checks (typecheck, lint, build):
+- PR URL and review findings:
+- Exact tested head SHA:
+- GitHub Actions workflow/run IDs and URLs; all required jobs:
+- Local Mac verification evidence:
+- Issue/discussion links and documentation/manifest updates:
+- Live/production checks (verified or explicitly blocked):
+- Remaining risks/blockers:
+- Phase exit decision and rationale:
+
+
+### Phase 1 — invitation recipient security follow-up (650cc42c00e8ae7cc01eb229fec7244326128ecc)
+- PR: #160 (draft; `test` → `develop`): https://github.com/Hugs-4-Bugs/AQ-OS/pull/160
+- Added `src/lib/invitation-recipient-guard.ts` to require a verified account email matching the invitation address (case-insensitive/trimmed comparison).
+- Enforced the recipient guard inside the shared `acceptInvitation` transaction, before membership/seat changes.
+- Applied the same guard to the legacy `/api/settings/team/accept` flow, which has its own acceptance transaction.
+- Added `tests/unit/invitation-recipient-guard.test.ts` covering exact match, normalized match, mismatched email, unverified email and missing user.
+- Exact branch head: `650cc42c00e8ae7cc01eb229fec7244326128ecc`.
+- Tests: not executed in this GitHub-only session. CI: no workflow run returned for the exact head (push or pull_request query); therefore no green CI evidence exists.
+- Phase 1 exit: **NOT COMPLETE**. Full RBAC, ownership invariants, audit coverage, two-workspace isolation, seat concurrency/downgrade and migration verification remain open.
+
+
+### Phase 1 — additional route audit and authorization fixes (e60d056cf5902065fb3c258165d59c0c8c61dba4)
+- Organization creation now checks for an existing active/suspended membership inside the creation transaction; the settings create endpoint also checks the persisted User.orgId inside the same transaction before creating the workspace.
+- Invitation detail and resend authorization now requires an active owner/admin membership.
+- Legacy team-invitation revoke no longer grants a bypass to the original inviter after they lose active workspace admin authority; it requires an active owner/admin membership.
+- These are source changes only; no database was reset or mutated by these GitHub edits.
+- PR #160 has advanced with the `test` branch; latest branch head: `e60d056cf5902065fb3c258165d59c0c8c61dba4`.
+- Validation remains blocked: no Actions runs are being returned for either `push` or `pull_request` on the latest head; no local Mac runner is available to this session. The tests have not been executed here.
+- Phase 1 remains **IN PROGRESS / NOT VERIFIED**. Do not start Phase 2.
+
+
+### Phase 1 verification checkpoint — 2026-12-11
+
+- Current implementation branch: `test`.
+- Current exact source head: `563cc2d97e353ad11a3b4d3116a30d1cabb2693c`.
+- PR #160 remains a draft and is intentionally unmerged.
+- Exact-head CI run #48722540627: **SUCCESS** — https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/48722540627.
+  - TypeScript: passed.
+  - ESLint: passed.
+  - Production build: passed.
+  - Complete Vitest suite: passed.
+  - GitGuardian: passed.
+  - Workspace-seat migration apply/backfill and reverse-schema fixture: passed.
+- Implemented on `test`:
+  - Persisted active membership checks for workspace/team reads.
+  - Transaction-scoped admin revalidation with a conditional membership write to serialize against demotion/deactivation.
+  - Transaction-scoped authorization across invite creation/revoke/change-role and member lifecycle mutations.
+  - Shared atomic seat reservation with a stale-seat-cap predicate.
+  - Owner-plan seat-cap synchronization on upgrade, scheduled downgrade, trial expiry, refunds and subscription expiry. Existing members and already-reserved invites are grandfathered; new reservations obey the lower cap.
+  - Invitation bearer tokens removed from general create/accept/role-change API responses; all discovered invitation response routes were reviewed.
+  - Legacy invitation creation restricted to admin/member/viewer; legacy poisoned owner-role invitations are rejected at acceptance.
+  - Owner and self-membership protection rechecked inside member mutation transactions.
+  - Actor-attributed audit events added for invitation and member lifecycle actions.
+- Added/expanded tests:
+  - Active workspace read authorization.
+  - Transactional admin guard including a simulated concurrent demotion.
+  - Owner/self-management invariants.
+  - Invitation token-safe projection.
+  - Legacy invitation owner-role and malformed-email rejection.
+  - Seat-plan synchronization and atomic reservation.
+  - Real SQLite concurrent seat reservation, stale cap rejection and cross-workspace admin isolation.
+- Important limitations:
+  - SQLite concurrency tests do not prove behavior on a future PostgreSQL deployment.
+  - Migration test applies the real SQL to a minimal disposable pre-migration fixture and reverses the added columns/indexes. It does not prove production database restore or data-recovery readiness.
+  - Workspace isolation coverage currently proves the admin authorization boundary, not every workspace-scoped resource, export, analytics, file or API-key path.
+  - Audit events are emitted by routes but are not yet proven atomic with every business mutation.
+  - Local Mac branch checkout, migration rehearsal and browser/two-user verification remain pending.
+- Phase exit decision: **NOT COMPLETE**. Do not start Phase 2 or merge PR #160.

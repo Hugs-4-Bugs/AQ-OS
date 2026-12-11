@@ -7,6 +7,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
+import { acceptInvitation } from '@/lib/invite-lifecycle-service';
+import { logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
 
 /** GET /api/team/invite/[token] — Get invitation details (public) */
 export async function GET(
@@ -104,6 +106,20 @@ export async function POST(
       }
 
       if (invitation.expiresAt < new Date()) {
+        if (invitation.seatReserved) {
+          await db.$transaction(async (tx) => {
+            const released = await tx.orgInvitation.updateMany({
+              where: { id: invitation.id, acceptedAt: null, seatReserved: true },
+              data: { seatReserved: false },
+            });
+            if (released.count === 1) {
+              await tx.organization.updateMany({
+                where: { id: invitation.orgId, seatsReserved: { gt: 0 } },
+                data: { seatsReserved: { decrement: 1 } },
+              });
+            }
+          });
+        }
         return NextResponse.json(
           { error: 'Invitation has expired' },
           { status: 410 }
@@ -123,43 +139,10 @@ export async function POST(
         );
       }
 
-      // Check if user is already a member
-      const existingMember = await db.orgMember.findFirst({
-        where: { orgId: invitation.orgId, userId: user.id },
-      });
-
-      if (existingMember) {
-        // Mark invitation as accepted anyway
-        await db.orgInvitation.update({
-          where: { id: invitation.id },
-          data: { acceptedAt: new Date() },
-        });
-
-        return NextResponse.json(
-          { error: 'You are already a member of this organization' },
-          { status: 409 }
-        );
-      }
-
-      // Create the membership and mark invitation as accepted in a transaction
-      await db.$transaction([
-        db.orgMember.create({
-          data: {
-            orgId: invitation.orgId,
-            userId: user.id,
-            role: invitation.role,
-          },
-        }),
-        db.orgInvitation.update({
-          where: { id: invitation.id },
-          data: { acceptedAt: new Date() },
-        }),
-        // Update user's orgId
-        db.user.update({
-          where: { id: user.id },
-          data: { orgId: invitation.orgId },
-        }),
-      ]);
+      // Use the shared acceptance service so all invitation entry points
+      // enforce the same email, seat-reservation, replay and membership rules.
+      await acceptInvitation(token, user.id);
+      await logAuthEvent({ userId: user.id, action: 'workspace_invitation_accepted', details: JSON.stringify({ orgId: invitation.orgId, invitationId: invitation.id }), ipAddress: getClientIp(request), userAgent: getUserAgent(request), resource: 'org_invitation', resourceId: invitation.id });
 
       return NextResponse.json({
         message: 'Invitation accepted successfully',
@@ -167,6 +150,9 @@ export async function POST(
         role: invitation.role,
       });
     } catch (error) {
+      if (error instanceof Error && error.message === 'INVALID_INVITATION_ROLE') {
+        return NextResponse.json({ error: 'Invitation contains an invalid workspace role' }, { status: 409 });
+      }
       console.error('Error accepting invitation:', error);
       return NextResponse.json(
         { error: 'Failed to accept invitation' },

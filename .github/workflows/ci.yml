@@ -41,6 +41,8 @@ jobs:
         run: npm ci --include=dev
       - name: Generate Prisma client
         run: npx prisma generate --schema=prisma/schema.prisma
+      - name: Verify workspace seat migration apply and rollback
+        run: bash scripts/verify-workspace-seat-migration.sh
       - name: Prepare isolated HTTP integration database
         run: DATABASE_URL=file:./ci-http.db npx prisma db push --schema=prisma/schema.prisma --skip-generate
       - name: Start Next.js server for HTTP integration tests

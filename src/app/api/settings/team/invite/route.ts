@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser } from '@/lib/auth';
 import { db } from '@/lib/db';
 import crypto from 'crypto';
+import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
+import { reserveWorkspaceSeat } from '@/lib/workspace-seat-service';
 
 export async function GET(request: NextRequest) {
   try {
@@ -12,6 +14,13 @@ export async function GET(request: NextRequest) {
 
     if (!authUser.orgId) {
       return NextResponse.json({ invitations: [] });
+    }
+
+    const callerMembership = await db.orgMember.findFirst({
+      where: { orgId: authUser.orgId, userId: authUser.id, status: 'active' },
+    });
+    if (!callerMembership || !['owner', 'admin'].includes(callerMembership.role)) {
+      return NextResponse.json({ error: 'Only workspace owners and admins can view invitations' }, { status: 403 });
     }
 
     const invitations = await db.orgInvitation.findMany({
@@ -29,7 +38,6 @@ export async function GET(request: NextRequest) {
         id: inv.id,
         email: inv.email,
         role: inv.role,
-        token: inv.token,
         invitedBy: inv.inviter,
         expiresAt: inv.expiresAt,
         acceptedAt: inv.acceptedAt,
@@ -53,18 +61,23 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { email, role, orgId } = body;
+    const { email, role } = body;
+    const orgId = authUser.orgId;
 
-    if (!email || !role || !orgId) {
-      return NextResponse.json(
-        { error: 'Email, role, and orgId are required' },
-        { status: 400 }
-      );
+    if (!orgId) {
+      return NextResponse.json({ error: 'You are not part of an organization' }, { status: 403 });
     }
+    if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      return NextResponse.json({ error: 'A valid email address is required' }, { status: 400 });
+    }
+    if (typeof role !== 'string' || !['admin', 'member', 'viewer'].includes(role)) {
+      return NextResponse.json({ error: 'Valid role is required (admin, member, viewer)' }, { status: 400 });
+    }
+    const normalizedEmail = email.trim().toLowerCase();
 
     // Verify the user belongs to this org
     const membership = await db.orgMember.findFirst({
-      where: { orgId, userId: authUser.id },
+      where: { orgId, userId: authUser.id, status: 'active' },
     });
 
     if (!membership) {
@@ -86,7 +99,7 @@ export async function POST(request: NextRequest) {
     const existingInvitation = await db.orgInvitation.findFirst({
       where: {
         orgId,
-        email,
+        email: normalizedEmail,
         acceptedAt: null,
         expiresAt: { gt: new Date() },
       },
@@ -101,8 +114,8 @@ export async function POST(request: NextRequest) {
 
     // Check if user is already a member
     const existingMember = await db.user.findUnique({
-      where: { email },
-      include: { organizations: { where: { orgId } } },
+      where: { email: normalizedEmail },
+      include: { organizations: { where: { orgId, status: { in: ['active', 'suspended'] } } } },
     });
 
     if (existingMember && existingMember.organizations.length > 0) {
@@ -116,15 +129,47 @@ export async function POST(request: NextRequest) {
     const token = crypto.randomBytes(32).toString('hex');
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
-    const invitation = await db.orgInvitation.create({
-      data: {
-        orgId,
-        email,
-        role,
-        token,
-        invitedBy: authUser.id,
-        expiresAt,
-      },
+    const invitation = await db.$transaction(async (tx) => {
+      await assertActiveWorkspaceAdmin(tx, orgId, authUser.id);
+      const organization = await tx.organization.findUnique({
+        where: { id: orgId },
+        select: { id: true, seatLimit: true },
+      });
+      if (!organization) throw new Error('WORKSPACE_NOT_FOUND');
+
+      const duplicateInvite = await tx.orgInvitation.findFirst({
+        where: {
+          orgId,
+          email: email.toLowerCase().trim(),
+          acceptedAt: null,
+          expiresAt: { gt: new Date() },
+        },
+        select: { id: true },
+      });
+      if (duplicateInvite) throw new Error('INVITATION_ALREADY_EXISTS');
+
+      const expiredInvites = await tx.orgInvitation.findMany({
+        where: { orgId, acceptedAt: null, expiresAt: { lte: new Date() }, seatReserved: true },
+        select: { id: true },
+      });
+      for (const expired of expiredInvites) {
+        const released = await tx.orgInvitation.updateMany({
+          where: { id: expired.id, acceptedAt: null, seatReserved: true },
+          data: { seatReserved: false },
+        });
+        if (released.count === 1) {
+          await tx.organization.updateMany({
+            where: { id: orgId, seatsReserved: { gt: 0 } },
+            data: { seatsReserved: { decrement: 1 } },
+          });
+        }
+      }
+
+      await reserveWorkspaceSeat(tx, orgId, organization.seatLimit);
+
+      return tx.orgInvitation.create({
+        data: { orgId, email: normalizedEmail, role, token, invitedBy: authUser.id, expiresAt, seatReserved: true },
+      });
     });
 
     return NextResponse.json(
@@ -133,7 +178,6 @@ export async function POST(request: NextRequest) {
           id: invitation.id,
           email: invitation.email,
           role: invitation.role,
-          token: invitation.token,
           expiresAt: invitation.expiresAt,
           createdAt: invitation.createdAt,
         },
@@ -141,6 +185,18 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
+    if (error instanceof Error && error.message === 'WORKSPACE_ADMIN_REQUIRED') {
+      return NextResponse.json({ error: 'Only active workspace owners and admins can send invitations' }, { status: 403 });
+    }
+    if (error instanceof Error && error.message === 'WORKSPACE_SEAT_LIMIT_REACHED') {
+      return NextResponse.json({ error: 'Workspace seat limit reached', code: 'WORKSPACE_SEAT_LIMIT_REACHED' }, { status: 409 });
+    }
+    if (error instanceof Error && error.message === 'INVITATION_ALREADY_EXISTS') {
+      return NextResponse.json({ error: 'A pending invitation already exists for this email' }, { status: 409 });
+    }
+    if (error instanceof Error && error.message === 'WORKSPACE_NOT_FOUND') {
+      return NextResponse.json({ error: 'Workspace not found' }, { status: 404 });
+    }
     console.error('Create team invitation error:', error);
     return NextResponse.json(
       { error: 'Failed to create team invitation' },

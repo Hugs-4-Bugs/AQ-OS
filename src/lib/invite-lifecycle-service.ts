@@ -5,6 +5,9 @@
 
 import { db } from '@/lib/db';
 import crypto from 'crypto';
+import { assertInvitationRecipient } from '@/lib/invitation-recipient-guard';
+import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
+import { reserveWorkspaceSeat } from '@/lib/workspace-seat-service';
 
 // ─── Types ───────────────────────────────────────────────────────
 
@@ -92,7 +95,7 @@ export async function createInvitation(input: CreateInvitationInput): Promise<In
 
   // Verify inviter is an org member with admin/owner role
   const inviterMember = await db.orgMember.findFirst({
-    where: { orgId, userId: invitedBy },
+    where: { orgId, userId: invitedBy, status: 'active' },
   });
   if (!inviterMember || !['owner', 'admin'].includes(inviterMember.role)) {
     throw new Error('Only organization owners and admins can send invitations');
@@ -109,16 +112,63 @@ export async function createInvitation(input: CreateInvitationInput): Promise<In
   // Generate unique token
   const token = crypto.randomBytes(32).toString('hex');
 
-  // Create invitation
-  const invitation = await db.orgInvitation.create({
-    data: {
-      orgId,
-      email: email.toLowerCase().trim(),
-      role,
-      token,
-      invitedBy,
-      expiresAt: new Date(Date.now() + INVITE_EXPIRY_DAYS * 24 * 60 * 60 * 1000),
-    },
+  // Reserve capacity and create the invitation atomically. Pending invites
+  // consume seats so concurrent invitations cannot exceed the workspace cap.
+  const invitation = await db.$transaction(async (tx) => {
+    await assertActiveWorkspaceAdmin(tx, orgId, invitedBy);
+
+    const organization = await tx.organization.findUnique({
+      where: { id: orgId },
+      select: { id: true, seatLimit: true },
+    });
+    if (!organization) throw new Error('Organization not found');
+
+    const duplicateInvite = await tx.orgInvitation.findFirst({
+      where: {
+        orgId,
+        email: email.toLowerCase().trim(),
+        acceptedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+      select: { id: true },
+    });
+    if (duplicateInvite) throw new Error('An active invitation already exists for this email');
+
+    const expiredInvites = await tx.orgInvitation.findMany({
+      where: {
+        orgId,
+        acceptedAt: null,
+        expiresAt: { lte: new Date() },
+        seatReserved: true,
+      },
+      select: { id: true },
+    });
+    for (const expired of expiredInvites) {
+      const released = await tx.orgInvitation.updateMany({
+        where: { id: expired.id, acceptedAt: null, seatReserved: true },
+        data: { seatReserved: false },
+      });
+      if (released.count === 1) {
+        await tx.organization.updateMany({
+          where: { id: orgId, seatsReserved: { gt: 0 } },
+          data: { seatsReserved: { decrement: 1 } },
+        });
+      }
+    }
+
+    await reserveWorkspaceSeat(tx, orgId, organization.seatLimit);
+
+    return tx.orgInvitation.create({
+      data: {
+        orgId,
+        email: email.toLowerCase().trim(),
+        role,
+        token,
+        invitedBy,
+        expiresAt: new Date(Date.now() + INVITE_EXPIRY_DAYS * 24 * 60 * 60 * 1000),
+        seatReserved: true,
+      },
+    });
   });
 
   return {
@@ -156,6 +206,20 @@ export async function sendInviteEmail(invitationId: string): Promise<{ sent: boo
   }
 
   if (invitation.expiresAt < new Date()) {
+    if (invitation.seatReserved) {
+      await db.$transaction(async (tx) => {
+        const released = await tx.orgInvitation.updateMany({
+          where: { id: invitation.id, acceptedAt: null, seatReserved: true },
+          data: { seatReserved: false },
+        });
+        if (released.count === 1) {
+          await tx.organization.updateMany({
+            where: { id: invitation.orgId, seatsReserved: { gt: 0 } },
+            data: { seatsReserved: { decrement: 1 } },
+          });
+        }
+      });
+    }
     throw new Error('Invitation has expired');
   }
 
@@ -189,12 +253,24 @@ export async function trackInviteStatus(token: string): Promise<{
 
   // Check if expired
   if (invitation.expiresAt < new Date() && !invitation.acceptedAt) {
-    // Auto-mark as expired
-    await db.orgInvitation.update({
-      where: { id: invitation.id },
-      data: { acceptedAt: new Date(0) }, // Use epoch to mark as expired
+    await db.$transaction(async (tx) => {
+      const released = await tx.orgInvitation.updateMany({
+        where: { id: invitation.id, acceptedAt: null, seatReserved: true },
+        data: { acceptedAt: new Date(0), seatReserved: false },
+      });
+      if (released.count === 1) {
+        await tx.organization.updateMany({
+          where: { id: invitation.orgId, seatsReserved: { gt: 0 } },
+          data: { seatsReserved: { decrement: 1 } },
+        });
+      } else {
+        await tx.orgInvitation.updateMany({
+          where: { id: invitation.id, acceptedAt: null },
+          data: { acceptedAt: new Date(0) },
+        });
+      }
     });
-    return { status: 'expired', invitation: await formatInvitation(invitation) };
+    return { status: 'expired', invitation: await formatInvitation({ ...invitation, acceptedAt: new Date(0) }) };
   }
 
   // Check if accepted
@@ -246,14 +322,30 @@ export async function autoExpire(): Promise<{ expired: number }> {
     where: {
       acceptedAt: null,
       expiresAt: { lt: new Date() },
+      seatReserved: true,
     },
+    select: { id: true, orgId: true },
   });
 
-  // In practice, we don't delete them — we just mark them as expired
-  // The expiresAt < now check in queries handles this naturally
-  // But we could update status here if we had a status field
+  let releasedCount = 0;
+  for (const invitation of expiredInvites) {
+    const released = await db.$transaction(async (tx) => {
+      const claimed = await tx.orgInvitation.updateMany({
+        where: { id: invitation.id, acceptedAt: null, seatReserved: true },
+        data: { seatReserved: false },
+      });
+      if (claimed.count !== 1) return false;
 
-  return { expired: expiredInvites.length };
+      await tx.organization.updateMany({
+        where: { id: invitation.orgId, seatsReserved: { gt: 0 } },
+        data: { seatsReserved: { decrement: 1 } },
+      });
+      return true;
+    });
+    if (released) releasedCount++;
+  }
+
+  return { expired: releasedCount };
 }
 
 /**
@@ -274,15 +366,27 @@ export async function revokeInvitation(invitationId: string, revokedBy: string):
 
   // Verify revoker has permission
   const revokerMember = await db.orgMember.findFirst({
-    where: { orgId: invitation.orgId, userId: revokedBy },
+    where: { orgId: invitation.orgId, userId: revokedBy, status: 'active' },
   });
   if (!revokerMember || !['owner', 'admin'].includes(revokerMember.role)) {
     throw new Error('Only organization owners and admins can revoke invitations');
   }
 
-  // Delete the invitation (or soft-delete by setting expiresAt to now)
-  await db.orgInvitation.delete({
-    where: { id: invitationId },
+  // Release a pending seat reservation exactly once, then remove the invite.
+  await db.$transaction(async (tx) => {
+    await assertActiveWorkspaceAdmin(tx, invitation.orgId, revokedBy);
+
+    const released = await tx.orgInvitation.updateMany({
+      where: { id: invitationId, acceptedAt: null, seatReserved: true },
+      data: { seatReserved: false },
+    });
+    if (released.count === 1) {
+      await tx.organization.updateMany({
+        where: { id: invitation.orgId, seatsReserved: { gt: 0 } },
+        data: { seatsReserved: { decrement: 1 } },
+      });
+    }
+    await tx.orgInvitation.delete({ where: { id: invitationId } });
   });
 }
 
@@ -316,15 +420,18 @@ export async function changeInviteRole(
 
   // Verify changer has permission
   const changerMember = await db.orgMember.findFirst({
-    where: { orgId: invitation.orgId, userId: changedBy },
+    where: { orgId: invitation.orgId, userId: changedBy, status: 'active' },
   });
   if (!changerMember || !['owner', 'admin'].includes(changerMember.role)) {
     throw new Error('Only organization owners and admins can change invitation roles');
   }
 
-  const updated = await db.orgInvitation.update({
-    where: { id: invitationId },
-    data: { role: newRole },
+  const updated = await db.$transaction(async (tx) => {
+    await assertActiveWorkspaceAdmin(tx, invitation.orgId, changedBy);
+    return tx.orgInvitation.update({
+      where: { id: invitationId },
+      data: { role: newRole },
+    });
   });
 
   return formatInvitation(updated);
@@ -341,6 +448,10 @@ export async function acceptInvitation(token: string, userId: string): Promise<I
   if (!invitation) {
     throw new Error('Invalid invitation token');
   }
+  // Reject legacy/poisoned invitations created before role allowlisting.
+  if (!['admin', 'member', 'viewer'].includes(invitation.role)) {
+    throw new Error('INVALID_INVITATION_ROLE');
+  }
 
   if (invitation.acceptedAt) {
     throw new Error('Invitation has already been accepted');
@@ -350,33 +461,63 @@ export async function acceptInvitation(token: string, userId: string): Promise<I
     throw new Error('Invitation has expired');
   }
 
-  // Check if user is already a member
-  const existingMember = await db.orgMember.findFirst({
-    where: { orgId: invitation.orgId, userId },
-  });
-  if (existingMember) {
-    throw new Error('You are already a member of this organization');
-  }
+  const updated = await db.$transaction(async (tx) => {
+    // The invitation token alone is not sufficient authorization. The
+    // authenticated account must own the invited address and have completed
+    // email verification before any seat or membership mutation occurs.
+    const acceptingUser = await tx.user.findUnique({
+      where: { id: userId },
+      select: { id: true, email: true, emailVerified: true },
+    });
+    assertInvitationRecipient(acceptingUser, invitation.email);
 
-  // Add user as org member
-  await db.orgMember.create({
-    data: {
-      orgId: invitation.orgId,
-      userId,
-      role: invitation.role,
-    },
-  });
+    const activeMembership = await tx.orgMember.findFirst({
+      where: { userId, status: 'active' },
+    });
+    if (activeMembership) {
+      throw new Error('You already belong to an organization');
+    }
 
-  // Update invitation as accepted
-  const updated = await db.orgInvitation.update({
-    where: { id: invitation.id },
-    data: { acceptedAt: new Date() },
-  });
+    const claimed = await tx.orgInvitation.updateMany({
+      where: {
+        id: invitation.id,
+        acceptedAt: null,
+        expiresAt: { gt: new Date() },
+        seatReserved: true,
+      },
+      data: { acceptedAt: new Date(), seatReserved: false },
+    });
+    if (claimed.count !== 1) {
+      throw new Error('Invitation is no longer valid or its seat reservation was released');
+    }
 
-  // Update user's orgId
-  await db.user.update({
-    where: { id: userId },
-    data: { orgId: invitation.orgId },
+    const priorMembership = await tx.orgMember.findUnique({
+      where: { orgId_userId: { orgId: invitation.orgId, userId } },
+    });
+    if (priorMembership) {
+      if (priorMembership.status !== 'deactivated') {
+        throw new Error('You are already a member of this organization');
+      }
+      await tx.orgMember.update({
+        where: { id: priorMembership.id },
+        data: { role: invitation.role, status: 'active', joinedAt: new Date() },
+      });
+    } else {
+      await tx.orgMember.create({
+        data: { orgId: invitation.orgId, userId, role: invitation.role, status: 'active' },
+      });
+    }
+
+    // Claim the user's single active workspace slot with a conditional
+    // write. This serializes concurrent accepts for different workspaces.
+    const workspaceClaim = await tx.user.updateMany({
+      where: { id: userId, OR: [{ orgId: null }, { orgId: invitation.orgId }] },
+      data: { orgId: invitation.orgId },
+    });
+    if (workspaceClaim.count !== 1) {
+      throw new Error('You already belong to another organization');
+    }
+    return tx.orgInvitation.findUniqueOrThrow({ where: { id: invitation.id } });
   });
 
   return formatInvitation(updated);

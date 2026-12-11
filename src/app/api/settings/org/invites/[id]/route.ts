@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAuthUser } from '@/lib/auth';
+import { getAuthUser, logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { revokeInvitation, changeInviteRole, sendInviteEmail, acceptInvitation, type InviteRole } from '@/lib/invite-lifecycle-service';
+import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
+import { toSafeWorkspaceInvitation } from '@/lib/workspace-invitation-presenter';
 
 // ═══════════════════════════════════════════════════════════════════
 // GET /api/settings/org/invites/[id] — Get invitation details
@@ -45,7 +47,7 @@ export async function GET(
     // would let them bypass the approval flow (see POST /resend which
     // already enforces the same membership check). Members GET 403.
     const callerMembership = await db.orgMember.findFirst({
-      where: { orgId: invitation.orgId, userId: authUser.id, role: { in: ['owner', 'admin'] } },
+      where: { orgId: invitation.orgId, userId: authUser.id, status: 'active', role: { in: ['owner', 'admin'] } },
       select: { id: true },
     });
     if (!callerMembership) {
@@ -120,12 +122,14 @@ export async function POST(
         }
 
         const invitation = await acceptInvitation(token, authUser.id);
-        return NextResponse.json({ invitation, message: 'Invitation accepted successfully' });
+        await logAuthEvent({ userId: authUser.id, action: 'workspace_invitation_accepted', details: JSON.stringify({ orgId: invitation.orgId, invitationId: invitation.id }), ipAddress: getClientIp(request), userAgent: getUserAgent(request), resource: 'org_invitation', resourceId: invitation.id });
+        return NextResponse.json({ invitation: toSafeWorkspaceInvitation(invitation), message: 'Invitation accepted successfully' });
       }
 
       case 'revoke': {
         // Admin/owner revoking the invitation
         await revokeInvitation(id, authUser.id);
+        await logAuthEvent({ userId: authUser.id, action: 'workspace_invitation_revoked', details: JSON.stringify({ invitationId: id }), ipAddress: getClientIp(request), userAgent: getUserAgent(request), resource: 'org_invitation', resourceId: id });
         return NextResponse.json({ message: 'Invitation revoked successfully' });
       }
 
@@ -144,13 +148,14 @@ export async function POST(
             return NextResponse.json({ error: 'Invitation not found' }, { status: 404 });
           }
           const callerMembership = await db.orgMember.findFirst({
-            where: { orgId: invitation.orgId, userId: authUser.id, role: { in: ['owner', 'admin'] } },
+            where: { orgId: invitation.orgId, userId: authUser.id, status: 'active', role: { in: ['owner', 'admin'] } },
             select: { id: true },
           });
           if (!callerMembership) {
             return NextResponse.json({ error: 'Not authorized' }, { status: 403 });
           }
           const result = await sendInviteEmail(id);
+          await logAuthEvent({ userId: authUser.id, action: 'workspace_invitation_resent', details: JSON.stringify({ invitationId: id, orgId: invitation.orgId }), ipAddress: getClientIp(request), userAgent: getUserAgent(request), resource: 'org_invitation', resourceId: id });
           return NextResponse.json({ message: 'Invitation resent successfully', sent: result.sent });
         } catch (e) {
           return NextResponse.json(
@@ -168,7 +173,8 @@ export async function POST(
         }
 
         const invitation = await changeInviteRole(id, newRole, authUser.id);
-        return NextResponse.json({ invitation, message: `Role changed to ${newRole}` });
+        await logAuthEvent({ userId: authUser.id, action: 'workspace_invitation_role_changed', details: JSON.stringify({ invitationId: id, role: newRole }), ipAddress: getClientIp(request), userAgent: getUserAgent(request), resource: 'org_invitation', resourceId: id });
+        return NextResponse.json({ invitation: toSafeWorkspaceInvitation(invitation), message: `Role changed to ${newRole}` });
       }
 
       default:
@@ -179,6 +185,15 @@ export async function POST(
     }
   } catch (error) {
     if (error instanceof Error) {
+      if (error.message === 'INVITATION_EMAIL_MISMATCH' || error.message === 'INVITATION_EMAIL_NOT_VERIFIED') {
+        return NextResponse.json({ error: 'The signed-in account must have a verified email matching the invitation recipient' }, { status: 403 });
+      }
+      if (error.message === 'INVALID_INVITATION_ROLE') {
+        return NextResponse.json({ error: 'Invitation contains an invalid workspace role' }, { status: 409 });
+      }
+            if (error.message === 'INVITATION_ACCEPTING_USER_NOT_FOUND') {
+        return NextResponse.json({ error: 'Authenticated account not found' }, { status: 401 });
+      }
       if (error.message.includes('not found') || error.message.includes('already') || error.message.includes('expired') || error.message.includes('Only organization') || error.message.includes('Cannot')) {
         return NextResponse.json({ error: error.message }, { status: 400 });
       }
@@ -218,7 +233,7 @@ export async function DELETE(
 
     // Check permission
     const membership = await db.orgMember.findFirst({
-      where: { orgId: invitation.orgId, userId: authUser.id },
+      where: { orgId: invitation.orgId, userId: authUser.id, status: 'active' },
     });
 
     if (!membership || !['owner', 'admin'].includes(membership.role)) {
@@ -228,12 +243,27 @@ export async function DELETE(
       );
     }
 
-    await db.orgInvitation.delete({
-      where: { id },
+    await db.$transaction(async (tx) => {
+      await assertActiveWorkspaceAdmin(tx, invitation.orgId, authUser.id);
+      const released = await tx.orgInvitation.updateMany({
+        where: { id, acceptedAt: null, seatReserved: true },
+        data: { seatReserved: false },
+      });
+      if (released.count === 1) {
+        await tx.organization.updateMany({
+          where: { id: invitation.orgId, seatsReserved: { gt: 0 } },
+          data: { seatsReserved: { decrement: 1 } },
+        });
+      }
+      await tx.orgInvitation.delete({ where: { id } });
     });
 
+    await logAuthEvent({ userId: authUser.id, action: 'workspace_invitation_deleted', details: JSON.stringify({ invitationId: id, orgId: invitation.orgId }), ipAddress: getClientIp(request), userAgent: getUserAgent(request), resource: 'org_invitation', resourceId: id });
     return NextResponse.json({ message: 'Invitation deleted successfully' });
   } catch (error) {
+    if (error instanceof Error && error.message === 'WORKSPACE_ADMIN_REQUIRED') {
+      return NextResponse.json({ error: 'Only active workspace owners and admins can delete invitations' }, { status: 403 });
+    }
     console.error('Delete invitation error:', error);
     return NextResponse.json(
       { error: 'Failed to delete invitation' },
