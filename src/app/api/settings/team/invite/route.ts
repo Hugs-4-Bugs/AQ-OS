@@ -161,7 +161,7 @@ export async function POST(request: NextRequest) {
       }
 
       const reserved = await tx.organization.updateMany({
-        where: { id: orgId, seatsReserved: { lt: organization.seatLimit } },
+        where: { id: orgId, seatLimit: organization.seatLimit, seatsReserved: { lt: organization.seatLimit } },
         data: { seatsReserved: { increment: 1 } },
       });
       if (reserved.count !== 1) throw new Error('WORKSPACE_SEAT_LIMIT_REACHED');
