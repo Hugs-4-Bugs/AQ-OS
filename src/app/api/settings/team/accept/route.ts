@@ -31,6 +31,9 @@ export async function POST(request: NextRequest) {
     if (!invitation) {
       return NextResponse.json({ error: 'Invitation not found' }, { status: 404 });
     }
+    if (!['admin', 'member', 'viewer'].includes(invitation.role)) {
+      return NextResponse.json({ error: 'Invitation contains an invalid workspace role' }, { status: 409 });
+    }
 
     // Check if already accepted
     if (invitation.acceptedAt) {
