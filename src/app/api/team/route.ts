@@ -10,6 +10,7 @@ import { db } from '@/lib/db';
 import crypto from 'crypto';
 import { toSafeWorkspaceInvitation } from '@/lib/workspace-invitation-presenter';
 import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
+import { logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
 
 /** GET /api/team — List organization members and pending invitations */
 export async function GET(request: NextRequest) {
@@ -220,15 +221,19 @@ export async function POST(request: NextRequest) {
         });
       });
 
+      await logAuthEvent({
+        userId: user.id,
+        action: 'workspace_invitation_created',
+        details: JSON.stringify({ orgId: user.orgId, invitationId: invitation.id, email: invitation.email, role: invitation.role }),
+        ipAddress: getClientIp(request),
+        userAgent: getUserAgent(request),
+        resource: 'org_invitation',
+        resourceId: invitation.id,
+      });
+
       return NextResponse.json({
         message: 'Invitation sent successfully',
-        invitation: {
-          id: invitation.id,
-          email: invitation.email,
-          role: invitation.role,
-          createdAt: invitation.createdAt,
-          expiresAt: invitation.expiresAt,
-        },
+        invitation: toSafeWorkspaceInvitation(invitation),
       }, { status: 201 });
     } catch (error) {
       if (error instanceof Error && error.message === 'WORKSPACE_ADMIN_REQUIRED') {
