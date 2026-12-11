@@ -1,9 +1,8 @@
 /**
  * Safe response projection for workspace invitations.
  *
- * Invitation tokens are bearer credentials. They may be returned once to the
- * authorized inviter at creation time, but must never be exposed by the team
- * listing endpoint to every workspace member.
+ * Invitation tokens are bearer credentials and must never be returned by
+ * general API response projections. The delivery subsystem owns recipient delivery.
  */
 export interface WorkspaceInvitationSummaryInput {
   token: string;
