@@ -8,6 +8,7 @@ import crypto from 'crypto';
 import { assertInvitationRecipient } from '@/lib/invitation-recipient-guard';
 import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
 import { reserveWorkspaceSeat } from '@/lib/workspace-seat-service';
+import { deletePendingWorkspaceInvitation, updatePendingWorkspaceInvitationRole } from '@/lib/workspace-invitation-transaction';
 
 // ─── Types ───────────────────────────────────────────────────────
 
@@ -376,17 +377,7 @@ export async function revokeInvitation(invitationId: string, revokedBy: string):
   await db.$transaction(async (tx) => {
     await assertActiveWorkspaceAdmin(tx, invitation.orgId, revokedBy);
 
-    const released = await tx.orgInvitation.updateMany({
-      where: { id: invitationId, acceptedAt: null, seatReserved: true },
-      data: { seatReserved: false },
-    });
-    if (released.count === 1) {
-      await tx.organization.updateMany({
-        where: { id: invitation.orgId, seatsReserved: { gt: 0 } },
-        data: { seatsReserved: { decrement: 1 } },
-      });
-    }
-    await tx.orgInvitation.delete({ where: { id: invitationId } });
+    await deletePendingWorkspaceInvitation(tx, invitationId, invitation.orgId);
   });
 }
 
@@ -428,10 +419,7 @@ export async function changeInviteRole(
 
   const updated = await db.$transaction(async (tx) => {
     await assertActiveWorkspaceAdmin(tx, invitation.orgId, changedBy);
-    return tx.orgInvitation.update({
-      where: { id: invitationId },
-      data: { role: newRole },
-    });
+    return updatePendingWorkspaceInvitationRole(tx, invitationId, invitation.orgId, newRole);
   });
 
   return formatInvitation(updated);

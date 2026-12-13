@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { assertActiveWorkspaceAdmin, assertActiveWorkspaceMember } from '@/lib/workspace-access-guard';
 import { updateOrgBranding } from '@/lib/org-branding-service';
+import { deletePendingWorkspaceInvitation, updatePendingWorkspaceInvitationRole } from '@/lib/workspace-invitation-transaction';
 import { reserveWorkspaceSeat } from '@/lib/workspace-seat-service';
 
 describe('workspace seat and tenant isolation (real SQLite)', () => {
@@ -124,6 +125,27 @@ describe('workspace seat and tenant isolation (real SQLite)', () => {
       'tenant-workspace-b',
       'tenant-isolation-user',
     )).resolves.toEqual({ role: 'admin' });
+  });
+
+  it('serializes invitation revoke and role changes against acceptance state', async () => {
+    await prisma.user.create({ data: { id: 'invite-tx-owner', email: 'invite-tx-owner@example.test', name: 'Invite Owner' } });
+    await prisma.organization.create({ data: { id: 'invite-tx-org', name: 'Invitation Transaction Workspace', ownerId: 'invite-tx-owner', seatLimit: 5, seatsReserved: 2 } });
+    await prisma.orgMember.create({ data: { orgId: 'invite-tx-org', userId: 'invite-tx-owner', role: 'owner', status: 'active' } });
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
+    await prisma.orgInvitation.create({ data: { id: 'invite-tx-pending', orgId: 'invite-tx-org', email: 'pending@example.test', role: 'member', token: 'invite-tx-pending-token', invitedBy: 'invite-tx-owner', expiresAt, seatReserved: true } });
+
+    const changed = await prisma.$transaction((tx) => updatePendingWorkspaceInvitationRole(tx as never, 'invite-tx-pending', 'invite-tx-org', 'admin'));
+    expect(changed.role).toBe('admin');
+    await prisma.$transaction((tx) => deletePendingWorkspaceInvitation(tx as never, 'invite-tx-pending', 'invite-tx-org'));
+    expect(await prisma.orgInvitation.findUnique({ where: { id: 'invite-tx-pending' } })).toBeNull();
+    expect((await prisma.organization.findUnique({ where: { id: 'invite-tx-org' } }))?.seatsReserved).toBe(1);
+
+    await prisma.orgInvitation.create({ data: { id: 'invite-tx-accepted', orgId: 'invite-tx-org', email: 'accepted@example.test', role: 'member', token: 'invite-tx-accepted-token', invitedBy: 'invite-tx-owner', expiresAt, acceptedAt: new Date(), seatReserved: false } });
+    const before = await prisma.organization.findUnique({ where: { id: 'invite-tx-org' }, select: { seatsReserved: true } });
+    await expect(prisma.$transaction((tx) => deletePendingWorkspaceInvitation(tx as never, 'invite-tx-accepted', 'invite-tx-org'))).rejects.toThrow('INVITATION_NOT_PENDING');
+    expect(await prisma.orgInvitation.findUnique({ where: { id: 'invite-tx-accepted' } })).not.toBeNull();
+    expect(await prisma.organization.findUnique({ where: { id: 'invite-tx-org' }, select: { seatsReserved: true } })).toEqual(before);
+    await expect(prisma.$transaction((tx) => updatePendingWorkspaceInvitationRole(tx as never, 'invite-tx-accepted', 'invite-tx-org', 'admin'))).rejects.toThrow('INVITATION_NOT_PENDING');
   });
 });
 

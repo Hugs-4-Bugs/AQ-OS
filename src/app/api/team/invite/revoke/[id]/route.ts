@@ -8,6 +8,7 @@ import { withPermission } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
 import { logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
 import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
+import { deletePendingWorkspaceInvitation } from '@/lib/workspace-invitation-transaction';
 
 /** DELETE /api/team/invite/revoke/[id] — Revoke a pending invitation */
 export async function DELETE(
@@ -38,17 +39,7 @@ export async function DELETE(
 
       await db.$transaction(async (tx) => {
         await assertActiveWorkspaceAdmin(tx, user.orgId!, user.id);
-        const released = await tx.orgInvitation.updateMany({
-          where: { id, acceptedAt: null, seatReserved: true },
-          data: { seatReserved: false },
-        });
-        if (released.count === 1) {
-          await tx.organization.updateMany({
-            where: { id: invitation.orgId, seatsReserved: { gt: 0 } },
-            data: { seatsReserved: { decrement: 1 } },
-          });
-        }
-        await tx.orgInvitation.delete({ where: { id } });
+        await deletePendingWorkspaceInvitation(tx, id, invitation.orgId);
       });
 
       await logAuthEvent({ userId: user.id, action: 'workspace_invitation_revoked', details: JSON.stringify({ invitationId: id, orgId: user.orgId }), ipAddress: getClientIp(request), userAgent: getUserAgent(request), resource: 'org_invitation', resourceId: id });
@@ -57,6 +48,9 @@ export async function DELETE(
         message: 'Invitation revoked successfully',
       });
     } catch (error) {
+      if (error instanceof Error && error.message === 'INVITATION_NOT_PENDING') {
+        return NextResponse.json({ error: 'Invitation is no longer pending or has already been accepted' }, { status: 409 });
+      }
       if (error instanceof Error && error.message === 'WORKSPACE_ADMIN_REQUIRED') {
         return NextResponse.json({ error: 'Only active workspace owners and admins can revoke invitations' }, { status: 403 });
       }

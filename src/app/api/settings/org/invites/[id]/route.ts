@@ -3,6 +3,7 @@ import { getAuthUser, logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth
 import { db } from '@/lib/db';
 import { revokeInvitation, changeInviteRole, sendInviteEmail, acceptInvitation, type InviteRole } from '@/lib/invite-lifecycle-service';
 import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
+import { deletePendingWorkspaceInvitation } from '@/lib/workspace-invitation-transaction';
 import { toSafeWorkspaceInvitation } from '@/lib/workspace-invitation-presenter';
 
 // ═══════════════════════════════════════════════════════════════════
@@ -245,22 +246,15 @@ export async function DELETE(
 
     await db.$transaction(async (tx) => {
       await assertActiveWorkspaceAdmin(tx, invitation.orgId, authUser.id);
-      const released = await tx.orgInvitation.updateMany({
-        where: { id, acceptedAt: null, seatReserved: true },
-        data: { seatReserved: false },
-      });
-      if (released.count === 1) {
-        await tx.organization.updateMany({
-          where: { id: invitation.orgId, seatsReserved: { gt: 0 } },
-          data: { seatsReserved: { decrement: 1 } },
-        });
-      }
-      await tx.orgInvitation.delete({ where: { id } });
+      await deletePendingWorkspaceInvitation(tx, id, invitation.orgId);
     });
 
     await logAuthEvent({ userId: authUser.id, action: 'workspace_invitation_deleted', details: JSON.stringify({ invitationId: id, orgId: invitation.orgId }), ipAddress: getClientIp(request), userAgent: getUserAgent(request), resource: 'org_invitation', resourceId: id });
     return NextResponse.json({ message: 'Invitation deleted successfully' });
   } catch (error) {
+    if (error instanceof Error && error.message === 'INVITATION_NOT_PENDING') {
+      return NextResponse.json({ error: 'Invitation is no longer pending or has already been accepted' }, { status: 409 });
+    }
     if (error instanceof Error && error.message === 'WORKSPACE_ADMIN_REQUIRED') {
       return NextResponse.json({ error: 'Only active workspace owners and admins can delete invitations' }, { status: 403 });
     }
