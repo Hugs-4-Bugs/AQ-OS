@@ -442,6 +442,60 @@ describe('Audit Integrity Verification', () => {
 });
 
 // ═══════════════════════════════════════════════════════════════════
+// SECURITY EVENT ACTOR CONTRACT
+// ═══════════════════════════════════════════════════════════════════
+describe('Security event actor contract', () => {
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    await ensureTestAdminUser();
+  });
+
+  it('rejects a missing actor instead of substituting a non-existent system user', async () => {
+    await expect(recordSecurityEvent({
+      actorId: undefined,
+      securityEventType: 'test_missing_actor',
+      severity: 'HIGH',
+      action: 'test_missing_actor',
+    } as any)).rejects.toThrow('requires a non-empty persisted actorId');
+
+    const rows = await db.auditLog.findMany({
+      where: { action: 'test_missing_actor' },
+    });
+    expect(rows).toHaveLength(0);
+  });
+
+  it('rejects a blank actor ID', async () => {
+    await expect(recordSecurityEvent({
+      actorId: '   ',
+      securityEventType: 'test_blank_actor',
+      severity: 'HIGH',
+      action: 'test_blank_actor',
+    })).rejects.toThrow('requires a non-empty persisted actorId');
+
+    const rows = await db.auditLog.findMany({
+      where: { action: 'test_blank_actor' },
+    });
+    expect(rows).toHaveLength(0);
+  });
+
+  it('persists security events under the supplied real user ID', async () => {
+    await recordSecurityEvent({
+      actorId: TEST_ADMIN.id,
+      securityEventType: 'test_actor_persisted',
+      severity: 'MEDIUM',
+      action: 'test_actor_persisted',
+      outcome: 'denied',
+    });
+
+    const row = await db.auditLog.findFirst({
+      where: { action: 'test_actor_persisted' },
+    });
+    expect(row?.userId).toBe(TEST_ADMIN.id);
+    expect(row?.securityEventType).toBe('test_actor_persisted');
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════
 // TEST 3 — Sensitive Action Confirmation
 // ═══════════════════════════════════════════════════════════════════
 describe('Sensitive Action Confirmation', () => {
