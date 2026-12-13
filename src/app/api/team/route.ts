@@ -9,6 +9,7 @@ import { withAuth } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
 import crypto from 'crypto';
 import { toSafeWorkspaceInvitation } from '@/lib/workspace-invitation-presenter';
+import { sendInviteEmail } from '@/lib/invite-lifecycle-service';
 import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
 import { reserveWorkspaceSeat } from '@/lib/workspace-seat-service';
 import { expireWorkspaceInvitationIfDue } from '@/lib/workspace-invitation-transaction';
@@ -217,10 +218,12 @@ export async function POST(request: NextRequest) {
         resourceId: invitation.id,
       });
 
+      const delivery = await sendInviteEmail(invitation.id);
       return NextResponse.json({
-        message: 'Invitation sent successfully',
+        message: delivery.sent ? 'Invitation email delivered' : 'Invitation created, but email delivery failed',
+        emailSent: delivery.sent,
         invitation: toSafeWorkspaceInvitation(invitation),
-      }, { status: 201 });
+      }, { status: delivery.sent ? 201 : 502 });
     } catch (error) {
       if (error instanceof Error && error.message === 'WORKSPACE_ADMIN_REQUIRED') {
         return NextResponse.json({ error: 'Only active workspace owners and admins can invite members' }, { status: 403 });
