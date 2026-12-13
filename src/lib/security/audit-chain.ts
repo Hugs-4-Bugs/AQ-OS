@@ -182,9 +182,9 @@ export async function recordAuditEvent(options: RecordAuditEventOptions): Promis
         where: { sequence: { not: null } },
         orderBy: { sequence: 'desc' },
         select: { sequence: true, eventHash: true },
-      }).catch(() => null);
+      });
 
-      const sequence = (lastEvent?.sequence || 0) + 1;
+      const sequence = (lastEvent?.sequence ?? 0) + 1;
       const previousHash = lastEvent?.eventHash || 'GENESIS';
       const timestamp = new Date().toISOString();
       const severity = options.severity || null;
@@ -226,6 +226,7 @@ export async function recordAuditEvent(options: RecordAuditEventOptions): Promis
           sequence,
           previousHash,
           eventHash,
+          createdAt: new Date(timestamp),
           severity,
           requestId,
           outcome,
