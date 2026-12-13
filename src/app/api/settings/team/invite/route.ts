@@ -139,16 +139,21 @@ export async function POST(request: NextRequest) {
       });
       if (!organization) throw new Error('WORKSPACE_NOT_FOUND');
 
-      const duplicateInvite = await tx.orgInvitation.findFirst({
-        where: {
-          orgId,
-          email: email.toLowerCase().trim(),
-          acceptedAt: null,
-          expiresAt: { gt: new Date() },
-        },
-        select: { id: true },
+      const existingMembers = await tx.orgMember.findMany({
+        where: { orgId, status: { in: ['active', 'suspended'] } },
+        select: { user: { select: { email: true } } },
       });
-      if (duplicateInvite) throw new Error('INVITATION_ALREADY_EXISTS');
+      if (existingMembers.some((member) => member.user.email.trim().toLowerCase() === normalizedEmail)) {
+        throw new Error('MEMBER_ALREADY_EXISTS');
+      }
+
+      const pendingInvitations = await tx.orgInvitation.findMany({
+        where: { orgId, acceptedAt: null, expiresAt: { gt: new Date() } },
+        select: { email: true },
+      });
+      if (pendingInvitations.some((invite) => invite.email.trim().toLowerCase() === normalizedEmail)) {
+        throw new Error('INVITATION_ALREADY_EXISTS');
+      }
 
       const expiredInvites = await tx.orgInvitation.findMany({
         where: { orgId, acceptedAt: null, expiresAt: { lte: new Date() }, seatReserved: true },
@@ -195,6 +200,9 @@ export async function POST(request: NextRequest) {
     }
     if (error instanceof Error && error.message === 'WORKSPACE_SEAT_LIMIT_REACHED') {
       return NextResponse.json({ error: 'Workspace seat limit reached', code: 'WORKSPACE_SEAT_LIMIT_REACHED' }, { status: 409 });
+    }
+    if (error instanceof Error && error.message === 'MEMBER_ALREADY_EXISTS') {
+      return NextResponse.json({ error: 'This user is already a member of the organization' }, { status: 409 });
     }
     if (error instanceof Error && error.message === 'INVITATION_ALREADY_EXISTS') {
       return NextResponse.json({ error: 'A pending invitation already exists for this email' }, { status: 409 });
