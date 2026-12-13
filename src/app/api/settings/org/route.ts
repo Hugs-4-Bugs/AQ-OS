@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAuthUser } from '@/lib/auth';
+import { getAuthUser, logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { getFeatureLimit, type PlanType } from '@/lib/entitlement-service';
 
@@ -136,6 +136,16 @@ export async function POST(request: NextRequest) {
       if (workspaceClaim.count !== 1) throw new Error('USER_ALREADY_IN_WORKSPACE');
 
       return organization;
+    });
+
+    await logAuthEvent({
+      userId: authUser.id,
+      action: 'org_created',
+      details: JSON.stringify({ orgId: result.id, orgName: result.name }),
+      ipAddress: getClientIp(request),
+      userAgent: getUserAgent(request),
+      resource: 'organization',
+      resourceId: result.id,
     });
 
     return NextResponse.json(

@@ -185,6 +185,9 @@ export async function POST(
         );
     }
   } catch (error) {
+    if (error instanceof Error && error.message === 'INVITATION_NOT_PENDING') {
+      return NextResponse.json({ error: 'Invitation is no longer pending or has already been accepted' }, { status: 409 });
+    }
     if (error instanceof Error) {
       if (error.message === 'INVITATION_EMAIL_MISMATCH' || error.message === 'INVITATION_EMAIL_NOT_VERIFIED') {
         return NextResponse.json({ error: 'The signed-in account must have a verified email matching the invitation recipient' }, { status: 403 });

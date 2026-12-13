@@ -8,7 +8,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
 import { assertActiveWorkspaceAdmin, assertWorkspaceMemberCanBeManaged } from '@/lib/workspace-access-guard';
-import { reserveWorkspaceSeat } from '@/lib/workspace-seat-service';
+import { reserveWorkspaceSeat, releaseWorkspaceSeat } from '@/lib/workspace-seat-service';
 import { logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
 
 /** PATCH /api/team/[id] — Update a member role or lifecycle status */
@@ -79,10 +79,7 @@ export async function PATCH(
 
           await reserveWorkspaceSeat(tx, user.orgId!, organization.seatLimit);
         } else if (status !== undefined && status !== 'active' && current.status === 'active') {
-          await tx.organization.updateMany({
-            where: { id: user.orgId!, seatsReserved: { gt: 0 } },
-            data: { seatsReserved: { decrement: 1 } },
-          });
+          await releaseWorkspaceSeat(tx, user.orgId!);
         }
 
         const data: { role?: string; status?: string } = {};
@@ -221,10 +218,7 @@ export async function DELETE(
         });
         if (deactivated.count !== 1) return false;
 
-        await tx.organization.updateMany({
-          where: { id: user.orgId!, seatsReserved: { gt: 0 } },
-          data: { seatsReserved: { decrement: 1 } },
-        });
+        await releaseWorkspaceSeat(tx, user.orgId!);
         await tx.user.updateMany({
           where: { id: member.userId, orgId: user.orgId },
           data: { orgId: null },

@@ -10,7 +10,7 @@ vi.mock('@/lib/db', () => ({
   },
 }));
 
-import { reserveWorkspaceSeat, syncWorkspaceSeatLimitForOwner } from '@/lib/workspace-seat-service';
+import { reserveWorkspaceSeat, releaseWorkspaceSeat, syncWorkspaceSeatLimitForOwner } from '@/lib/workspace-seat-service';
 
 describe('syncWorkspaceSeatLimitForOwner', () => {
   beforeEach(() => {
@@ -62,5 +62,28 @@ describe('reserveWorkspaceSeat', () => {
 
     await expect(reserveWorkspaceSeat(client as never, 'org-1', 3))
       .rejects.toThrow('WORKSPACE_SEAT_LIMIT_REACHED');
+  });
+});
+
+
+describe('releaseWorkspaceSeat', () => {
+  beforeEach(() => {
+    updateMany.mockReset().mockResolvedValue({ count: 1 });
+  });
+
+  it('decrements exactly one seat only when the workspace counter is positive', async () => {
+    const client = { organization: { updateMany } };
+    await expect(releaseWorkspaceSeat(client as never, 'org-1')).resolves.toBeUndefined();
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { id: 'org-1', seatsReserved: { gt: 0 } },
+      data: { seatsReserved: { decrement: 1 } },
+    });
+  });
+
+  it('fails closed when the reservation counter cannot release the expected seat', async () => {
+    updateMany.mockResolvedValueOnce({ count: 0 });
+    const client = { organization: { updateMany } };
+    await expect(releaseWorkspaceSeat(client as never, 'org-1'))
+      .rejects.toThrow('WORKSPACE_SEAT_COUNTER_INVARIANT_BROKEN');
   });
 });
