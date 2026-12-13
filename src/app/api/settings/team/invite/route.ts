@@ -5,6 +5,7 @@ import crypto from 'crypto';
 import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
 import { reserveWorkspaceSeat } from '@/lib/workspace-seat-service';
 import { expireWorkspaceInvitationIfDue } from '@/lib/workspace-invitation-transaction';
+import { sendInviteEmail } from '@/lib/invite-lifecycle-service';
 
 export async function GET(request: NextRequest) {
   try {
@@ -174,6 +175,7 @@ export async function POST(request: NextRequest) {
       resourceId: invitation.id,
     });
 
+    const delivery = await sendInviteEmail(invitation.id);
     return NextResponse.json(
       {
         invitation: {
@@ -183,8 +185,9 @@ export async function POST(request: NextRequest) {
           expiresAt: invitation.expiresAt,
           createdAt: invitation.createdAt,
         },
+        emailSent: delivery.sent,
       },
-      { status: 201 }
+      { status: delivery.sent ? 201 : 502 }
     );
   } catch (error) {
     if (error instanceof Error && error.message === 'WORKSPACE_ADMIN_REQUIRED') {
