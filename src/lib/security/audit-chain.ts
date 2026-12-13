@@ -551,7 +551,7 @@ export async function recordSecurityEvent(params: {
     throw new TypeError('recordSecurityEvent requires a non-empty persisted actorId');
   }
 
-  await recordAuditEvent({
+  const recorded = await recordAuditEvent({
     actorId: params.actorId,
     action: params.action,
     resource: params.resource,
@@ -564,6 +564,14 @@ export async function recordSecurityEvent(params: {
     outcome: params.outcome || 'denied',
     securityEventType: params.securityEventType,
   });
+
+  // recordAuditEvent intentionally returns null rather than crashing the
+  // protected operation. This wrapper has a stronger contract: callers
+  // must be able to distinguish a persisted security event from a failed
+  // audit write and handle/report the failure explicitly.
+  if (!recorded) {
+    throw new Error(`Failed to persist security event "${params.securityEventType}" for actor "${params.actorId}"`);
+  }
 }
 
 // ─── Suspicious Activity Detection ───────────────────────────────────
