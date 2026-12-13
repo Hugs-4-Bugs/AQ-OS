@@ -294,3 +294,17 @@ The historical sections above describe earlier product snapshots. For the curren
 - Local Mac migration/app startup and signed-in two-user browser verification.
 
 **Phase 1 remains IN PROGRESS. Phase 2 remains NOT STARTED.** Use a separate local branch tracking `origin/test` for the first local verification pass. Do not merge PR #160 into develop yet, do not reset/clean the repository, and do not pop the existing stashes.
+
+
+## 2026-12-13 — Phase 1 invitation-flow forward implementation
+
+Latest GitHub implementation checkpoint on `test`: `1ddaea628fe3edd2ad7ea4219f0f3829d38e391e` (documentation updates follow this source checkpoint).
+
+- Added `src/lib/workspace-invitation-email.ts`, using the existing `src/lib/email.ts` Resend → SMTP provider chain and `getAppUrl()`; recipient-only invitation email includes the existing `/invite/accept?token=...` URL. Dynamic HTML content is escaped. The token/link is not logged or returned by the delivery helper.
+- Updated `sendInviteEmail()` to load organization/inviter context and call the real email service. Provider failure is returned as `sent: false`; callers do not claim successful delivery.
+- All three invitation creation endpoints (`/api/team`, `/api/settings/team/invite`, `/api/settings/org/invites`) now dispatch the invitation email. They preserve HTTP 201 for the already-created invitation and include `emailSent` so clients can distinguish creation from delivery. Resend reports provider failure as HTTP 502.
+- Centralized email normalization in `invitation-recipient-guard.ts`. Member and pending-invite duplicate checks compare normalized values inside seat-reservation transactions, including legacy mixed-case rows.
+- Added `src/lib/invitation-http-error.ts` so expected invitation acceptance rejections map to client errors while unknown infrastructure errors remain server errors.
+- Added unit tests for email delivery and escaping, email normalization, transactional duplicate checks, and HTTP error mapping.
+- Exact-head CI run #49144393514 was pending at this checkpoint. Automated tests, typecheck/lint, build, and CI are therefore **PENDING**, not passed. No live email, production, or local Mac verification was performed.
+- Phase 1 remains **IN PROGRESS / NOT COMPLETE**. PR #160 remains unmerged. Existing tenant-isolation, audit atomicity, owner-transfer, migration/restore, PostgreSQL, live billing and local browser gates remain open.
