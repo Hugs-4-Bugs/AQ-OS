@@ -75,7 +75,7 @@ export async function PUT(request: NextRequest) {
   } catch (error) {
     if (error instanceof Error && error.message === 'WORKSPACE_ADMIN_REQUIRED') return NextResponse.json({ error: 'Only active workspace owners and admins can update white-label settings' }, { status: 403 });
     if (error instanceof Error) {
-      if (error.message.includes('White-label')) return NextResponse.json({ error: error.message, requiredPlan: 'elite', currentPlan: authUser.plan }, { status: 403 });
+      if (error.message.includes('White-label')) return NextResponse.json({ error: error.message, requiredPlan: 'elite', upgradeUrl: '/settings?tab=subscription' }, { status: 403 });
       if (error.message.includes('Invalid')) return NextResponse.json({ error: error.message }, { status: 400 });
     }
     console.error('Update white-label config error:', error);

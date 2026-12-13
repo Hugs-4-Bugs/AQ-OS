@@ -5,9 +5,9 @@
 
 import type { Prisma } from '@prisma/client';
 import { db } from '@/lib/db';
+import { getOrgBranding, applyBrandingTheme, removeBrandingTheme, type OrgBranding } from '@/lib/org-branding-service';
 
 type WhiteLabelClient = Pick<Prisma.TransactionClient, 'organization' | 'user'>;
-import { getOrgBranding, applyBrandingTheme, removeBrandingTheme, type OrgBranding } from '@/lib/org-branding-service';
 
 // ─── Types ───────────────────────────────────────────────────────
 
