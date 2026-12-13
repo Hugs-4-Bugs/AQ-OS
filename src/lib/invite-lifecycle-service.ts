@@ -4,6 +4,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
+import { sendWorkspaceInvitationEmail } from '@/lib/workspace-invitation-email';
 import crypto from 'crypto';
 import { assertInvitationRecipient } from '@/lib/invitation-recipient-guard';
 import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
@@ -61,26 +62,6 @@ export async function createInvitation(input: CreateInvitationInput): Promise<In
     throw new Error('Invalid role. Must be admin, member, or viewer');
   }
 
-  // Check if user is already a member
-  const existingMember = await db.orgMember.findFirst({
-    where: { orgId, user: { email } },
-  });
-  if (existingMember) {
-    throw new Error('This user is already a member of the organization');
-  }
-
-  // Check for existing pending invitation
-  const existingInvite = await db.orgInvitation.findFirst({
-    where: {
-      orgId,
-      email,
-      acceptedAt: null,
-      expiresAt: { gt: new Date() },
-    },
-  });
-  if (existingInvite) {
-    throw new Error('An active invitation already exists for this email');
-  }
 
   // Check invite limit
   const pendingCount = await db.orgInvitation.count({
@@ -124,16 +105,22 @@ export async function createInvitation(input: CreateInvitationInput): Promise<In
     });
     if (!organization) throw new Error('Organization not found');
 
-    const duplicateInvite = await tx.orgInvitation.findFirst({
-      where: {
-        orgId,
-        email: email.toLowerCase().trim(),
-        acceptedAt: null,
-        expiresAt: { gt: new Date() },
-      },
-      select: { id: true },
+    const normalizedEmail = email.trim().toLowerCase();
+    const existingMembers = await tx.orgMember.findMany({
+      where: { orgId, status: { in: ['active', 'suspended'] } },
+      select: { user: { select: { email: true } } },
     });
-    if (duplicateInvite) throw new Error('An active invitation already exists for this email');
+    if (existingMembers.some((member) => member.user.email.trim().toLowerCase() === normalizedEmail)) {
+      throw new Error('This user is already a member of the organization');
+    }
+
+    const pendingInvitations = await tx.orgInvitation.findMany({
+      where: { orgId, acceptedAt: null, expiresAt: { gt: new Date() } },
+      select: { email: true },
+    });
+    if (pendingInvitations.some((invite) => invite.email.trim().toLowerCase() === normalizedEmail)) {
+      throw new Error('An active invitation already exists for this email');
+    }
 
     const expiredInvites = await tx.orgInvitation.findMany({
       where: {
@@ -181,41 +168,31 @@ export async function createInvitation(input: CreateInvitationInput): Promise<In
 }
 
 /**
- * Send invite email with magic link
- * In production, this would use the email service
+ * Deliver the bearer link only to the invited recipient through the configured
+ * real email provider. Never return or log the token/link to API callers.
  */
-export async function sendInviteEmail(invitationId: string): Promise<{ sent: boolean; magicLink: string }> {
+export async function sendInviteEmail(invitationId: string) {
   const invitation = await db.orgInvitation.findUnique({
     where: { id: invitationId },
+    include: { organization: { select: { name: true } }, inviter: { select: { name: true, email: true } } },
   });
 
-  if (!invitation) {
-    throw new Error('Invitation not found');
-  }
-
-  if (invitation.acceptedAt?.getTime() === 0) {
+  if (!invitation) throw new Error('Invitation not found');
+  if (invitation.acceptedAt?.getTime() === 0 || invitation.expiresAt <= new Date()) {
+    if (!invitation.acceptedAt) {
+      await db.$transaction((tx) => expireWorkspaceInvitationIfDue(tx, invitation.id, invitation.orgId));
+    }
     throw new Error('Invitation has expired');
   }
-  if (invitation.acceptedAt) {
-    throw new Error('Invitation has already been accepted');
-  }
+  if (invitation.acceptedAt) throw new Error('Invitation has already been accepted');
 
-  if (invitation.expiresAt <= new Date()) {
-    await db.$transaction((tx) => expireWorkspaceInvitationIfDue(tx, invitation.id, invitation.orgId));
-    throw new Error('Invitation has expired');
-  }
-
-  // Generate magic link
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.NEXTAUTH_URL || '';
-  const magicLink = `${baseUrl}/invite/accept?token=${invitation.token}`;
-
-  // In production: send email via email service
-  // For now, we log it and return the link for dev purposes
-  // PRODUCTION: never log the magic link (contains the invite token — anyone
-  // with log access could accept the invite). Log only non-secret metadata.
-  console.log(`[Invite Email] Sent to user id: ${invitation.id ?? 'n/a'}, Role: ${invitation.role}`);
-
-  return { sent: true, magicLink };
+  return sendWorkspaceInvitationEmail({
+    to: invitation.email,
+    token: invitation.token,
+    organizationName: invitation.organization.name,
+    inviterName: invitation.inviter.name || invitation.inviter.email || 'A workspace administrator',
+    role: invitation.role,
+  });
 }
 
 /**
