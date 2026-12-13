@@ -121,15 +121,12 @@ export async function POST(request: NextRequest) {
       resourceId: invitation.id,
     });
 
-    // Send invite email
-    try {
-      await sendInviteEmail(invitation.id);
-    } catch (emailError) {
-      console.warn('Failed to send invite email:', emailError);
-      // Continue even if email fails — invitation is still created
-    }
-
-    return NextResponse.json({ invitation: toSafeWorkspaceInvitation(invitation) }, { status: 201 });
+    const delivery = await sendInviteEmail(invitation.id);
+    return NextResponse.json({
+      invitation: toSafeWorkspaceInvitation(invitation),
+      emailSent: delivery.sent,
+      message: delivery.sent ? 'Invitation email delivered' : 'Invitation created, but email delivery failed',
+    }, { status: delivery.sent ? 201 : 502 });
   } catch (error) {
     if (error instanceof Error) {
       if (error.message === 'WORKSPACE_ADMIN_REQUIRED') {
