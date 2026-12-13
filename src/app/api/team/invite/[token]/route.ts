@@ -9,6 +9,7 @@ import { withAuth } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
 import { acceptInvitation } from '@/lib/invite-lifecycle-service';
 import { logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
+import { releaseWorkspaceSeat } from '@/lib/workspace-seat-service';
 
 /** GET /api/team/invite/[token] — Get invitation details (public) */
 export async function GET(
@@ -112,12 +113,7 @@ export async function POST(
               where: { id: invitation.id, acceptedAt: null, seatReserved: true },
               data: { seatReserved: false },
             });
-            if (released.count === 1) {
-              await tx.organization.updateMany({
-                where: { id: invitation.orgId, seatsReserved: { gt: 0 } },
-                data: { seatsReserved: { decrement: 1 } },
-              });
-            }
+            if (released.count === 1) await releaseWorkspaceSeat(tx, invitation.orgId);
           });
         }
         return NextResponse.json(

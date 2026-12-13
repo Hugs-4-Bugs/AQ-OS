@@ -7,7 +7,7 @@ import { db } from '@/lib/db';
 import crypto from 'crypto';
 import { assertInvitationRecipient } from '@/lib/invitation-recipient-guard';
 import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
-import { reserveWorkspaceSeat } from '@/lib/workspace-seat-service';
+import { reserveWorkspaceSeat, releaseWorkspaceSeat } from '@/lib/workspace-seat-service';
 import { deletePendingWorkspaceInvitation, updatePendingWorkspaceInvitationRole } from '@/lib/workspace-invitation-transaction';
 
 // ─── Types ───────────────────────────────────────────────────────
@@ -149,12 +149,7 @@ export async function createInvitation(input: CreateInvitationInput): Promise<In
         where: { id: expired.id, acceptedAt: null, seatReserved: true },
         data: { seatReserved: false },
       });
-      if (released.count === 1) {
-        await tx.organization.updateMany({
-          where: { id: orgId, seatsReserved: { gt: 0 } },
-          data: { seatsReserved: { decrement: 1 } },
-        });
-      }
+      if (released.count === 1) await releaseWorkspaceSeat(tx, orgId);
     }
 
     await reserveWorkspaceSeat(tx, orgId, organization.seatLimit);
@@ -213,12 +208,7 @@ export async function sendInviteEmail(invitationId: string): Promise<{ sent: boo
           where: { id: invitation.id, acceptedAt: null, seatReserved: true },
           data: { seatReserved: false },
         });
-        if (released.count === 1) {
-          await tx.organization.updateMany({
-            where: { id: invitation.orgId, seatsReserved: { gt: 0 } },
-            data: { seatsReserved: { decrement: 1 } },
-          });
-        }
+        if (released.count === 1) await releaseWorkspaceSeat(tx, invitation.orgId);
       });
     }
     throw new Error('Invitation has expired');
@@ -259,12 +249,7 @@ export async function trackInviteStatus(token: string): Promise<{
         where: { id: invitation.id, acceptedAt: null, seatReserved: true },
         data: { acceptedAt: new Date(0), seatReserved: false },
       });
-      if (released.count === 1) {
-        await tx.organization.updateMany({
-          where: { id: invitation.orgId, seatsReserved: { gt: 0 } },
-          data: { seatsReserved: { decrement: 1 } },
-        });
-      } else {
+      if (released.count === 1) await releaseWorkspaceSeat(tx, invitation.orgId); else {
         await tx.orgInvitation.updateMany({
           where: { id: invitation.id, acceptedAt: null },
           data: { acceptedAt: new Date(0) },
@@ -337,10 +322,7 @@ export async function autoExpire(): Promise<{ expired: number }> {
       });
       if (claimed.count !== 1) return false;
 
-      await tx.organization.updateMany({
-        where: { id: invitation.orgId, seatsReserved: { gt: 0 } },
-        data: { seatsReserved: { decrement: 1 } },
-      });
+      await releaseWorkspaceSeat(tx, invitation.orgId);
       return true;
     });
     if (released) releasedCount++;

@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { releaseWorkspaceSeat } from '@/lib/workspace-seat-service';
 
 type WorkspaceInvitationTransactionClient = Pick<Prisma.TransactionClient, 'orgInvitation' | 'organization'>;
 const EXPIRED_INVITATION_SENTINEL = new Date(0);
@@ -24,13 +25,7 @@ export async function deletePendingWorkspaceInvitation(
     data: { seatReserved: false },
   });
 
-  if (released.count === 1) {
-    const decremented = await client.organization.updateMany({
-      where: { id: orgId, seatsReserved: { gt: 0 } },
-      data: { seatsReserved: { decrement: 1 } },
-    });
-    if (decremented.count !== 1) throw new Error('WORKSPACE_SEAT_COUNTER_INVARIANT_BROKEN');
-  }
+  if (released.count === 1) await releaseWorkspaceSeat(client, orgId);
 
   const deleted = await client.orgInvitation.deleteMany({ where: pendingWhere });
   if (deleted.count !== 1) throw new Error('INVITATION_NOT_PENDING');

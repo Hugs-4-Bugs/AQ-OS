@@ -52,3 +52,17 @@ export async function reserveWorkspaceSeat(
     throw new Error('WORKSPACE_SEAT_LIMIT_REACHED');
   }
 }
+
+/** Release exactly one previously-counted active member or pending invite seat. */
+export async function releaseWorkspaceSeat(
+  client: WorkspaceSeatClient,
+  orgId: string,
+): Promise<void> {
+  const result = await client.organization.updateMany({
+    where: { id: orgId, seatsReserved: { gt: 0 } },
+    data: { seatsReserved: { decrement: 1 } },
+  });
+  if (result.count !== 1) {
+    throw new Error('WORKSPACE_SEAT_COUNTER_INVARIANT_BROKEN');
+  }
+}

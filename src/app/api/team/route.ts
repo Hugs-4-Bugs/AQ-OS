@@ -10,7 +10,7 @@ import { db } from '@/lib/db';
 import crypto from 'crypto';
 import { toSafeWorkspaceInvitation } from '@/lib/workspace-invitation-presenter';
 import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
-import { reserveWorkspaceSeat } from '@/lib/workspace-seat-service';
+import { reserveWorkspaceSeat, releaseWorkspaceSeat } from '@/lib/workspace-seat-service';
 import { logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
 
 /** GET /api/team — List organization members and pending invitations */
@@ -192,12 +192,7 @@ export async function POST(request: NextRequest) {
             where: { id: expired.id, seatReserved: true, acceptedAt: null },
             data: { seatReserved: false },
           });
-          if (released.count === 1) {
-            await tx.organization.updateMany({
-              where: { id: organization.id, seatsReserved: { gt: 0 } },
-              data: { seatsReserved: { decrement: 1 } },
-            });
-          }
+          if (released.count === 1) await releaseWorkspaceSeat(tx, organization.id);
         }
 
         await reserveWorkspaceSeat(tx, organization.id, organization.seatLimit);

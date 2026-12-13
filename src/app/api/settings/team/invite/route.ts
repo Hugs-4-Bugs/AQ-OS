@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAuthUser } from '@/lib/auth';
+import { getAuthUser, logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
 import { db } from '@/lib/db';
 import crypto from 'crypto';
 import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
-import { reserveWorkspaceSeat } from '@/lib/workspace-seat-service';
+import { reserveWorkspaceSeat, releaseWorkspaceSeat } from '@/lib/workspace-seat-service';
 
 export async function GET(request: NextRequest) {
   try {
@@ -157,12 +157,7 @@ export async function POST(request: NextRequest) {
           where: { id: expired.id, acceptedAt: null, seatReserved: true },
           data: { seatReserved: false },
         });
-        if (released.count === 1) {
-          await tx.organization.updateMany({
-            where: { id: orgId, seatsReserved: { gt: 0 } },
-            data: { seatsReserved: { decrement: 1 } },
-          });
-        }
+        if (released.count === 1) await releaseWorkspaceSeat(tx, orgId);
       }
 
       await reserveWorkspaceSeat(tx, orgId, organization.seatLimit);
@@ -170,6 +165,16 @@ export async function POST(request: NextRequest) {
       return tx.orgInvitation.create({
         data: { orgId, email: normalizedEmail, role, token, invitedBy: authUser.id, expiresAt, seatReserved: true },
       });
+    });
+
+    await logAuthEvent({
+      userId: authUser.id,
+      action: 'workspace_invitation_created',
+      details: JSON.stringify({ orgId, invitationId: invitation.id, email: invitation.email, role: invitation.role }),
+      ipAddress: getClientIp(request),
+      userAgent: getUserAgent(request),
+      resource: 'org_invitation',
+      resourceId: invitation.id,
     });
 
     return NextResponse.json(

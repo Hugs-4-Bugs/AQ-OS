@@ -6,6 +6,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { assertInvitationRecipient } from '@/lib/invitation-recipient-guard';
+import { releaseWorkspaceSeat } from '@/lib/workspace-seat-service';
 import { requireAuth, logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
 
 // POST /api/settings/team/accept - Accept team invitation
@@ -48,12 +49,7 @@ export async function POST(request: NextRequest) {
             where: { id: invitation.id, acceptedAt: null, seatReserved: true },
             data: { seatReserved: false },
           });
-          if (released.count === 1) {
-            await tx.organization.updateMany({
-              where: { id: invitation.orgId, seatsReserved: { gt: 0 } },
-              data: { seatsReserved: { decrement: 1 } },
-            });
-          }
+          if (released.count === 1) await releaseWorkspaceSeat(tx, invitation.orgId);
         });
       }
       return NextResponse.json({ error: 'Invitation has expired' }, { status: 400 });
