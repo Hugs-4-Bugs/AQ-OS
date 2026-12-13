@@ -8,6 +8,7 @@ import { assertActiveWorkspaceAdmin, assertActiveWorkspaceMember } from '@/lib/w
 import { updateOrgBranding } from '@/lib/org-branding-service';
 import { deletePendingWorkspaceInvitation, updatePendingWorkspaceInvitationRole } from '@/lib/workspace-invitation-transaction';
 import { reserveWorkspaceSeat } from '@/lib/workspace-seat-service';
+import { updateWorkspaceMembership } from '@/lib/workspace-membership-service';
 
 describe('workspace seat and tenant isolation (real SQLite)', () => {
   let prisma!: PrismaClient;
@@ -147,6 +148,58 @@ describe('workspace seat and tenant isolation (real SQLite)', () => {
     expect(await prisma.organization.findUnique({ where: { id: 'invite-tx-org' }, select: { seatsReserved: true } })).toEqual(before);
     await expect(prisma.$transaction((tx) => updatePendingWorkspaceInvitationRole(tx as never, 'invite-tx-accepted', 'invite-tx-org', 'admin'))).rejects.toThrow('INVITATION_NOT_PENDING');
   });
+
+  it('releases and reserves exactly one seat across membership lifecycle transitions', async () => {
+    await prisma.user.create({
+      data: { id: 'membership-lifecycle-owner', email: 'membership-lifecycle-owner@example.test', name: 'Lifecycle Owner', orgId: 'membership-lifecycle-org' },
+    });
+    await prisma.user.create({
+      data: { id: 'membership-lifecycle-member', email: 'membership-lifecycle-member@example.test', name: 'Lifecycle Member', orgId: 'membership-lifecycle-org' },
+    });
+    await prisma.organization.create({
+      data: { id: 'membership-lifecycle-org', name: 'Membership Lifecycle Workspace', ownerId: 'membership-lifecycle-owner', seatLimit: 3, seatsReserved: 2 },
+    });
+    await prisma.orgMember.create({
+      data: { id: 'membership-lifecycle-owner-row', orgId: 'membership-lifecycle-org', userId: 'membership-lifecycle-owner', role: 'owner', status: 'active' },
+    });
+    await prisma.orgMember.create({
+      data: { id: 'membership-lifecycle-member-row', orgId: 'membership-lifecycle-org', userId: 'membership-lifecycle-member', role: 'member', status: 'active' },
+    });
+
+    const suspend = () => prisma.$transaction((tx) =>
+      updateWorkspaceMembership(tx as never, 'membership-lifecycle-org', 'membership-lifecycle-member-row', 'membership-lifecycle-owner', { status: 'suspended' }),
+    );
+    const first = await suspend();
+    expect(first.status).toBe('suspended');
+    expect((await prisma.organization.findUnique({ where: { id: 'membership-lifecycle-org' } }))?.seatsReserved).toBe(1);
+    expect((await prisma.user.findUnique({ where: { id: 'membership-lifecycle-member' } }))?.orgId).toBeNull();
+
+    // Changing an already non-active member to deactivated must not release a
+    // second seat; role-only changes must not affect the counter either.
+    const deactivated = await prisma.$transaction((tx) =>
+      updateWorkspaceMembership(tx as never, 'membership-lifecycle-org', 'membership-lifecycle-member-row', 'membership-lifecycle-owner', { status: 'deactivated' }),
+    );
+    expect(deactivated.status).toBe('deactivated');
+    await prisma.$transaction((tx) =>
+      updateWorkspaceMembership(tx as never, 'membership-lifecycle-org', 'membership-lifecycle-member-row', 'membership-lifecycle-owner', { role: 'viewer' }),
+    );
+    expect((await prisma.organization.findUnique({ where: { id: 'membership-lifecycle-org' } }))?.seatsReserved).toBe(1);
+
+    const reactivated = await prisma.$transaction((tx) =>
+      updateWorkspaceMembership(tx as never, 'membership-lifecycle-org', 'membership-lifecycle-member-row', 'membership-lifecycle-owner', { status: 'active' }),
+    );
+    expect(reactivated.status).toBe('active');
+    expect(reactivated.role).toBe('viewer');
+    expect((await prisma.organization.findUnique({ where: { id: 'membership-lifecycle-org' } }))?.seatsReserved).toBe(2);
+    expect((await prisma.user.findUnique({ where: { id: 'membership-lifecycle-member' } }))?.orgId).toBe('membership-lifecycle-org');
+
+    const concurrent = await Promise.allSettled([suspend(), suspend()]);
+    expect(concurrent.some((result) => result.status === 'fulfilled')).toBe(true);
+    const finalMembership = await prisma.orgMember.findUnique({ where: { id: 'membership-lifecycle-member-row' } });
+    expect(finalMembership?.status).toBe('suspended');
+    expect((await prisma.organization.findUnique({ where: { id: 'membership-lifecycle-org' } }))?.seatsReserved).toBe(1);
+  });
+
 });
 
 

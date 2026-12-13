@@ -7,8 +7,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
-import { assertActiveWorkspaceAdmin, assertWorkspaceMemberCanBeManaged } from '@/lib/workspace-access-guard';
-import { reserveWorkspaceSeat, releaseWorkspaceSeat } from '@/lib/workspace-seat-service';
+import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
+import { updateWorkspaceMembership } from '@/lib/workspace-membership-service';
 import { logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
 
 /** PATCH /api/team/[id] — Update a member role or lifecycle status */
@@ -60,47 +60,7 @@ export async function PATCH(
 
       const updated = await db.$transaction(async (tx) => {
         await assertActiveWorkspaceAdmin(tx, user.orgId!, user.id);
-        const current = await tx.orgMember.findFirst({ where: { id, orgId: user.orgId! } });
-        if (!current) throw new Error('TEAM_MEMBER_NOT_FOUND');
-        assertWorkspaceMemberCanBeManaged(current, user.id);
-
-        if (status === 'active' && current.status !== 'active') {
-          const otherActiveMembership = await tx.orgMember.findFirst({
-            where: { userId: current.userId, status: 'active', NOT: { id: current.id } },
-            select: { id: true },
-          });
-          if (otherActiveMembership) throw new Error('USER_ALREADY_IN_ANOTHER_WORKSPACE');
-
-          const organization = await tx.organization.findUnique({
-            where: { id: user.orgId! },
-            select: { seatLimit: true },
-          });
-          if (!organization) throw new Error('WORKSPACE_NOT_FOUND');
-
-          await reserveWorkspaceSeat(tx, user.orgId!, organization.seatLimit);
-        } else if (status !== undefined && status !== 'active' && current.status === 'active') {
-          await releaseWorkspaceSeat(tx, user.orgId!);
-        }
-
-        const data: { role?: string; status?: string } = {};
-        if (role !== undefined) data.role = role;
-        if (status !== undefined) data.status = status;
-        const result = await tx.orgMember.update({
-          where: { id },
-          data,
-          include: { user: { select: { id: true, name: true, email: true, avatar: true } } },
-        });
-
-        if (status === 'active') {
-          const workspaceClaim = await tx.user.updateMany({
-            where: { id: current.userId, OR: [{ orgId: null }, { orgId: user.orgId }] },
-            data: { orgId: user.orgId },
-          });
-          if (workspaceClaim.count !== 1) throw new Error('USER_ALREADY_IN_ANOTHER_WORKSPACE');
-        } else if (status !== undefined && status !== 'active') {
-          await tx.user.updateMany({ where: { id: current.userId, orgId: user.orgId }, data: { orgId: null } });
-        }
-        return result;
+        return updateWorkspaceMembership(tx, user.orgId!, id, user.id, { role, status });
       });
 
       await logAuthEvent({
@@ -139,6 +99,9 @@ export async function PATCH(
       }
       if (error instanceof Error && error.message === 'WORKSPACE_SEAT_LIMIT_REACHED') {
         return NextResponse.json({ error: 'Workspace seat limit reached', code: 'WORKSPACE_SEAT_LIMIT_REACHED' }, { status: 409 });
+      }
+      if (error instanceof Error && error.message === 'WORKSPACE_MEMBERSHIP_STATE_CHANGED') {
+        return NextResponse.json({ error: 'Workspace membership changed concurrently; reload and retry' }, { status: 409 });
       }
       if (error instanceof Error && error.message === 'USER_ALREADY_IN_ANOTHER_WORKSPACE') {
         return NextResponse.json({ error: 'User already has an active workspace membership' }, { status: 409 });
