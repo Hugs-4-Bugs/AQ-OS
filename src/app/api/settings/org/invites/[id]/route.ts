@@ -156,8 +156,11 @@ export async function POST(
             return NextResponse.json({ error: 'Not authorized' }, { status: 403 });
           }
           const result = await sendInviteEmail(id);
+          if (!result.sent) {
+            return NextResponse.json({ error: 'Invitation exists, but email delivery failed' }, { status: 502 });
+          }
           await logAuthEvent({ userId: authUser.id, action: 'workspace_invitation_resent', details: JSON.stringify({ invitationId: id, orgId: invitation.orgId }), ipAddress: getClientIp(request), userAgent: getUserAgent(request), resource: 'org_invitation', resourceId: id });
-          return NextResponse.json({ message: 'Invitation resent successfully', sent: result.sent });
+          return NextResponse.json({ message: 'Invitation email delivered', sent: true });
         } catch (e) {
           return NextResponse.json(
             { error: e instanceof Error ? e.message : 'Failed to resend invitation' },
