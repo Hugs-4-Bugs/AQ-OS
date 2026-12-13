@@ -193,7 +193,7 @@ export async function POST(request: NextRequest) {
         },
         emailSent: delivery.sent,
       },
-      { status: delivery.sent ? 201 : 502 }
+      { status: 201 }
     );
   } catch (error) {
     if (error instanceof Error && error.message === 'WORKSPACE_ADMIN_REQUIRED') {
