@@ -2,6 +2,13 @@ import type { Prisma } from '@prisma/client';
 
 type WorkspaceAuthorizationClient = Pick<Prisma.TransactionClient, 'orgMember'>;
 
+/** Require a persisted active membership before exposing workspace data. */
+export async function assertActiveWorkspaceMember(client: WorkspaceAuthorizationClient, orgId: string, userId: string): Promise<{ role: string }> {
+  const membership = await client.orgMember.findFirst({ where: { orgId, userId, status: 'active' }, select: { role: true } });
+  if (!membership) throw new Error('WORKSPACE_MEMBER_REQUIRED');
+  return { role: membership.role };
+}
+
 /**
  * Revalidate and lock the persisted owner/admin membership inside the same
  * transaction as the protected mutation. The conditional no-op update obtains

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { assertActiveWorkspaceAdmin, assertWorkspaceMemberCanBeManaged } from '@/lib/workspace-access-guard';
+import { assertActiveWorkspaceAdmin, assertActiveWorkspaceMember, assertWorkspaceMemberCanBeManaged } from '@/lib/workspace-access-guard';
 
 describe('assertActiveWorkspaceAdmin', () => {
   it.each(['owner', 'admin'])('accepts an active %s membership', async (role) => {
@@ -88,5 +88,19 @@ describe('assertWorkspaceMemberCanBeManaged', () => {
       { role: 'admin', userId: 'actor-admin' },
       'actor-admin',
     )).toThrow('WORKSPACE_SELF_MANAGEMENT_FORBIDDEN');
+  });
+});
+
+
+describe('assertActiveWorkspaceMember', () => {
+  it('accepts a persisted active member', async () => {
+    const findFirst = vi.fn().mockResolvedValue({ role: 'member' });
+    const client = { orgMember: { findFirst } };
+    await expect(assertActiveWorkspaceMember(client as never, 'org-1', 'user-1')).resolves.toEqual({ role: 'member' });
+    expect(findFirst).toHaveBeenCalledWith({ where: { orgId: 'org-1', userId: 'user-1', status: 'active' }, select: { role: true } });
+  });
+  it.each(['suspended', 'deactivated', 'missing'])('rejects a %s membership', async () => {
+    const client = { orgMember: { findFirst: vi.fn().mockResolvedValue(null) } };
+    await expect(assertActiveWorkspaceMember(client as never, 'org-1', 'user-1')).rejects.toThrow('WORKSPACE_MEMBER_REQUIRED');
   });
 });

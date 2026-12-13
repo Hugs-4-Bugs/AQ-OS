@@ -4,7 +4,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
+import { assertActiveWorkspaceAdmin, assertActiveWorkspaceMember } from '@/lib/workspace-access-guard';
+import { updateOrgBranding } from '@/lib/org-branding-service';
 import { reserveWorkspaceSeat } from '@/lib/workspace-seat-service';
 
 describe('workspace seat and tenant isolation (real SQLite)', () => {
@@ -124,4 +125,29 @@ describe('workspace seat and tenant isolation (real SQLite)', () => {
       'tenant-isolation-user',
     )).resolves.toEqual({ role: 'admin' });
   });
+});
+
+
+describe('workspace settings authorization transaction (real SQLite)', () => {
+ let prisma!: PrismaClient; let isolatedDir: string | undefined;
+ beforeAll(() => {
+  isolatedDir=mkdtempSync(join(tmpdir(),'aqos-workspace-settings-'));
+  const databaseUrl=`file:${join(isolatedDir,'settings.db')}`;
+  execFileSync('npx',['prisma','db','push','--schema=prisma/schema.prisma','--skip-generate'],{cwd:process.cwd(),env:{...process.env,DATABASE_URL:databaseUrl},stdio:'pipe'});
+  prisma=new PrismaClient({datasources:{db:{url:databaseUrl}}});
+ },120_000);
+ afterAll(async()=>{if(prisma)await prisma.$disconnect();if(isolatedDir)rmSync(isolatedDir,{recursive:true,force:true});});
+ it('requires active membership to read and active admin authorization in the same transaction to write',async()=>{
+  await prisma.user.create({data:{id:'settings-admin',email:'settings-admin@example.test',name:'Settings Admin'}});
+  await prisma.organization.create({data:{id:'settings-org',name:'Settings Workspace',ownerId:'settings-admin'}});
+  await prisma.orgMember.create({data:{orgId:'settings-org',userId:'settings-admin',role:'admin',status:'active'}});
+  await expect(assertActiveWorkspaceMember(prisma as never,'settings-org','settings-admin')).resolves.toEqual({role:'admin'});
+  await prisma.$transaction(async tx=>{await assertActiveWorkspaceAdmin(tx as never,'settings-org','settings-admin');await updateOrgBranding('settings-org',{primaryColor:'#123456'},tx as never);});
+  expect((await prisma.organization.findUnique({where:{id:'settings-org'}}))?.branding).toContain('#123456');
+  await prisma.orgMember.updateMany({where:{orgId:'settings-org',userId:'settings-admin'},data:{role:'member'}});
+  await expect(prisma.$transaction(async tx=>{await assertActiveWorkspaceAdmin(tx as never,'settings-org','settings-admin');await updateOrgBranding('settings-org',{primaryColor:'#abcdef'},tx as never);})).rejects.toThrow('WORKSPACE_ADMIN_REQUIRED');
+  expect((await prisma.organization.findUnique({where:{id:'settings-org'}}))?.branding).toContain('#123456');
+  await prisma.orgMember.updateMany({where:{orgId:'settings-org',userId:'settings-admin'},data:{status:'suspended'}});
+  await expect(assertActiveWorkspaceMember(prisma as never,'settings-org','settings-admin')).rejects.toThrow('WORKSPACE_MEMBER_REQUIRED');
+ });
 });
