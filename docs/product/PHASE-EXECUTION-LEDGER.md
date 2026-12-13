@@ -4,7 +4,7 @@
 **Base branch:** `develop`  
 **Policy:** Strict sequential execution. No phase N+1 work begins until phase N meets all acceptance criteria and exact-head required CI is green.  
 **Phase 0:** Baseline/evidence inventory recorded as complete for planning purposes; implementation verification continues per phase-specific evidence.  
-**Last updated:** 2026-12-11
+**Last updated:** 2026-12-13
 
 ## Global gate
 
@@ -117,3 +117,21 @@ Copy this block into the relevant phase section and fill every field before exit
   - Audit events are emitted by routes but are not yet proven atomic with every business mutation.
   - Local Mac branch checkout, migration rehearsal and browser/two-user verification remain pending.
 - Phase exit decision: **NOT COMPLETE**. Do not start Phase 2 or merge PR #160.
+
+
+## Phase 1 implementation checkpoint — 2026-12-13
+
+- **Current implementation branch:** `test`
+- **Current exact source head:** `27e4c2b19d4d6f5c666beb248bad807798323009`
+- **PR:** #160 (`test` → `develop`), open and draft; not merged.
+- **Exact-head CI:** run #49080171301 — TypeScript/lint, unit and integration tests, production build, and GitGuardian all **SUCCESS**.
+- **Newly verified since the 2026-12-11 checkpoint:**
+  - Team leaderboard and workload endpoints require persisted active workspace membership and include active workspace members only.
+  - Membership lifecycle state changes use a conditional state claim in one transaction, with seat reservation/release and the user's workspace pointer updated atomically.
+  - Real-SQLite lifecycle tests cover suspend, deactivate, role-only updates, reactivate, repeated/concurrent suspend attempts and seat-counter outcomes.
+  - Invitation revoke and role-change operations conditionally act only on pending invitations; accepted invitations are not deleted by a concurrent revoke.
+  - Expired-invitation cleanup and reservation release use shared transactional helpers; an impossible seat-counter release now fails the transaction rather than silently drifting.
+  - Legacy settings invitation creation and organization creation now emit actor-attributed audit events.
+- **Phase 1 exit remains NOT MET.** Remaining gates: complete workspace-resource tenant isolation (including all API key, analytics, export, file and other workspace-scoped routes); audit event coverage and atomicity; last-owner/owner-transfer policy; production migration and restore rehearsal; PostgreSQL concurrency evidence; live Stripe/Razorpay webhook verification; and local Mac migration/app/two-user browser verification.
+- **Phase 2 remains NOT STARTED.** Provider credential and usage control-plane work must not begin before Phase 1 exits.
+- **Next execution step:** local verification on a separate branch tracking `origin/test`; do not merge PR #160, alter `develop`, or pop existing stashes during this pass.

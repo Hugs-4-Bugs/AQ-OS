@@ -263,3 +263,34 @@ The historical sections above describe earlier product snapshots. For the curren
 - Local Mac branch checkout, local migration rehearsal and signed-in two-user browser verification remain pending.
 
 **Phase 1 remains IN PROGRESS. Phase 2 must not start. PR #160 must not be merged until the remaining gates are explicitly accepted.**
+
+
+## UPDATE 2026-12-13 — Phase 1 local-verification handoff
+
+**Remote source branch:** `test`  
+**Exact source head:** `27e4c2b19d4d6f5c666beb248bad807798323009`  
+**PR:** #160, open/draft, `test` → `develop`, not merged.  
+**Exact-head CI:** run #49080171301 passed TypeScript/lint, complete unit/integration suite, production build and GitGuardian.
+
+### Implementation included at this checkpoint
+
+- Persisted active workspace membership guards for workspace reads and active owner/admin transactional guards for protected writes.
+- Branding and white-label writes pass the same transaction client used by authorization; reads require active membership.
+- Owner/self-management protection; membership transitions use a conditional old-state claim and couple seat accounting and the user's `orgId` pointer in one transaction.
+- Atomic seat reservation, invariant-checked release, owner-plan seat-cap synchronization and grandfathering policy for existing users/invitations.
+- Invitation recipient email/verification guard, safe invitation response projection, legacy role allowlist, pending-only revoke/role changes and expiry-seat cleanup.
+- Team leaderboard/workload endpoints use active workspace membership and active member sets.
+- Audit events added for reviewed invitation/member lifecycle paths and legacy organization/invitation creation paths.
+- Unit and real-SQLite integration coverage for seat races, workspace admin isolation, settings authorization, invitation state races and member transitions.
+
+### Not complete / must not be represented as production-ready
+
+- Full tenant isolation across every workspace-owned resource/API, including API keys, analytics, exports, files and all remaining org-scoped queries.
+- Audit completeness and atomicity: several events are still written after the business transaction through a best-effort writer.
+- Explicit owner-transfer and last-owner invariant policy/tests.
+- Operational migration/restore rehearsal against a backed-up local/staging copy; CI migration fixture is not a production rehearsal.
+- PostgreSQL concurrency behavior; current real DB integration uses SQLite.
+- Live Stripe/Razorpay webhook and subscription reconciliation verification.
+- Local Mac migration/app startup and signed-in two-user browser verification.
+
+**Phase 1 remains IN PROGRESS. Phase 2 remains NOT STARTED.** Use a separate local branch tracking `origin/test` for the first local verification pass. Do not merge PR #160 into develop yet, do not reset/clean the repository, and do not pop the existing stashes.

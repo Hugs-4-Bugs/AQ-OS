@@ -1,6 +1,6 @@
 # AcquisitionOS — Requirements Traceability
 
-**Audit date:** 2026-12-10  
+**Audit date:** 2026-12-13  
 **Historical audit baseline:** develop @ 686db3304169d5b727ebd12de3c15087caf3872a  
 **Current implementation baseline:** test created from develop @ f76726d76528b5dda0e238c78be7c160a4aee679  
 **Purpose:** link product intent to source anchors, tests, issues/PRs and honest verification states.
@@ -82,4 +82,9 @@ Update this table whenever implementation/PR status changes. Do not mark PR-only
 | PH1-05 | Transactional admin authorization and immutable owner protection | `src/lib/workspace-access-guard.ts`; `src/app/api/team/[id]/route.ts`; invite lifecycle routes | CI #48722540627 passed active owner/admin, simulated concurrent demotion, owner-protection and self-management tests | Implemented and CI-verified; production concurrency behavior and complete mutation-route review remain pending |
 | PH1-06 | Owner-plan seat-cap reconciliation and actor-attributed audit events | `src/lib/workspace-seat-service.ts`; `src/lib/subscription-service.ts`; Stripe/Razorpay webhook routes; team/invite routes | CI #48722540627 passed seat-cap sync tests and full suite | Implemented and CI-verified; grandfathering policy is documented; audit atomicity/completeness and live billing webhooks remain pending |
 
-Phase 1 is **in progress**, not complete. Current gaps include full workspace-resource tenant isolation, exhaustive membership/seat-counter transition tests, audit atomicity/completeness, production migration rehearsal and restore proof, PostgreSQL concurrency, live billing verification, and local Mac/two-user browser verification. CI is green on exact head `563cc2d97e353ad11a3b4d3116a30d1cabb2693c` (run #48722540627).
+Phase 1 is **in progress**, not complete. Exact source head `27e4c2b19d4d6f5c666beb248bad807798323009` passed exact-head CI run #49080171301 (TypeScript/lint, unit/integration, production build and GitGuardian). Additional active-membership dashboard guards, transactional membership transition tests, reservation release invariants and expired-invitation race fixes are now included. Remaining gaps: complete tenant isolation across every workspace resource/API route; exhaustive audit event coverage and atomicity; owner-transfer/last-owner policy; production migration/restore rehearsal; PostgreSQL concurrency; live Stripe/Razorpay behavior; and local Mac/two-user browser verification. Phase 2 remains NOT STARTED.
+
+
+| PH1-07 | Atomic member status transitions and seat accounting | `src/lib/workspace-membership-service.ts`; `src/lib/workspace-seat-service.ts`; `src/app/api/team/[id]/route.ts` | Real SQLite integration covers suspend/deactivate/reactivate, role-only update, duplicate/concurrent suspend attempt and seat counter; CI #49080171301 passed | Implemented and automated-tested on exact head `27e4c2b`; PostgreSQL and local two-user verification pending |
+| PH1-08 | Team dashboard workspace membership isolation | `src/app/api/dashboard/team-leaderboard/route.ts`; `src/app/api/dashboard/team-workload/route.ts` | `tests/unit/workspace-dashboard-authorization.test.ts`; exact-head CI #49080171301 passed | Active membership and active-member filters implemented; broader analytics/resource isolation remains pending |
+| PH1-09 | Invitation pending-state concurrency and expired-seat cleanup | `src/lib/workspace-invitation-transaction.ts`; `src/lib/invite-lifecycle-service.ts`; team/settings invitation routes | Real SQLite pending/accepted invitation and reservation tests; exact-head CI #49080171301 passed | Revoke/role-change/expiry paths hardened; full end-to-end recipient/browser and PostgreSQL race verification pending |
