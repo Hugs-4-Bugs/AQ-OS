@@ -103,7 +103,7 @@ export async function POST(request: NextRequest) {
 
       const body = await request.json();
       const { email, role } = body;
-      if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\\.[^\s@]+$/.test(email.trim())) {
+      if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
         return NextResponse.json({ error: 'Valid email is required' }, { status: 400 });
       }
       const normalizedEmail = email.trim().toLowerCase();
