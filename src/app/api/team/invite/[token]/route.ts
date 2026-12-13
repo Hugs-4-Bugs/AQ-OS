@@ -10,6 +10,7 @@ import { db } from '@/lib/db';
 import { acceptInvitation } from '@/lib/invite-lifecycle-service';
 import { logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
 import { expireWorkspaceInvitationIfDue } from '@/lib/workspace-invitation-transaction';
+import { getInvitationAcceptanceHttpError } from '@/lib/invitation-http-error';
 
 /** GET /api/team/invite/[token] — Get invitation details (public) */
 export async function GET(
@@ -145,22 +146,9 @@ export async function POST(
         role: invitation.role,
       });
     } catch (error) {
-      if (error instanceof Error) {
-        const clientErrors: Record<string, { status: number; message: string }> = {
-          INVALID_INVITATION_ROLE: { status: 409, message: 'Invitation contains an invalid workspace role' },
-          INVITATION_EMAIL_MISMATCH: { status: 403, message: 'This invitation was issued to a different email address' },
-          INVITATION_EMAIL_NOT_VERIFIED: { status: 403, message: 'Verify the invited email address before accepting this invitation' },
-          INVITATION_ACCEPTING_USER_NOT_FOUND: { status: 401, message: 'Authenticated account not found' },
-          'Invalid invitation token': { status: 404, message: 'Invitation not found' },
-          'Invitation has expired': { status: 410, message: 'Invitation has expired' },
-          'Invitation has already been accepted': { status: 409, message: 'Invitation has already been accepted' },
-          'You already belong to an organization': { status: 409, message: 'This account already belongs to another organization' },
-          'You are already a member of this organization': { status: 409, message: 'This account already has an active workspace membership' },
-          'You already belong to another organization': { status: 409, message: 'This account already belongs to another organization' },
-          'Invitation is no longer valid or its seat reservation was released': { status: 409, message: 'Invitation is no longer valid or its seat reservation was released' },
-        };
-        const mapped = clientErrors[error.message];
-        if (mapped) return NextResponse.json({ error: mapped.message }, { status: mapped.status });
+      const mappedError = getInvitationAcceptanceHttpError(error);
+      if (mappedError) {
+        return NextResponse.json({ error: mappedError.message }, { status: mappedError.status });
       }
       console.error('Error accepting invitation:', error);
       return NextResponse.json(
