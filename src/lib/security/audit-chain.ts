@@ -533,7 +533,7 @@ export async function confirmAction(params: {
  * Writes to AuditLog with securityEventType + severity for classification.
  */
 export async function recordSecurityEvent(params: {
-  actorId?: string;
+  actorId: string;
   securityEventType: string;
   severity: AuditSeverity;
   action: string;
@@ -545,8 +545,14 @@ export async function recordSecurityEvent(params: {
   requestId?: string;
   outcome?: AuditOutcome;
 }): Promise<void> {
+  // AuditLog.userId is a required foreign key to User.id. Never invent a
+  // system actor: callers must provide the authenticated, persisted user.
+  if (typeof params.actorId !== 'string' || !params.actorId.trim()) {
+    throw new TypeError('recordSecurityEvent requires a non-empty persisted actorId');
+  }
+
   await recordAuditEvent({
-    actorId: params.actorId || 'system',
+    actorId: params.actorId,
     action: params.action,
     resource: params.resource,
     resourceId: params.resourceId,
