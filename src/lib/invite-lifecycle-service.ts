@@ -320,7 +320,7 @@ export async function revokeInvitation(invitationId: string, revokedBy: string):
     throw new Error('Invitation not found');
   }
 
-  if (invitation.acceptedAt) {
+  if (invitation.acceptedAt && invitation.acceptedAt.getTime() !== 0) {
     throw new Error('Cannot revoke an accepted invitation');
   }
 
@@ -360,6 +360,9 @@ export async function changeInviteRole(
     throw new Error('Invitation not found');
   }
 
+  if (invitation.acceptedAt?.getTime() === 0) {
+    throw new Error('Cannot change role of an expired invitation');
+  }
   if (invitation.acceptedAt) {
     throw new Error('Cannot change role of an accepted invitation');
   }

@@ -47,8 +47,9 @@ export async function DELETE(
       );
     }
 
-    // Check if already accepted
-    if (invitation.acceptedAt) {
+    // The epoch acceptedAt sentinel is expired, not accepted; it remains
+    // removable and has already released its seat reservation.
+    if (invitation.acceptedAt && invitation.acceptedAt.getTime() !== 0) {
       return NextResponse.json(
         { error: 'Cannot revoke an already accepted invitation' },
         { status: 400 }

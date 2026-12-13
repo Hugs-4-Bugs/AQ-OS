@@ -144,6 +144,14 @@ describe('workspace seat and tenant isolation (real SQLite)', () => {
     const second = await prisma.$transaction((tx) => expireWorkspaceInvitationIfDue(tx as never, 'invite-expiry-pending', 'invite-expiry-org'));
     expect(second).toBe(false);
     expect((await prisma.organization.findUnique({ where: { id: 'invite-expiry-org' } }))?.seatsReserved).toBe(1);
+
+    // The expiry sentinel is removable, but deleting it must not release a
+    // second seat because the reservation was already consumed by expiry.
+    await prisma.$transaction((tx) =>
+      deletePendingWorkspaceInvitation(tx as never, 'invite-expiry-pending', 'invite-expiry-org'),
+    );
+    expect(await prisma.orgInvitation.findUnique({ where: { id: 'invite-expiry-pending' } })).toBeNull();
+    expect((await prisma.organization.findUnique({ where: { id: 'invite-expiry-org' } }))?.seatsReserved).toBe(1);
   });
 
   it('serializes invitation revoke and role changes against acceptance state', async () => {
