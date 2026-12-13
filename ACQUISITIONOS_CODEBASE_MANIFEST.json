@@ -1,7 +1,7 @@
 {
   "$schema_note": "ACQUISITIONOS_CODEBASE_MANIFEST.json — integrity manifest per AGENTS.md section 6. Purpose: detect CURRENT CODE != OLD CODE before an agent continues from a stale workspace. Hashes are first-16-hex of SHA256 recorded at generation time.",
-  "generatedAtUTC": "2026-10-04T06:29:54Z",
-  "generatedByAgentSession": "product-requirements-audit session (credit idempotency fix + discovery resume + assistant durable history + business profiles end-to-end + workflow scheduler/timezone/approval + signup 50 + hardening)",
+  "generatedAtUTC": "2026-12-13T00:00:00Z",
+  "generatedByAgentSession": "Phase 1 invitation-flow hardening",
   "workspace": {
     "path": "/home/z/my-project",
     "branch": "main",
@@ -352,11 +352,11 @@
     }
   },
   "latestGitHubImplementation": {
-    "updatedAtUTC": "2026-12-10T16:45:00Z",
+    "updatedAtUTC": "2026-12-13",
     "branch": "test",
     "baseDevelopCommit": "f76726d76528b5dda0e238c78be7c160a4aee679",
     "phase": 1,
-    "status": "IN_PROGRESS_NOT_VERIFIED",
+    "status": "IN_PROGRESS_VERIFICATION_PENDING",
     "trackingIssues": [
       150,
       151,
@@ -370,38 +370,35 @@
       159
     ],
     "implementationFiles": [
-      "prisma/schema.prisma",
-      "prisma/migrations/20261210100000_workspace_seat_foundation/migration.sql",
-      "src/app/api/settings/org/create/route.ts",
-      "src/app/api/settings/org/route.ts",
+      "src/lib/workspace-invitation-email.ts",
+      "src/lib/invite-lifecycle-service.ts",
+      "src/lib/invitation-recipient-guard.ts",
+      "src/lib/invitation-http-error.ts",
       "src/app/api/team/route.ts",
-      "src/app/api/team/[id]/route.ts",
-      "src/app/api/settings/team/accept/route.ts",
-      "src/app/api/team/invite/[token]/route.ts",
       "src/app/api/settings/team/invite/route.ts",
-      "src/app/api/settings/team/invite/[id]/route.ts",
       "src/app/api/settings/org/invites/route.ts",
       "src/app/api/settings/org/invites/[id]/route.ts",
-      "src/app/api/team/invite/revoke/[id]/route.ts",
-      "src/lib/invite-lifecycle-service.ts",
-      "src/lib/entitlement-middleware.ts",
-      "src/lib/workspace-invitation-presenter.ts",
-      "tests/unit/workspace-invitation-presenter.test.ts"
+      "src/app/api/team/invite/[token]/route.ts",
+      "tests/unit/workspace-invitation-email.test.ts",
+      "tests/unit/invitation-email-normalization.test.ts",
+      "tests/unit/invite-lifecycle-normalization.test.ts",
+      "tests/unit/invitation-http-error.test.ts"
     ],
     "verification": {
-      "automatedTests": "ADDED_NOT_RUN",
-      "migration": "ADDED_NOT_APPLIED",
+      "automatedTests": "PENDING_EXACT_HEAD_CI",
+      "migration": "NO_SCHEMA_CHANGE",
       "localMac": "PENDING",
-      "githubActions": "NO_RUN_FOR_CURRENT_HEAD",
+      "githubActions": "PENDING_RUN_49144393514",
       "phaseExitCriteria": "NOT_MET"
     },
     "notes": [
-      "Existing organization and invitation systems were extended; no parallel workspace subsystem was introduced.",
-      "Invitation bearer tokens are omitted from list responses; creation response still returns token to the authorized inviter where existing flow requires it.",
-      "Workspace subscription ownership and plan-change reconciliation remain open; current initial seat cap is derived from owner plan.",
-      "Active workspace role checks are now performed from OrgMember membership on the team mutation routes; remaining route-wide RBAC audit is pending."
+      "Invitation links are delivered through existing Resend/SMTP infrastructure and never returned by the delivery helper or logged.",
+      "Invitation creation remains successful when email delivery fails; response explicitly reports emailSent=false and invitation can be resent.",
+      "Normalized member and pending-invite duplicate checks run inside seat-reservation transactions.",
+      "Expected invitation acceptance failures map to 4xx; unknown infrastructure failures remain 500.",
+      "No live email was sent; no schema or database changes were made."
     ],
-    "implementationSourceHead": "64ac3041695ad2a0a859394e8af03b483ef0c652",
+    "implementationSourceHead": "1ddaea628fe3edd2ad7ea4219f0f3829d38e391e",
     "lastDocumentationCheckpoint": "f90b76f0a091ddccfc9be8a1a99166d845b00be3"
   },
   "latestPhaseExecutionCheckpoint": {
@@ -410,19 +407,19 @@
     "implementationBranch": "test",
     "pullRequest": 160,
     "baseBranch": "develop",
-    "exactHead": "27e4c2b19d4d6f5c666beb248bad807798323009",
-    "ciRun": 49080171301,
-    "ciConclusion": "success",
+    "exactHead": "1ddaea628fe3edd2ad7ea4219f0f3829d38e391e",
+    "ciRun": 49144393514,
+    "ciConclusion": "PENDING",
     "ciChecks": {
-      "typeScriptAndLint": "success",
-      "unitAndIntegrationTests": "success",
-      "productionBuild": "success",
-      "gitGuardian": "success"
+      "typeScriptAndLint": "PENDING",
+      "unitAndIntegrationTests": "PENDING",
+      "productionBuild": "PENDING"
     },
     "phase1": "IN_PROGRESS",
     "phase2": "NOT_STARTED",
     "localMacVerification": "PENDING",
     "outstandingGates": [
+      "Exact-head CI for invitation hardening",
       "Full tenant isolation audit across every workspace resource/API route",
       "Audit coverage and atomicity",
       "Owner-transfer and last-owner invariants",
@@ -431,6 +428,6 @@
       "Live Stripe and Razorpay webhook verification",
       "Local Mac app/migration and two-user browser verification"
     ],
-    "note": "Historical manifest snapshot above is preserved; this checkpoint records current Phase 1 execution state without rewriting historical file hashes."
+    "note": "GitHub-only source implementation checkpoint. Local Mac, production DB, and live email delivery were not accessed."
   }
 }
