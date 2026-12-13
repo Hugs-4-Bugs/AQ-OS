@@ -10,6 +10,7 @@ import { db } from '@/lib/db';
 import crypto from 'crypto';
 import { toSafeWorkspaceInvitation } from '@/lib/workspace-invitation-presenter';
 import { sendInviteEmail } from '@/lib/invite-lifecycle-service';
+import { normalizeInvitationEmail } from '@/lib/invitation-recipient-guard';
 import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
 import { reserveWorkspaceSeat } from '@/lib/workspace-seat-service';
 import { expireWorkspaceInvitationIfDue } from '@/lib/workspace-invitation-transaction';
@@ -106,7 +107,7 @@ export async function POST(request: NextRequest) {
       if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
         return NextResponse.json({ error: 'Valid email is required' }, { status: 400 });
       }
-      const normalizedEmail = email.trim().toLowerCase();
+      const normalizedEmail = normalizeInvitationEmail(email);
 
       if (!email || !email.includes('@')) {
         return NextResponse.json(
@@ -175,7 +176,7 @@ export async function POST(request: NextRequest) {
           where: { orgId: organization.id, status: { in: ['active', 'suspended'] } },
           select: { user: { select: { email: true } } },
         });
-        if (existingMembers.some((member) => member.user.email.trim().toLowerCase() === normalizedEmail)) {
+        if (existingMembers.some((member) => normalizeInvitationEmail(member.user.email) === normalizedEmail)) {
           throw new Error('MEMBER_ALREADY_EXISTS');
         }
 
