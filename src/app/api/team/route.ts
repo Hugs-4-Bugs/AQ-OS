@@ -103,6 +103,10 @@ export async function POST(request: NextRequest) {
 
       const body = await request.json();
       const { email, role } = body;
+      if (typeof email !== 'string' || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email.trim())) {
+        return NextResponse.json({ error: 'Valid email is required' }, { status: 400 });
+      }
+      const normalizedEmail = email.trim().toLowerCase();
 
       if (!email || !email.includes('@')) {
         return NextResponse.json(
@@ -120,7 +124,7 @@ export async function POST(request: NextRequest) {
       }
 
       // Check if user is already a member
-      const existingUser = await db.user.findUnique({ where: { email } });
+      const existingUser = await db.user.findUnique({ where: { email: normalizedEmail } });
       if (existingUser) {
         const existingMember = await db.orgMember.findFirst({
           where: { orgId: user.orgId, userId: existingUser.id, status: { in: ['active', 'suspended'] } },
@@ -137,7 +141,7 @@ export async function POST(request: NextRequest) {
       const existingInvitation = await db.orgInvitation.findFirst({
         where: {
           orgId: user.orgId,
-          email,
+          email: normalizedEmail,
           acceptedAt: null,
           expiresAt: { gt: new Date() },
         },
@@ -167,10 +171,18 @@ export async function POST(request: NextRequest) {
         });
         if (!organization) throw new Error('WORKSPACE_NOT_FOUND');
 
+        const existingMembers = await tx.orgMember.findMany({
+          where: { orgId: organization.id, status: { in: ['active', 'suspended'] } },
+          select: { user: { select: { email: true } } },
+        });
+        if (existingMembers.some((member) => member.user.email.trim().toLowerCase() === normalizedEmail)) {
+          throw new Error('MEMBER_ALREADY_EXISTS');
+        }
+
         const duplicateInvite = await tx.orgInvitation.findFirst({
           where: {
             orgId: organization.id,
-            email: email.toLowerCase().trim(),
+            email: normalizedEmail,
             acceptedAt: null,
             expiresAt: { gt: new Date() },
           },
@@ -233,6 +245,9 @@ export async function POST(request: NextRequest) {
           { error: 'Workspace seat limit reached. Upgrade the workspace plan or release an unused seat.', code: 'WORKSPACE_SEAT_LIMIT_REACHED' },
           { status: 409 }
         );
+      }
+      if (error instanceof Error && error.message === 'MEMBER_ALREADY_EXISTS') {
+        return NextResponse.json({ error: 'This user is already a team member' }, { status: 409 });
       }
       if (error instanceof Error && error.message === 'INVITATION_ALREADY_EXISTS') {
         return NextResponse.json({ error: 'An active invitation already exists for this email' }, { status: 409 });
