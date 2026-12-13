@@ -7,8 +7,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
-import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
+import { assertActiveWorkspaceAdmin, assertWorkspaceMemberCanBeManaged } from '@/lib/workspace-access-guard';
 import { updateWorkspaceMembership } from '@/lib/workspace-membership-service';
+import { releaseWorkspaceSeat } from '@/lib/workspace-seat-service';
 import { logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
 
 /** PATCH /api/team/[id] — Update a member role or lifecycle status */
@@ -60,7 +61,10 @@ export async function PATCH(
 
       const updated = await db.$transaction(async (tx) => {
         await assertActiveWorkspaceAdmin(tx, user.orgId!, user.id);
-        return updateWorkspaceMembership(tx, user.orgId!, id, user.id, { role, status });
+        return updateWorkspaceMembership(tx, user.orgId!, id, user.id, {
+          role,
+          status: status as 'active' | 'suspended' | 'deactivated' | undefined,
+        });
       });
 
       await logAuthEvent({
