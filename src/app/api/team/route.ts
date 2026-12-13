@@ -236,7 +236,7 @@ export async function POST(request: NextRequest) {
         message: delivery.sent ? 'Invitation email delivered' : 'Invitation created, but email delivery failed',
         emailSent: delivery.sent,
         invitation: toSafeWorkspaceInvitation(invitation),
-      }, { status: delivery.sent ? 201 : 502 });
+      }, { status: 201 });
     } catch (error) {
       if (error instanceof Error && error.message === 'WORKSPACE_ADMIN_REQUIRED') {
         return NextResponse.json({ error: 'Only active workspace owners and admins can invite members' }, { status: 403 });
