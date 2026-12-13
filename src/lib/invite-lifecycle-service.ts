@@ -6,7 +6,7 @@
 import { db } from '@/lib/db';
 import { sendWorkspaceInvitationEmail } from '@/lib/workspace-invitation-email';
 import crypto from 'crypto';
-import { assertInvitationRecipient } from '@/lib/invitation-recipient-guard';
+import { assertInvitationRecipient, normalizeInvitationEmail } from '@/lib/invitation-recipient-guard';
 import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
 import { reserveWorkspaceSeat } from '@/lib/workspace-seat-service';
 import { deletePendingWorkspaceInvitation, updatePendingWorkspaceInvitationRole, expireWorkspaceInvitationIfDue } from '@/lib/workspace-invitation-transaction';
@@ -105,12 +105,12 @@ export async function createInvitation(input: CreateInvitationInput): Promise<In
     });
     if (!organization) throw new Error('Organization not found');
 
-    const normalizedEmail = email.trim().toLowerCase();
+    const normalizedEmail = normalizeInvitationEmail(email);
     const existingMembers = await tx.orgMember.findMany({
       where: { orgId, status: { in: ['active', 'suspended'] } },
       select: { user: { select: { email: true } } },
     });
-    if (existingMembers.some((member) => member.user.email.trim().toLowerCase() === normalizedEmail)) {
+    if (existingMembers.some((member) => normalizeInvitationEmail(member.user.email) === normalizedEmail)) {
       throw new Error('This user is already a member of the organization');
     }
 
@@ -118,7 +118,7 @@ export async function createInvitation(input: CreateInvitationInput): Promise<In
       where: { orgId, acceptedAt: null, expiresAt: { gt: new Date() } },
       select: { email: true },
     });
-    if (pendingInvitations.some((invite) => invite.email.trim().toLowerCase() === normalizedEmail)) {
+    if (pendingInvitations.some((invite) => normalizeInvitationEmail(invite.email) === normalizedEmail)) {
       throw new Error('An active invitation already exists for this email');
     }
 
