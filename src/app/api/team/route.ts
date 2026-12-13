@@ -180,16 +180,13 @@ export async function POST(request: NextRequest) {
           throw new Error('MEMBER_ALREADY_EXISTS');
         }
 
-        const duplicateInvite = await tx.orgInvitation.findFirst({
-          where: {
-            orgId: organization.id,
-            email: normalizedEmail,
-            acceptedAt: null,
-            expiresAt: { gt: new Date() },
-          },
-          select: { id: true },
+        const pendingInvitations = await tx.orgInvitation.findMany({
+          where: { orgId: organization.id, acceptedAt: null, expiresAt: { gt: new Date() } },
+          select: { email: true },
         });
-        if (duplicateInvite) throw new Error('INVITATION_ALREADY_EXISTS');
+        if (pendingInvitations.some((invite) => normalizeInvitationEmail(invite.email) === normalizedEmail)) {
+          throw new Error('INVITATION_ALREADY_EXISTS');
+        }
 
         // Release expired, still-pending invitations before checking capacity.
         // Conditional updates ensure a reservation can be released only once.
