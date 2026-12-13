@@ -493,6 +493,20 @@ describe('Security event actor contract', () => {
     expect(row?.userId).toBe(TEST_ADMIN.id);
     expect(row?.securityEventType).toBe('test_actor_persisted');
   });
+
+  it('surfaces persistence failure when the actor does not exist in the database', async () => {
+    await expect(recordSecurityEvent({
+      actorId: 'missing-persisted-user-for-security-event',
+      securityEventType: 'test_missing_user_fk',
+      severity: 'HIGH',
+      action: 'test_missing_user_fk',
+    })).rejects.toThrow('Failed to persist security event');
+
+    const rows = await db.auditLog.findMany({
+      where: { action: 'test_missing_user_fk' },
+    });
+    expect(rows).toHaveLength(0);
+  });
 });
 
 // ═══════════════════════════════════════════════════════════════════
