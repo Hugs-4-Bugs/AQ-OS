@@ -135,3 +135,17 @@ Copy this block into the relevant phase section and fill every field before exit
 - **Phase 1 exit remains NOT MET.** Remaining gates: complete workspace-resource tenant isolation (including all API key, analytics, export, file and other workspace-scoped routes); audit event coverage and atomicity; last-owner/owner-transfer policy; production migration and restore rehearsal; PostgreSQL concurrency evidence; live Stripe/Razorpay webhook verification; and local Mac migration/app/two-user browser verification.
 - **Phase 2 remains NOT STARTED.** Provider credential and usage control-plane work must not begin before Phase 1 exits.
 - **Next execution step:** local verification on a separate branch tracking `origin/test`; do not merge PR #160, alter `develop`, or pop existing stashes during this pass.
+
+
+### Phase 1 invitation-flow hardening — 2026-12-13
+
+- Review findings addressed in source on `test`: invitation creation routes now use the existing Resend/SMTP delivery service; recipient bearer links are sent only by email and are not returned by the delivery helper or logged.
+- Delivery failure is explicit (`emailSent: false`) while preserving HTTP 201 for a successfully created invitation, because the invitation and seat reservation already exist and can be resent. The resend endpoint returns 502 when the provider reports delivery failure.
+- Normalized email comparison (`trim().toLowerCase()`) is centralized and used for recipient matching, existing-member checks, and pending-invitation checks inside the seat-reservation transaction. Legacy mixed-case rows are compared in application code.
+- Invitation acceptance maps expected eligibility/token/expiry/recipient errors to 4xx (404/401/403/409/410); unrecognized infrastructure errors remain 500.
+- Added tests: `tests/unit/workspace-invitation-email.test.ts`, `tests/unit/invitation-email-normalization.test.ts`, `tests/unit/invite-lifecycle-normalization.test.ts`, and `tests/unit/invitation-http-error.test.ts`.
+- New implementation files: `src/lib/workspace-invitation-email.ts`, `src/lib/invitation-http-error.ts`.
+- Code checkpoint: `1ddaea628fe3edd2ad7ea4219f0f3829d38e391e`. Exact-head CI run #49144393514 was pending when this ledger entry was prepared; no test or CI pass is claimed here. Re-record the final documentation head and CI result after the run completes.
+- No live email was sent in this GitHub session. Provider delivery is automated-test-only until credentials and an explicitly approved recipient are used for a live test.
+- Review findings: P1 invitation delivery, P2 normalized duplicate-member check, and P2 acceptance 4xx mapping are implemented in source; do not resolve review threads until exact-head CI confirms the changes.
+- Phase 1 exit: **IN PROGRESS / NOT COMPLETE**. All pre-existing blockers remain: full tenant-resource isolation, audit coverage/atomicity, last-owner/owner-transfer policy, operational migration/restore rehearsal, PostgreSQL concurrency, live billing webhooks, and local Mac/two-user browser verification. Do not merge PR #160 or start Phase 2.
