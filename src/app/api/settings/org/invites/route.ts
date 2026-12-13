@@ -126,7 +126,7 @@ export async function POST(request: NextRequest) {
       invitation: toSafeWorkspaceInvitation(invitation),
       emailSent: delivery.sent,
       message: delivery.sent ? 'Invitation email delivered' : 'Invitation created, but email delivery failed',
-    }, { status: delivery.sent ? 201 : 502 });
+    }, { status: 201 });
   } catch (error) {
     if (error instanceof Error) {
       if (error.message === 'WORKSPACE_ADMIN_REQUIRED') {
