@@ -7,8 +7,8 @@ import { db } from '@/lib/db';
 import crypto from 'crypto';
 import { assertInvitationRecipient } from '@/lib/invitation-recipient-guard';
 import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
-import { reserveWorkspaceSeat, releaseWorkspaceSeat } from '@/lib/workspace-seat-service';
-import { deletePendingWorkspaceInvitation, updatePendingWorkspaceInvitationRole } from '@/lib/workspace-invitation-transaction';
+import { reserveWorkspaceSeat } from '@/lib/workspace-seat-service';
+import { deletePendingWorkspaceInvitation, updatePendingWorkspaceInvitationRole, expireWorkspaceInvitationIfDue } from '@/lib/workspace-invitation-transaction';
 
 // ─── Types ───────────────────────────────────────────────────────
 
@@ -145,11 +145,7 @@ export async function createInvitation(input: CreateInvitationInput): Promise<In
       select: { id: true },
     });
     for (const expired of expiredInvites) {
-      const released = await tx.orgInvitation.updateMany({
-        where: { id: expired.id, acceptedAt: null, seatReserved: true },
-        data: { seatReserved: false },
-      });
-      if (released.count === 1) await releaseWorkspaceSeat(tx, orgId);
+      await expireWorkspaceInvitationIfDue(tx, expired.id, orgId);
     }
 
     await reserveWorkspaceSeat(tx, orgId, organization.seatLimit);
@@ -197,20 +193,15 @@ export async function sendInviteEmail(invitationId: string): Promise<{ sent: boo
     throw new Error('Invitation not found');
   }
 
+  if (invitation.acceptedAt?.getTime() === 0) {
+    throw new Error('Invitation has expired');
+  }
   if (invitation.acceptedAt) {
     throw new Error('Invitation has already been accepted');
   }
 
-  if (invitation.expiresAt < new Date()) {
-    if (invitation.seatReserved) {
-      await db.$transaction(async (tx) => {
-        const released = await tx.orgInvitation.updateMany({
-          where: { id: invitation.id, acceptedAt: null, seatReserved: true },
-          data: { seatReserved: false },
-        });
-        if (released.count === 1) await releaseWorkspaceSeat(tx, invitation.orgId);
-      });
-    }
+  if (invitation.expiresAt <= new Date()) {
+    await db.$transaction((tx) => expireWorkspaceInvitationIfDue(tx, invitation.id, invitation.orgId));
     throw new Error('Invitation has expired');
   }
 
@@ -243,19 +234,11 @@ export async function trackInviteStatus(token: string): Promise<{
   }
 
   // Check if expired
-  if (invitation.expiresAt < new Date() && !invitation.acceptedAt) {
-    await db.$transaction(async (tx) => {
-      const released = await tx.orgInvitation.updateMany({
-        where: { id: invitation.id, acceptedAt: null, seatReserved: true },
-        data: { acceptedAt: new Date(0), seatReserved: false },
-      });
-      if (released.count === 1) await releaseWorkspaceSeat(tx, invitation.orgId); else {
-        await tx.orgInvitation.updateMany({
-          where: { id: invitation.id, acceptedAt: null },
-          data: { acceptedAt: new Date(0) },
-        });
-      }
-    });
+  if (invitation.acceptedAt?.getTime() === 0) {
+    return { status: 'expired', invitation: await formatInvitation(invitation) };
+  }
+  if (invitation.expiresAt <= new Date() && !invitation.acceptedAt) {
+    await db.$transaction((tx) => expireWorkspaceInvitationIfDue(tx, invitation.id, invitation.orgId));
     return { status: 'expired', invitation: await formatInvitation({ ...invitation, acceptedAt: new Date(0) }) };
   }
 
@@ -304,10 +287,11 @@ export async function autoRemind(): Promise<{ reminded: number; errors: string[]
  * Called by a scheduled job or cron
  */
 export async function autoExpire(): Promise<{ expired: number }> {
+  const now = new Date();
   const expiredInvites = await db.orgInvitation.findMany({
     where: {
       acceptedAt: null,
-      expiresAt: { lt: new Date() },
+      expiresAt: { lte: now },
       seatReserved: true,
     },
     select: { id: true, orgId: true },
@@ -315,16 +299,9 @@ export async function autoExpire(): Promise<{ expired: number }> {
 
   let releasedCount = 0;
   for (const invitation of expiredInvites) {
-    const released = await db.$transaction(async (tx) => {
-      const claimed = await tx.orgInvitation.updateMany({
-        where: { id: invitation.id, acceptedAt: null, seatReserved: true },
-        data: { seatReserved: false },
-      });
-      if (claimed.count !== 1) return false;
-
-      await releaseWorkspaceSeat(tx, invitation.orgId);
-      return true;
-    });
+    const released = await db.$transaction((tx) =>
+      expireWorkspaceInvitationIfDue(tx, invitation.id, invitation.orgId, now),
+    );
     if (released) releasedCount++;
   }
 
@@ -387,7 +364,8 @@ export async function changeInviteRole(
     throw new Error('Cannot change role of an accepted invitation');
   }
 
-  if (invitation.expiresAt < new Date()) {
+  if (invitation.expiresAt <= new Date()) {
+    await db.$transaction((tx) => expireWorkspaceInvitationIfDue(tx, invitation.id, invitation.orgId));
     throw new Error('Cannot change role of an expired invitation');
   }
 
@@ -423,11 +401,15 @@ export async function acceptInvitation(token: string, userId: string): Promise<I
     throw new Error('INVALID_INVITATION_ROLE');
   }
 
+  if (invitation.acceptedAt?.getTime() === 0) {
+    throw new Error('Invitation has expired');
+  }
   if (invitation.acceptedAt) {
     throw new Error('Invitation has already been accepted');
   }
 
-  if (invitation.expiresAt < new Date()) {
+  if (invitation.expiresAt <= new Date()) {
+    await db.$transaction((tx) => expireWorkspaceInvitationIfDue(tx, invitation.id, invitation.orgId));
     throw new Error('Invitation has expired');
   }
 

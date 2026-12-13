@@ -3,7 +3,8 @@ import { getAuthUser, logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth
 import { db } from '@/lib/db';
 import crypto from 'crypto';
 import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
-import { reserveWorkspaceSeat, releaseWorkspaceSeat } from '@/lib/workspace-seat-service';
+import { reserveWorkspaceSeat } from '@/lib/workspace-seat-service';
+import { expireWorkspaceInvitationIfDue } from '@/lib/workspace-invitation-transaction';
 
 export async function GET(request: NextRequest) {
   try {
@@ -153,11 +154,7 @@ export async function POST(request: NextRequest) {
         select: { id: true },
       });
       for (const expired of expiredInvites) {
-        const released = await tx.orgInvitation.updateMany({
-          where: { id: expired.id, acceptedAt: null, seatReserved: true },
-          data: { seatReserved: false },
-        });
-        if (released.count === 1) await releaseWorkspaceSeat(tx, orgId);
+        await expireWorkspaceInvitationIfDue(tx, expired.id, orgId);
       }
 
       await reserveWorkspaceSeat(tx, orgId, organization.seatLimit);

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { assertActiveWorkspaceAdmin, assertActiveWorkspaceMember } from '@/lib/workspace-access-guard';
 import { updateOrgBranding } from '@/lib/org-branding-service';
-import { deletePendingWorkspaceInvitation, updatePendingWorkspaceInvitationRole } from '@/lib/workspace-invitation-transaction';
+import { deletePendingWorkspaceInvitation, updatePendingWorkspaceInvitationRole, expireWorkspaceInvitationIfDue } from '@/lib/workspace-invitation-transaction';
 import { reserveWorkspaceSeat } from '@/lib/workspace-seat-service';
 import { updateWorkspaceMembership } from '@/lib/workspace-membership-service';
 
@@ -126,6 +126,24 @@ describe('workspace seat and tenant isolation (real SQLite)', () => {
       'tenant-workspace-b',
       'tenant-isolation-user',
     )).resolves.toEqual({ role: 'admin' });
+  });
+
+  it('expires pending invitations and releases their seat exactly once', async () => {
+    await prisma.user.create({ data: { id: 'invite-expiry-owner', email: 'invite-expiry-owner@example.test', name: 'Expiry Owner' } });
+    await prisma.organization.create({ data: { id: 'invite-expiry-org', name: 'Invitation Expiry Workspace', ownerId: 'invite-expiry-owner', seatLimit: 5, seatsReserved: 2 } });
+    await prisma.orgMember.create({ data: { orgId: 'invite-expiry-org', userId: 'invite-expiry-owner', role: 'owner', status: 'active' } });
+    await prisma.orgInvitation.create({ data: { id: 'invite-expiry-pending', orgId: 'invite-expiry-org', email: 'expired@example.test', role: 'member', token: 'invite-expiry-token', invitedBy: 'invite-expiry-owner', expiresAt: new Date(Date.now() - 60_000), seatReserved: true } });
+
+    const first = await prisma.$transaction((tx) => expireWorkspaceInvitationIfDue(tx as never, 'invite-expiry-pending', 'invite-expiry-org'));
+    expect(first).toBe(true);
+    const expired = await prisma.orgInvitation.findUnique({ where: { id: 'invite-expiry-pending' } });
+    expect(expired?.acceptedAt).toEqual(new Date(0));
+    expect(expired?.seatReserved).toBe(false);
+    expect((await prisma.organization.findUnique({ where: { id: 'invite-expiry-org' } }))?.seatsReserved).toBe(1);
+
+    const second = await prisma.$transaction((tx) => expireWorkspaceInvitationIfDue(tx as never, 'invite-expiry-pending', 'invite-expiry-org'));
+    expect(second).toBe(false);
+    expect((await prisma.organization.findUnique({ where: { id: 'invite-expiry-org' } }))?.seatsReserved).toBe(1);
   });
 
   it('serializes invitation revoke and role changes against acceptance state', async () => {

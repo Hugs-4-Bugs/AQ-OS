@@ -6,7 +6,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { assertInvitationRecipient } from '@/lib/invitation-recipient-guard';
-import { releaseWorkspaceSeat } from '@/lib/workspace-seat-service';
+import { expireWorkspaceInvitationIfDue } from '@/lib/workspace-invitation-transaction';
 import { requireAuth, logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
 
 // POST /api/settings/team/accept - Accept team invitation
@@ -36,22 +36,16 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Invitation contains an invalid workspace role' }, { status: 409 });
     }
 
-    // Check if already accepted
+    // The epoch acceptedAt sentinel represents an expired invitation.
+    if (invitation.acceptedAt?.getTime() === 0) {
+      return NextResponse.json({ error: 'Invitation has expired' }, { status: 400 });
+    }
     if (invitation.acceptedAt) {
       return NextResponse.json({ error: 'Invitation has already been accepted' }, { status: 400 });
     }
 
-    // Check if expired
-    if (invitation.expiresAt < new Date()) {
-      if (invitation.seatReserved) {
-        await db.$transaction(async (tx) => {
-          const released = await tx.orgInvitation.updateMany({
-            where: { id: invitation.id, acceptedAt: null, seatReserved: true },
-            data: { seatReserved: false },
-          });
-          if (released.count === 1) await releaseWorkspaceSeat(tx, invitation.orgId);
-        });
-      }
+    if (invitation.expiresAt <= new Date()) {
+      await db.$transaction((tx) => expireWorkspaceInvitationIfDue(tx, invitation.id, invitation.orgId));
       return NextResponse.json({ error: 'Invitation has expired' }, { status: 400 });
     }
 

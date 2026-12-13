@@ -9,7 +9,7 @@ import { withAuth } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
 import { acceptInvitation } from '@/lib/invite-lifecycle-service';
 import { logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
-import { releaseWorkspaceSeat } from '@/lib/workspace-seat-service';
+import { expireWorkspaceInvitationIfDue } from '@/lib/workspace-invitation-transaction';
 
 /** GET /api/team/invite/[token] — Get invitation details (public) */
 export async function GET(
@@ -45,6 +45,9 @@ export async function GET(
       );
     }
 
+    if (invitation.acceptedAt?.getTime() === 0) {
+      return NextResponse.json({ error: 'Invitation has expired', expired: true }, { status: 410 });
+    }
     if (invitation.acceptedAt) {
       return NextResponse.json(
         { error: 'Invitation has already been accepted', alreadyAccepted: true },
@@ -52,7 +55,8 @@ export async function GET(
       );
     }
 
-    if (invitation.expiresAt < new Date()) {
+    if (invitation.expiresAt <= new Date()) {
+      await db.$transaction((tx) => expireWorkspaceInvitationIfDue(tx, invitation.id, invitation.orgId));
       return NextResponse.json(
         { error: 'Invitation has expired', expired: true },
         { status: 410 }
@@ -99,6 +103,9 @@ export async function POST(
         );
       }
 
+      if (invitation.acceptedAt?.getTime() === 0) {
+        return NextResponse.json({ error: 'Invitation has expired' }, { status: 410 });
+      }
       if (invitation.acceptedAt) {
         return NextResponse.json(
           { error: 'Invitation has already been accepted' },
@@ -106,16 +113,8 @@ export async function POST(
         );
       }
 
-      if (invitation.expiresAt < new Date()) {
-        if (invitation.seatReserved) {
-          await db.$transaction(async (tx) => {
-            const released = await tx.orgInvitation.updateMany({
-              where: { id: invitation.id, acceptedAt: null, seatReserved: true },
-              data: { seatReserved: false },
-            });
-            if (released.count === 1) await releaseWorkspaceSeat(tx, invitation.orgId);
-          });
-        }
+      if (invitation.expiresAt <= new Date()) {
+        await db.$transaction((tx) => expireWorkspaceInvitationIfDue(tx, invitation.id, invitation.orgId));
         return NextResponse.json(
           { error: 'Invitation has expired' },
           { status: 410 }
