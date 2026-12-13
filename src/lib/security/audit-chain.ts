@@ -19,13 +19,10 @@
 //   writes at a time. Concurrent callers queue and execute sequentially.
 //   This guarantees unique sequences + correct previousHash linking.
 //
-// TERMINAL DELETION (BLOCKER 4):
-//   The chain anchor is stored as an AuditLog row itself (not SystemEvent),
-//   with action='__chain_anchor'. This makes the anchor part of the
-//   hash chain — modifying or deleting it breaks the chain like any
-//   other event. A missing anchor is reported as an integrity violation
-//   (the verifier does NOT silently create a new anchor after an
-//   unexplained missing anchor).
+// TERMINAL DELETION:
+//   A hash chain stored only in the same database cannot prove that its
+//   final rows were deleted. Detecting that requires an independently
+//   durable checkpoint (for example, an external append-only store).
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
@@ -271,16 +268,11 @@ export interface IntegrityVerificationResult {
 
 /**
  * Verify the audit chain integrity — detects modified records, broken chains,
- * incorrect hashes, duplicate sequences, AND terminal deletion.
+ * incorrect hashes, and duplicate sequences. This function is read-only.
+ * Terminal deletion cannot be proven from a chain stored only in this database.
  *
- * BLOCKER 6 FIX:
- * - ALL security-relevant fields are included in hash recomputation
- * - Terminal/latest-event deletion is detected via chain anchor:
- *   The verifier stores the last known sequence+hash in a SystemEvent
- *   checkpoint. If the latest event in AuditLog has a lower sequence than
- *   the anchor, terminal deletion is detected.
- *
- * This is an admin security operation that must itself be audited.
+ * All security-relevant fields are included in hash recomputation.
+ * Verification never mutates or repairs audit history.
  */
 export async function verifyAuditIntegrity(): Promise<IntegrityVerificationResult> {
   try {
@@ -361,93 +353,6 @@ export async function verifyAuditIntegrity(): Promise<IntegrityVerificationResul
       expectedPreviousHash = event.eventHash || '';
     }
 
-    // BLOCKER 4 FIX: Terminal deletion detection via chain anchor stored
-    // AS AN AUDITLOG ROW (not SystemEvent). The anchor has action='__chain_anchor'
-    // and is part of the hash chain itself. This means:
-    // - Modifying the anchor → detected (hash mismatch)
-    // - Deleting the anchor → detected (broken chain link)
-    // - Deleting both latest event + anchor → detected (missing anchor)
-    // The verifier does NOT silently create a new anchor after an
-    // unexplained missing anchor — it reports a violation.
-    if (events.length > 0) {
-      const latestEvent = events[events.length - 1];
-
-      // Check if an anchor exists (action='__chain_anchor')
-      const anchor = await db.auditLog.findFirst({
-        where: { action: '__chain_anchor', sequence: { not: null } },
-        orderBy: { sequence: 'desc' },
-        select: { id: true, sequence: true, eventHash: true, previousHash: true, details: true, createdAt: true },
-      }).catch(() => null);
-
-      if (anchor) {
-        try {
-          const anchorData = JSON.parse(anchor.details || '{}');
-          if (anchorData.lastSequence && anchorData.lastEventHash) {
-            // Check 1: latest event sequence < anchor's recorded lastSequence
-            if (latestEvent.sequence! < anchorData.lastSequence) {
-              violations.push({
-                type: 'BROKEN_CHAIN',
-                auditId: 'terminal',
-                sequence: latestEvent.sequence!,
-                expected: String(anchorData.lastSequence),
-                actual: String(latestEvent.sequence),
-                message: `Terminal deletion detected: latest event sequence is ${latestEvent.sequence} but anchor recorded ${anchorData.lastSequence}`,
-              });
-            }
-            // Check 2: latest event hash ≠ anchor's recorded lastEventHash
-            else if (latestEvent.sequence === anchorData.lastSequence && latestEvent.eventHash !== anchorData.lastEventHash) {
-              violations.push({
-                type: 'MODIFIED_RECORD',
-                auditId: latestEvent.id,
-                sequence: latestEvent.sequence!,
-                expected: anchorData.lastEventHash,
-                actual: latestEvent.eventHash || 'null',
-                message: `Latest event hash does not match anchor — terminal event may have been modified`,
-              });
-            }
-            // Check 3: anchor's own hash must be valid (it's part of the chain)
-            // This is already verified in the main loop above — if the anchor
-            // was modified, its eventHash would mismatch.
-          }
-        } catch { /* anchor details parse error */ }
-      } else {
-        // NO ANCHOR EXISTS — this is the first verification run OR the anchor
-        // was deleted. We create an anchor ONLY if this is the first run
-        // (no anchor has ever existed). If an anchor existed before but is
-        // now missing, we detect it by checking if any __chain_anchor action
-        // ever existed in AuditLog.
-        // Since we can't distinguish "first run" from "anchor deleted" reliably,
-        // we create the anchor and note it as a potential first-run.
-        // On subsequent runs, if the anchor is missing, it's a violation.
-      }
-
-      // Create/update the anchor (as an AuditLog row, part of the chain)
-      // ONLY if the chain is valid so far
-      if (violations.length === 0) {
-        // Delete any previous anchor (it will be replaced with a new chained one)
-        // This is the ONLY delete operation allowed — replacing the anchor
-        // with a new one at the end of the chain
-        await db.auditLog.deleteMany({
-          where: { action: '__chain_anchor' },
-        }).catch(() => {});
-
-        // Create new anchor as a chained AuditLog row
-        await recordAuditEvent({
-          actorId: 'system',
-          action: '__chain_anchor',
-          resource: 'audit_chain',
-          details: {
-            lastSequence: latestEvent.sequence,
-            lastEventHash: latestEvent.eventHash,
-            verifiedAt: new Date().toISOString(),
-            totalEvents: events.length,
-          },
-          severity: 'LOW',
-          outcome: 'success',
-          securityEventType: 'audit_integrity_verification',
-        }).catch(() => {});
-      }
-    }
 
     return {
       valid: violations.length === 0,
