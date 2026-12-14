@@ -10,7 +10,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock('@/lib/auth-middleware', () => ({
   withAuth: vi.fn(async (_request: unknown, handler: (user: unknown) => Promise<unknown>) =>
-    handler({ id: 'member-user', orgId: 'workspace-a' }),
+    handler({ id: 'member-user', orgId: 'workspace-a' })),
 }));
 vi.mock('@/lib/db', () => ({
   db: {
