@@ -71,7 +71,7 @@ function getCurrentPeriod(): { start: Date; end: Date } {
 /** Get org members for a user (from user's orgId or provided orgId) */
 async function getOrgMembers(orgId: string): Promise<string[]> {
   const members = await db.orgMember.findMany({
-    where: { orgId },
+    where: { orgId, status: 'active' },
     select: { userId: true },
   });
   return members.map(m => m.userId);
