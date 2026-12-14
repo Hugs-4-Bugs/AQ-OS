@@ -15,7 +15,7 @@ vi.mock('@/lib/auth-middleware', () => ({
 
 vi.mock('@/lib/db', () => ({
   db: {
-    orgMember: { findFirst: vi.fn(async () => state.membership) },
+    orgMember: { findFirst: vi.fn(async (args: { where?: { status?: string } }) => args.where?.status === 'active' ? state.membership : { id: 'historical-membership' }) },
   },
 }));
 
