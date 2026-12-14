@@ -308,3 +308,16 @@ Latest GitHub implementation checkpoint on `test`: `1ddaea628fe3edd2ad7ea4219f0f
 - Added unit tests for email delivery and escaping, email normalization, transactional duplicate checks, and HTTP error mapping.
 - Exact-head CI run #49144393514 was pending at this checkpoint. Automated tests, typecheck/lint, build, and CI are therefore **PENDING**, not passed. No live email, production, or local Mac verification was performed.
 - Phase 1 remains **IN PROGRESS / NOT COMPLETE**. PR #160 remains unmerged. Existing tenant-isolation, audit atomicity, owner-transfer, migration/restore, PostgreSQL, live billing and local browser gates remain open.
+
+
+## Latest GitHub-only checkpoint — 2026-12-14 03:03 UTC
+
+- Canonical implementation branch: test; exact head: 4b478fcad62885e56189620e123dbf4c61013ae1.
+- PR #160 remains open and unmerged, targeting develop.
+- Exact-head CI run #49202154702 passed all three jobs: complete Vitest suite (including isolated HTTP integration DB preparation and workspace-seat migration apply/rollback checks), TypeScript/ESLint, and production build.
+- Invitation API contract coverage was expanded in tests/integration/workspace-invitation-lifecycle.test.ts; tests use mocked Prisma/service dependencies per AGENTS.md and do not prove live email or real-database behavior.
+- Three prior inline review findings (email delivery, normalized membership matching, expected acceptance 4xx mapping) are fixed in the current source and their review threads were resolved after exact-head CI passed.
+- Phase 1 remains IN PROGRESS — NOT COMPLETE. Full workspace-resource tenant isolation, audit completeness/atomicity, owner-transfer/last-owner policy, production migration/restore rehearsal, PostgreSQL concurrency, live billing webhooks, and local Mac/two-account browser verification remain outstanding.
+- No local checkout, local database, environment file, production database, real email recipient, payment, or live provider was accessed or changed in this checkpoint.
+
+This is a GitHub-only status checkpoint; it is not evidence of local workspace parity or production readiness.
