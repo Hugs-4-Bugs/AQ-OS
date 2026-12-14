@@ -1,15 +1,16 @@
 {
   "$schema_note": "ACQUISITIONOS_CODEBASE_MANIFEST.json — integrity manifest per AGENTS.md section 6. Purpose: detect CURRENT CODE != OLD CODE before an agent continues from a stale workspace. Hashes are first-16-hex of SHA256 recorded at generation time.",
-  "generatedAtUTC": "2026-12-13T00:00:00Z",
-  "generatedByAgentSession": "Phase 1 invitation-flow hardening",
+  "generatedAtUTC": "2026-12-14T03:03:32Z",
+  "generatedByAgentSession": "Phase 1 invitation API integration verification",
   "workspace": {
     "path": "/home/z/my-project",
-    "branch": "main",
-    "headCommit": "51fdcff5c8f67a19fdf7d9094ac547c04abfb9ce (pre-task; implementation done on top as uncommitted forward work)",
+    "branch": "test",
+    "headCommit": "4b478fcad62885e56189620e123dbf4c61013ae1",
     "priorRecordedHead": "9895a0056e7997295c6a3842459f8424c52f4519",
     "direction": "FORWARD (audit + forward-only implementation; no rollback, no reset, additive schema only)",
     "headCommitSubject": "3fb6a37f-0ed8-404c-902f-206e5f382428",
-    "headCommitDateUTC": "2026-10-04T01:15:08Z"
+    "headCommitDateUTC": "2026-10-04T01:15:08Z",
+    "sourceOfTruth": "GitHub test branch; local checkout not inspected"
   },
   "implementationMilestone": "AUDIT+IMPLEMENT: deductCredits/refundCredits idempotency write-path fixed; discovery resume-on-navigation (discovery-resume.ts + mount re-attach + poll failure cutoff); assistant durable conversation store (assistant-conversation-store.ts + restore + regenerate guard); Business Profiles end-to-end (BusinessProfile model additive, business_profiles entitlement free=1/starter=1/pro=3/elite=7, /api/business-profiles CRUD, settings section, discover profile-mode, workflow profileId association); workflow scheduler wired (/api/cron/workflow-scheduler + timezone-aware catch-up + stuck-run recovery + execute/duplicate entitlement + requiresApproval human-approval gate + starter limits); signup EXACTLY 50 credits + signup_reward ledger + onboarding +25 removed; personal context in workflow ai_outreach/outreach-sender/lead-outreach/sales-assistant; anti-fabrication prompt hardening; robots.txt compliance; prompt-injection sanitization; phone validation on leads API; gmail send lead-ownership; sequence AI sends draft-by-default; AI no longer auto-marks closed_lost; batch-research repaired against current schema",
   "criticalFeatureMarkers": {
@@ -429,5 +430,35 @@
       "Local Mac app/migration and two-user browser verification"
     ],
     "note": "GitHub-only source implementation checkpoint. Local Mac, production DB, and live email delivery were not accessed."
-  }
+  },
+  "latestVerifiedState": {
+    "phase": "Phase 1 — workspace foundations, RBAC, seats",
+    "status": "IN PROGRESS — NOT COMPLETE",
+    "exactHead": "4b478fcad62885e56189620e123dbf4c61013ae1",
+    "ciRun": 49202154702,
+    "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/49202154702",
+    "result": "success",
+    "verified": [
+      "Complete Vitest suite",
+      "Workspace seat migration apply/rollback CI check",
+      "Isolated HTTP integration DB preparation",
+      "TypeScript",
+      "ESLint",
+      "Production build"
+    ],
+    "pending": [
+      "Local Mac verification",
+      "Two-account browser acceptance",
+      "Live invitation email delivery",
+      "Complete workspace-resource tenant isolation",
+      "Audit event completeness and atomicity",
+      "Owner transfer/last-owner policy",
+      "Production migration/restore rehearsal",
+      "PostgreSQL concurrency",
+      "Live Stripe/Razorpay webhook verification"
+    ]
+  },
+  "recentChanges": [
+    "tests/integration/workspace-invitation-lifecycle.test.ts — mocked Prisma/service API contract coverage; no live provider or DB claim"
+  ]
 }
