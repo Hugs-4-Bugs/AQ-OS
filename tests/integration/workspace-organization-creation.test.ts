@@ -102,7 +102,7 @@ describe('workspace organization creation API', () => {
     expect(auditMock).not.toHaveBeenCalled();
   });
 
-  it('rolls back workspace creation when the conditional single-workspace claim loses a race', async () => {
+  it('returns a conflict and does not emit a creation audit event when the conditional workspace claim loses a race', async () => {
     dbMock.user.updateMany.mockResolvedValue({ count: 0 });
     dbMock.$transaction.mockImplementation(async (callback: (tx: unknown) => unknown) => {
       try {
