@@ -353,11 +353,11 @@
     }
   },
   "latestGitHubImplementation": {
-    "updatedAtUTC": "2026-12-13",
+    "updatedAtUTC": "2026-12-14",
     "branch": "test",
     "baseDevelopCommit": "f76726d76528b5dda0e238c78be7c160a4aee679",
     "phase": 1,
-    "status": "IN_PROGRESS_VERIFICATION_PENDING",
+    "status": "IN_PROGRESS_NOT_ACCEPTED",
     "trackingIssues": [
       150,
       151,
@@ -386,10 +386,14 @@
       "tests/unit/invitation-http-error.test.ts"
     ],
     "verification": {
-      "automatedTests": "PENDING_EXACT_HEAD_CI",
-      "migration": "NO_SCHEMA_CHANGE",
-      "localMac": "PENDING",
-      "githubActions": "PENDING_RUN_49144393514",
+      "automatedTests": "PASS_EXACT_HEAD",
+      "typescript": "PASS",
+      "eslint": "PASS",
+      "productionBuild": "PASS",
+      "seatMigrationApplyRollback": "PASS_CI",
+      "isolatedHttpIntegrationDbPreparation": "PASS_CI",
+      "localMac": "DEFERRED_UNTIL_CODE_COMPLETE",
+      "liveEmailAndTwoAccountBrowser": "PENDING",
       "phaseExitCriteria": "NOT_MET"
     },
     "notes": [
@@ -400,62 +404,74 @@
       "No live email was sent; no schema or database changes were made."
     ],
     "implementationSourceHead": "1ddaea628fe3edd2ad7ea4219f0f3829d38e391e",
-    "lastDocumentationCheckpoint": "f90b76f0a091ddccfc9be8a1a99166d845b00be3"
+    "lastDocumentationCheckpoint": "f90b76f0a091ddccfc9be8a1a99166d845b00be3",
+    "exactHead": "c6be8e4616a6a5b0dad0cc464d3fc438df140471",
+    "pullRequest": 160,
+    "ciRun": 49268515096,
+    "ciConclusion": "SUCCESS",
+    "outstandingGates": [
+      "Exhaustive tenant isolation across all workspace-owned APIs/resources and service entry points",
+      "Audit event completeness and atomicity with business mutations; multi-process behavior",
+      "Explicit owner-transfer and last-owner invariant",
+      "Production-like migration and restore rehearsal",
+      "PostgreSQL concurrency verification",
+      "Live Stripe/Razorpay webhook and subscription reconciliation",
+      "Real provider email delivery and two-account browser acceptance",
+      "Final requirements/schema/API documentation and traceability review"
+    ],
+    "discussions": "Repository Discussions disabled; track decisions in PR #160 and issue #150"
   },
   "latestPhaseExecutionCheckpoint": {
-    "recordedAt": "2026-12-13",
+    "recordedAt": "2026-12-14",
     "repository": "Hugs-4-Bugs/AQ-OS",
     "implementationBranch": "test",
     "pullRequest": 160,
     "baseBranch": "develop",
-    "exactHead": "1ddaea628fe3edd2ad7ea4219f0f3829d38e391e",
-    "ciRun": 49144393514,
-    "ciConclusion": "PENDING",
-    "ciChecks": {
-      "typeScriptAndLint": "PENDING",
-      "unitAndIntegrationTests": "PENDING",
-      "productionBuild": "PENDING"
-    },
-    "phase1": "IN_PROGRESS",
+    "exactHead": "c6be8e4616a6a5b0dad0cc464d3fc438df140471",
+    "ciRun": 49268515096,
+    "ciConclusion": "SUCCESS",
+    "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/49268515096",
+    "phase1": "IN_PROGRESS_NOT_COMPLETE",
     "phase2": "NOT_STARTED",
-    "localMacVerification": "PENDING",
+    "localMacVerification": "DEFERRED_UNTIL_CODE_LEVEL_PHASE1_COMPLETE",
     "outstandingGates": [
-      "Exact-head CI for invitation hardening",
-      "Full tenant isolation audit across every workspace resource/API route",
-      "Audit coverage and atomicity",
-      "Owner-transfer and last-owner invariants",
-      "Operational migration and restore rehearsal",
+      "Exhaustive tenant isolation across all workspace-owned APIs/resources and service entry points",
+      "Audit event completeness and atomicity with business mutations; multi-process behavior",
+      "Explicit owner-transfer and last-owner invariant",
+      "Production-like migration and restore rehearsal",
       "PostgreSQL concurrency verification",
-      "Live Stripe and Razorpay webhook verification",
-      "Local Mac app/migration and two-user browser verification"
+      "Live Stripe/Razorpay webhook and subscription reconciliation",
+      "Real provider email delivery and two-account browser acceptance",
+      "Final requirements/schema/API documentation and traceability review"
     ],
-    "note": "GitHub-only source implementation checkpoint. Local Mac, production DB, and live email delivery were not accessed."
+    "note": "GitHub-only source and CI evidence; no local Mac, production DB, live email or payment provider was accessed."
   },
   "latestVerifiedState": {
     "phase": "Phase 1 — workspace foundations, RBAC, seats",
     "status": "IN PROGRESS — NOT COMPLETE",
-    "exactHead": "4b478fcad62885e56189620e123dbf4c61013ae1",
-    "ciRun": 49202154702,
-    "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/49202154702",
+    "exactHead": "c6be8e4616a6a5b0dad0cc464d3fc438df140471",
+    "ciRun": 49268515096,
+    "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/49268515096",
     "result": "success",
     "verified": [
-      "Complete Vitest suite",
-      "Workspace seat migration apply/rollback CI check",
-      "Isolated HTTP integration DB preparation",
+      "Complete Vitest unit/integration suite",
       "TypeScript",
       "ESLint",
-      "Production build"
+      "Production build",
+      "Workspace seat migration apply/rollback CI check",
+      "Isolated HTTP integration DB preparation",
+      "Active-membership revalidation in central getAuthUser",
+      "Active-membership revalidation for shared lead access and workspace-bound API keys"
     ],
     "pending": [
-      "Local Mac verification",
-      "Two-account browser acceptance",
-      "Live invitation email delivery",
-      "Complete workspace-resource tenant isolation",
-      "Audit event completeness and atomicity",
-      "Owner transfer/last-owner policy",
-      "Production migration/restore rehearsal",
-      "PostgreSQL concurrency",
-      "Live Stripe/Razorpay webhook verification"
+      "Exhaustive tenant isolation across all workspace-owned APIs/resources and service entry points",
+      "Audit event completeness and atomicity with business mutations; multi-process behavior",
+      "Explicit owner-transfer and last-owner invariant",
+      "Production-like migration and restore rehearsal",
+      "PostgreSQL concurrency verification",
+      "Live Stripe/Razorpay webhook and subscription reconciliation",
+      "Real provider email delivery and two-account browser acceptance",
+      "Final requirements/schema/API documentation and traceability review"
     ]
   },
   "recentChanges": [
