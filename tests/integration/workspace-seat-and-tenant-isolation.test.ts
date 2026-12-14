@@ -226,6 +226,69 @@ describe('workspace seat and tenant isolation (real SQLite)', () => {
     expect((await prisma.organization.findUnique({ where: { id: 'membership-lifecycle-org' } }))?.seatsReserved).toBe(1);
   });
 
+
+  it('protects the immutable owner membership from lifecycle mutation', async () => {
+    await prisma.user.create({
+      data: { id: 'owner-guard-user', email: 'owner-guard@example.test', name: 'Owner Guard', orgId: 'owner-guard-org' },
+    });
+    await prisma.organization.create({
+      data: { id: 'owner-guard-org', name: 'Owner Guard Workspace', ownerId: 'owner-guard-user', seatsReserved: 1 },
+    });
+    await prisma.orgMember.create({
+      data: { id: 'owner-guard-row', orgId: 'owner-guard-org', userId: 'owner-guard-user', role: 'owner', status: 'active' },
+    });
+
+    await expect(prisma.$transaction((tx) =>
+      updateWorkspaceMembership(tx as never, 'owner-guard-org', 'owner-guard-row', 'different-admin', { status: 'deactivated' }),
+    )).rejects.toThrow('WORKSPACE_OWNER_PROTECTED');
+
+    expect(await prisma.orgMember.findUnique({ where: { id: 'owner-guard-row' }, select: { role: true, status: true } }))
+      .toEqual({ role: 'owner', status: 'active' });
+    expect((await prisma.organization.findUnique({ where: { id: 'owner-guard-org' } }))?.seatsReserved).toBe(1);
+  });
+
+  it('cannot mutate a membership by supplying a different workspace id', async () => {
+    await prisma.user.create({
+      data: { id: 'cross-org-member', email: 'cross-org-member@example.test', name: 'Cross Org Member', orgId: 'cross-org-b' },
+    });
+    await prisma.organization.create({ data: { id: 'cross-org-a', name: 'Workspace A', ownerId: 'owner-a' } });
+    await prisma.organization.create({ data: { id: 'cross-org-b', name: 'Workspace B', ownerId: 'owner-b', seatsReserved: 1 } });
+    await prisma.orgMember.create({
+      data: { id: 'cross-org-membership', orgId: 'cross-org-b', userId: 'cross-org-member', role: 'member', status: 'active' },
+    });
+
+    await expect(prisma.$transaction((tx) =>
+      updateWorkspaceMembership(tx as never, 'cross-org-a', 'cross-org-membership', 'admin-a', { role: 'admin' }),
+    )).rejects.toThrow('TEAM_MEMBER_NOT_FOUND');
+
+    expect(await prisma.orgMember.findUnique({ where: { id: 'cross-org-membership' }, select: { orgId: true, role: true, status: true } }))
+      .toEqual({ orgId: 'cross-org-b', role: 'member', status: 'active' });
+    expect((await prisma.organization.findUnique({ where: { id: 'cross-org-b' } }))?.seatsReserved).toBe(1);
+  });
+
+  it('does not reactivate a user who already has an active membership in another workspace', async () => {
+    await prisma.user.create({
+      data: { id: 'multi-org-user', email: 'multi-org-user@example.test', name: 'Multi Org User', orgId: 'multi-org-b' },
+    });
+    await prisma.organization.create({ data: { id: 'multi-org-a', name: 'Workspace A', ownerId: 'owner-a', seatsReserved: 1 } });
+    await prisma.organization.create({ data: { id: 'multi-org-b', name: 'Workspace B', ownerId: 'owner-b', seatsReserved: 1 } });
+    await prisma.orgMember.create({
+      data: { id: 'multi-org-suspended', orgId: 'multi-org-a', userId: 'multi-org-user', role: 'member', status: 'suspended' },
+    });
+    await prisma.orgMember.create({
+      data: { id: 'multi-org-active', orgId: 'multi-org-b', userId: 'multi-org-user', role: 'member', status: 'active' },
+    });
+
+    await expect(prisma.$transaction((tx) =>
+      updateWorkspaceMembership(tx as never, 'multi-org-a', 'multi-org-suspended', 'admin-a', { status: 'active' }),
+    )).rejects.toThrow('USER_ALREADY_IN_ANOTHER_WORKSPACE');
+
+    expect(await prisma.orgMember.findUnique({ where: { id: 'multi-org-suspended' }, select: { status: true } }))
+      .toEqual({ status: 'suspended' });
+    expect((await prisma.organization.findUnique({ where: { id: 'multi-org-a' } }))?.seatsReserved).toBe(1);
+    expect((await prisma.organization.findUnique({ where: { id: 'multi-org-b' } }))?.seatsReserved).toBe(1);
+  });
+
 });
 
 
