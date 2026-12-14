@@ -315,6 +315,27 @@ export async function verifyApiKey(
   // revoked or disabled by the owner.
   // (Previous auto-expire logic removed to ensure keys are permanent.)
 
+  // Workspace-bound keys are valid only while their owner has a persisted
+  // active membership in the workspace they were created for. JWT/user
+  // orgId snapshots are not authoritative for API-key authorization.
+  if (apiKey.orgId) {
+    const activeMembership = await db.orgMember.findFirst({
+      where: {
+        orgId: apiKey.orgId,
+        userId: apiKey.userId,
+        status: 'active',
+      },
+      select: { id: true },
+    });
+    if (!activeMembership) {
+      return {
+        valid: false,
+        error: 'Workspace membership is no longer active for this API key',
+        code: 'disabled',
+      };
+    }
+  }
+
   // Check scope
   if (requiredScope) {
     const scopes = apiKey.scopes.split(',');
