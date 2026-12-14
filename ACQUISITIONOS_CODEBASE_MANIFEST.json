@@ -359,16 +359,7 @@
     "phase": 1,
     "status": "IN_PROGRESS_NOT_ACCEPTED",
     "trackingIssues": [
-      150,
-      151,
-      152,
-      153,
-      154,
-      155,
-      156,
-      157,
-      158,
-      159
+      150
     ],
     "implementationFiles": [
       "src/lib/workspace-invitation-email.ts",
@@ -419,7 +410,8 @@
       "Real provider email delivery and two-account browser acceptance",
       "Final requirements/schema/API documentation and traceability review"
     ],
-    "discussions": "Repository Discussions disabled; track decisions in PR #160 and issue #150"
+    "discussions": "Repository Discussions disabled; track decisions in PR #160 and issue #150",
+    "note": "Issues #151-#159 are Phase 2 through Phase 10 tracking issues, not Phase 1 subtasks. Phase 1 is tracked by #150 and PR #160."
   },
   "latestPhaseExecutionCheckpoint": {
     "recordedAt": "2026-12-14",
