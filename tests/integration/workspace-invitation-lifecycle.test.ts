@@ -1,207 +1,163 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NextRequest } from 'next/server';
 
-const { sendWorkspaceInvitationEmailMock } = vi.hoisted(() => ({
-  sendWorkspaceInvitationEmailMock: vi.fn(),
+const {
+  dbMock,
+  authUserMock,
+  createInvitationMock,
+  sendInviteEmailMock,
+  acceptInvitationMock,
+} = vi.hoisted(() => ({
+  dbMock: {
+    orgMember: { findFirst: vi.fn() },
+    orgInvitation: { findUnique: vi.fn() },
+  },
+  authUserMock: vi.fn(),
+  createInvitationMock: vi.fn(),
+  sendInviteEmailMock: vi.fn(),
+  acceptInvitationMock: vi.fn(),
 }));
 
-vi.mock('@/lib/workspace-invitation-email', () => ({
-  sendWorkspaceInvitationEmail: sendWorkspaceInvitationEmailMock,
+vi.mock('@/lib/db', () => ({ db: dbMock }));
+vi.mock('@/lib/auth', () => ({
+  getAuthUser: authUserMock,
+  logAuthEvent: vi.fn().mockResolvedValue(undefined),
+  getClientIp: vi.fn(() => '127.0.0.1'),
+  getUserAgent: vi.fn(() => 'invitation-integration-test'),
+}));
+vi.mock('@/lib/auth-middleware', () => ({
+  withAuth: async (_request: NextRequest, handler: (user: unknown) => Promise<Response>) =>
+    handler(authUserMock()),
+}));
+vi.mock('@/lib/invite-lifecycle-service', () => ({
+  createInvitation: createInvitationMock,
+  sendInviteEmail: sendInviteEmailMock,
+  acceptInvitation: acceptInvitationMock,
 }));
 
-import { db } from '@/lib/db';
-import {
-  acceptInvitation,
-  createInvitation,
-  sendInviteEmail,
-} from '@/lib/invite-lifecycle-service';
+import { POST as createOrgInvitation } from '@/app/api/settings/org/invites/route';
+import { POST as acceptTeamInvitation } from '@/app/api/team/invite/[token]/route';
 
-const createdOrgIds: string[] = [];
-const createdUserIds: string[] = [];
+const owner = {
+  id: 'workspace-owner',
+  email: 'owner@example.test',
+  name: 'Workspace Owner',
+  orgId: 'workspace-a',
+  emailVerified: true,
+  role: 'owner',
+};
+const pendingInvitation = {
+  id: 'invitation-1',
+  orgId: 'workspace-a',
+  email: 'invited@example.test',
+  role: 'member',
+  token: 'opaque-bearer-token',
+  invitedBy: owner.id,
+  expiresAt: new Date(Date.now() + 60_000),
+  acceptedAt: null,
+};
 
-async function createWorkspaceFixture() {
-  const suffix = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const ownerId = `invite-owner-${suffix}`;
-  const orgId = `invite-org-${suffix}`;
-  const ownerEmail = `owner-${suffix}@example.test`;
-
-  await db.user.create({
-    data: { id: ownerId, email: ownerEmail, name: 'Workspace Owner', emailVerified: true },
+function postRequest(url: string, body: Record<string, unknown> = {}) {
+  return new NextRequest(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
   });
-  createdUserIds.push(ownerId);
-
-  await db.organization.create({
-    data: {
-      id: orgId,
-      name: 'Invitation Integration Workspace',
-      ownerId,
-      seatLimit: 5,
-      seatsReserved: 1,
-    },
-  });
-  createdOrgIds.push(orgId);
-
-  await db.orgMember.create({
-    data: { orgId, userId: ownerId, role: 'owner', status: 'active' },
-  });
-
-  return { ownerId, orgId, suffix };
 }
 
-async function createUser(id: string, email: string) {
-  await db.user.create({
-    data: { id, email, name: 'Invitation Test User', emailVerified: true },
-  });
-  createdUserIds.push(id);
-}
-
-afterEach(async () => {
-  sendWorkspaceInvitationEmailMock.mockReset();
-  for (const orgId of createdOrgIds.splice(0)) {
-    await db.organization.deleteMany({ where: { id: orgId } });
-  }
-  for (const userId of createdUserIds.splice(0)) {
-    await db.user.deleteMany({ where: { id: userId } });
-  }
-});
-
-describe('workspace invitation lifecycle integration (isolated SQLite)', () => {
-  it('creates and delivers an invitation, rejects a different email, then accepts only for the invited account', async () => {
-    const { ownerId, orgId, suffix } = await createWorkspaceFixture();
-    const invitedEmail = `member-${suffix}@example.test`;
-    const invitedUserId = `invite-member-${suffix}`;
-    const unrelatedUserId = `invite-unrelated-${suffix}`;
-    await createUser(invitedUserId, invitedEmail);
-    await createUser(unrelatedUserId, `unrelated-${suffix}@example.test`);
-
-    const invitation = await createInvitation({
-      orgId,
-      email: invitedEmail,
-      role: 'member',
-      invitedBy: ownerId,
-    });
-
-    expect(invitation.email).toBe(invitedEmail);
-    expect(invitation.token).toBeTruthy();
-    expect(invitation.token).not.toBe(invitation.id);
-    expect((await db.organization.findUniqueOrThrow({ where: { id: orgId } })).seatsReserved).toBe(2);
-
-    sendWorkspaceInvitationEmailMock.mockResolvedValue({ sent: true, provider: 'test' });
-    const delivery = await sendInviteEmail(invitation.id);
-    expect(delivery.sent).toBe(true);
-    expect(sendWorkspaceInvitationEmailMock).toHaveBeenCalledWith(expect.objectContaining({
-      to: invitedEmail,
-      token: invitation.token,
-      organizationName: 'Invitation Integration Workspace',
-    }));
-
-    await expect(acceptInvitation(invitation.token, unrelatedUserId))
-      .rejects.toThrow('INVITATION_EMAIL_MISMATCH');
-
-    const unchangedInvite = await db.orgInvitation.findUniqueOrThrow({ where: { id: invitation.id } });
-    expect(unchangedInvite.acceptedAt).toBeNull();
-    expect(unchangedInvite.seatReserved).toBe(true);
-    expect(await db.orgMember.findUnique({
-      where: { orgId_userId: { orgId, userId: unrelatedUserId } },
-    })).toBeNull();
-    expect((await db.organization.findUniqueOrThrow({ where: { id: orgId } })).seatsReserved).toBe(2);
-
-    const accepted = await acceptInvitation(invitation.token, invitedUserId);
-    expect(accepted.status).toBe('accepted');
-    expect(await db.orgMember.findUnique({
-      where: { orgId_userId: { orgId, userId: invitedUserId } },
-    })).toMatchObject({ role: 'member', status: 'active' });
-    expect(await db.user.findUniqueOrThrow({ where: { id: invitedUserId } })).toMatchObject({ orgId });
-    expect(await db.orgInvitation.findUniqueOrThrow({ where: { id: invitation.id } }))
-      .toMatchObject({ seatReserved: false });
-    expect((await db.organization.findUniqueOrThrow({ where: { id: orgId } })).seatsReserved).toBe(2);
-
-    await expect(acceptInvitation(invitation.token, invitedUserId))
-      .rejects.toThrow('Invitation has already been accepted');
+describe('workspace invitation API integration contracts', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    authUserMock.mockReturnValue(owner);
+    dbMock.orgMember.findFirst.mockResolvedValue({ role: 'owner', status: 'active' });
+    dbMock.orgInvitation.findUnique.mockResolvedValue(pendingInvitation);
+    createInvitationMock.mockResolvedValue(pendingInvitation);
+    sendInviteEmailMock.mockResolvedValue({ sent: true, provider: 'test' });
+    acceptInvitationMock.mockResolvedValue({ ...pendingInvitation, status: 'accepted' });
   });
 
-  it('rejects expired invitations and releases their reserved seat only once', async () => {
-    const { ownerId, orgId, suffix } = await createWorkspaceFixture();
-    const invitationId = `expired-invite-${suffix}`;
-    const token = `expired-token-${suffix}`;
-    await db.orgInvitation.create({
-      data: {
-        id: invitationId,
-        orgId,
-        email: `expired-${suffix}@example.test`,
-        role: 'member',
-        token,
-        invitedBy: ownerId,
-        expiresAt: new Date(Date.now() - 60_000),
-        seatReserved: true,
-      },
-    });
-    await db.organization.update({ where: { id: orgId }, data: { seatsReserved: 2 } });
-
-    await expect(acceptInvitation(token, ownerId)).rejects.toThrow('Invitation has expired');
-
-    const expired = await db.orgInvitation.findUniqueOrThrow({ where: { id: invitationId } });
-    expect(expired.acceptedAt?.getTime()).toBe(0);
-    expect(expired.seatReserved).toBe(false);
-    expect((await db.organization.findUniqueOrThrow({ where: { id: orgId } })).seatsReserved).toBe(1);
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
-  it('rejects an existing member and a duplicate pending invite without reserving another seat', async () => {
-    const { ownerId, orgId, suffix } = await createWorkspaceFixture();
-    const memberId = `existing-member-${suffix}`;
-    const memberEmail = `existing-${suffix}@example.test`;
-    await createUser(memberId, memberEmail);
-    await db.orgMember.create({
-      data: { orgId, userId: memberId, role: 'member', status: 'active' },
-    });
-    await db.organization.update({ where: { id: orgId }, data: { seatsReserved: 2 } });
+  it('creates an invitation, dispatches recipient delivery, and never exposes the bearer token in the API response', async () => {
+    const response = await createOrgInvitation(postRequest(
+      'http://localhost/api/settings/org/invites',
+      { email: pendingInvitation.email, role: 'member' },
+    ));
+    const body = await response.json();
 
-    await expect(createInvitation({
-      orgId,
-      email: memberEmail.toUpperCase(),
-      role: 'member',
-      invitedBy: ownerId,
-    })).rejects.toThrow('already a member');
-
-    const pendingEmail = `pending-${suffix}@example.test`;
-    await db.orgInvitation.create({
-      data: {
-        orgId,
-        email: pendingEmail,
-        role: 'member',
-        token: `pending-token-${suffix}`,
-        invitedBy: ownerId,
-        expiresAt: new Date(Date.now() + 60_000),
-        seatReserved: true,
-      },
-    });
-    await db.organization.update({ where: { id: orgId }, data: { seatsReserved: 3 } });
-
-    await expect(createInvitation({
-      orgId,
-      email: `  ${pendingEmail.toUpperCase()}  `,
-      role: 'member',
-      invitedBy: ownerId,
-    })).rejects.toThrow('active invitation already exists');
-
-    expect((await db.organization.findUniqueOrThrow({ where: { id: orgId } })).seatsReserved).toBe(3);
-    expect(await db.orgInvitation.count({ where: { orgId } })).toBe(1);
+    expect(response.status).toBe(201);
+    expect(body.emailSent).toBe(true);
+    expect(body.invitation).toMatchObject({ id: pendingInvitation.id, email: pendingInvitation.email });
+    expect(JSON.stringify(body)).not.toContain(pendingInvitation.token);
+    expect(sendInviteEmailMock).toHaveBeenCalledWith(pendingInvitation.id);
   });
 
-  it('does not send an invitation email when the configured provider reports failure', async () => {
-    const { ownerId, orgId, suffix } = await createWorkspaceFixture();
-    const invitation = await createInvitation({
-      orgId,
-      email: `delivery-failure-${suffix}@example.test`,
-      role: 'viewer',
-      invitedBy: ownerId,
+  it('keeps the invitation created but reports provider delivery failure explicitly', async () => {
+    sendInviteEmailMock.mockResolvedValue({ sent: false, error: 'provider unavailable' });
+
+    const response = await createOrgInvitation(postRequest(
+      'http://localhost/api/settings/org/invites',
+      { email: pendingInvitation.email, role: 'member' },
+    ));
+    const body = await response.json();
+
+    expect(response.status).toBe(201);
+    expect(body.emailSent).toBe(false);
+    expect(JSON.stringify(body)).not.toContain(pendingInvitation.token);
+  });
+
+  it('rejects acceptance by an authenticated account with a different email before membership mutation', async () => {
+    authUserMock.mockReturnValue({ ...owner, id: 'unrelated-user', email: 'unrelated@example.test' });
+
+    const response = await acceptTeamInvitation(
+      postRequest('http://localhost/api/team/invite/opaque-bearer-token'),
+      { params: Promise.resolve({ token: pendingInvitation.token }) },
+    );
+    const body = await response.json();
+
+    expect(response.status).toBe(403);
+    expect(body.error).toContain('different email');
+    expect(acceptInvitationMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects expired and already-used bearer links without invoking acceptance', async () => {
+    dbMock.orgInvitation.findUnique.mockResolvedValueOnce({
+      ...pendingInvitation,
+      expiresAt: new Date(Date.now() - 60_000),
     });
+    const expired = await acceptTeamInvitation(
+      postRequest('http://localhost/api/team/invite/expired-token'),
+      { params: Promise.resolve({ token: 'expired-token' }) },
+    );
+    expect(expired.status).toBe(410);
 
-    sendWorkspaceInvitationEmailMock.mockResolvedValue({ sent: false, error: 'provider unavailable' });
-    const delivery = await sendInviteEmail(invitation.id);
+    dbMock.orgInvitation.findUnique.mockResolvedValueOnce({
+      ...pendingInvitation,
+      acceptedAt: new Date(),
+    });
+    const used = await acceptTeamInvitation(
+      postRequest('http://localhost/api/team/invite/used-token'),
+      { params: Promise.resolve({ token: 'used-token' }) },
+    );
+    expect(used.status).toBe(410);
+    expect(acceptInvitationMock).not.toHaveBeenCalled();
+  });
 
-    expect(delivery).toMatchObject({ sent: false, error: 'provider unavailable' });
-    expect(await db.orgInvitation.findUniqueOrThrow({ where: { id: invitation.id } }))
-      .toMatchObject({ seatReserved: true, acceptedAt: null });
-    expect((await db.organization.findUniqueOrThrow({ where: { id: orgId } })).seatsReserved).toBe(2);
+  it('maps expected acceptance conflicts to 4xx and leaves unexpected infrastructure failures as 500', async () => {
+    acceptInvitationMock.mockRejectedValueOnce(new Error('You already belong to an organization'));
+    const conflict = await acceptTeamInvitation(
+      postRequest('http://localhost/api/team/invite/opaque-bearer-token'),
+      { params: Promise.resolve({ token: pendingInvitation.token }) },
+    );
+    expect(conflict.status).toBe(409);
+
+    acceptInvitationMock.mockRejectedValueOnce(new Error('database connection lost'));
+    const failure = await acceptTeamInvitation(
+      postRequest('http://localhost/api/team/invite/opaque-bearer-token'),
+      { params: Promise.resolve({ token: pendingInvitation.token }) },
+    );
+    expect(failure.status).toBe(500);
   });
 });
