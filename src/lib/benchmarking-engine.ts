@@ -79,11 +79,14 @@ async function getOrgMembers(orgId: string): Promise<string[]> {
 
 /** Get user's orgId */
 async function getUserOrgId(userId: string): Promise<string | null> {
-  const user = await db.user.findUnique({
-    where: { id: userId },
+  // User.orgId can be stale (for example, after a suspension or legacy
+  // membership transition). Workspace benchmark scope must come from a
+  // currently active persisted membership, never the account's cached orgId.
+  const membership = await db.orgMember.findFirst({
+    where: { userId, status: 'active' },
     select: { orgId: true },
   });
-  return user?.orgId ?? null;
+  return membership?.orgId ?? null;
 }
 
 /** Compute metrics for a set of users in the given period */
