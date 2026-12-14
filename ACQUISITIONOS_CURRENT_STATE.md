@@ -321,12 +321,3 @@ Latest GitHub implementation checkpoint on `test`: `1ddaea628fe3edd2ad7ea4219f0f
 - No local checkout, local database, environment file, production database, real email recipient, payment, or live provider was accessed or changed in this checkpoint.
 
 This is a GitHub-only status checkpoint; it is not evidence of local workspace parity or production readiness.
-
-
-## Latest GitHub-only checkpoint — 2026-12-14 (workspace API-key membership)
-
-- Latest verified GitHub `test` head: 1ca366ce57dd13dcd5bbbc3b30cdad3be34085ac.
-- Workspace-bound API-key verification now rechecks persisted active organization membership before use; two regression tests cover revoked/suspended membership denial and active membership allowance.
-- Exact-head CI run #49245619612 passed TypeScript, ESLint, complete Vitest, workspace-seat migration apply/rollback, isolated HTTP integration DB preparation, production build and GitGuardian.
-- Phase 1 remains IN PROGRESS / NOT COMPLETE. The remaining gates are recorded in docs/product/PHASE-EXECUTION-LEDGER.md. PR #160 is not merged; Phase 2 is not started.
-- GitHub-only operation: local checkout, local database, secrets, live email, payments and production systems were not accessed or changed.

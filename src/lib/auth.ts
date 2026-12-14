@@ -1007,10 +1007,35 @@ export async function getAuthUser(request: NextRequest): Promise<AuthUser | null
       });
       // SECURITY: deactivated/deleted accounts must never authenticate,
       // even with a still-valid (≤15 min) access token.
-      if (user && user.isActive && !user.deletedAt) {
-        return await mapUserToAuthUser(user);
+      if (!user || !user.isActive || user.deletedAt) return null;
+
+      const authUser = await mapUserToAuthUser(user);
+
+      // SECURITY: User.orgId and JWT claims are not proof of current workspace
+      // membership. Re-check the persisted membership on every authenticated
+      // request so suspension/deactivation takes effect immediately, including
+      // for requests carrying an otherwise valid access token.
+      if (!user.orgId) return authUser;
+
+      const membership = await db.orgMember.findFirst({
+        where: {
+          userId: user.id,
+          orgId: user.orgId,
+          status: 'active',
+        },
+        select: { role: true },
+      });
+
+      if (!membership) {
+        return { ...authUser, orgId: null };
       }
-      return null;
+
+      // Workspace permissions come from the workspace membership, not the
+      // account-level role copied into older JWTs or stored on User.
+      return {
+        ...authUser,
+        role: authUser.role === 'super_admin' ? authUser.role : membership.role,
+      };
     };
 
     if (bearerToken) {

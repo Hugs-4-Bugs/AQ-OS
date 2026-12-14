@@ -1,11 +1,11 @@
 {
   "$schema_note": "ACQUISITIONOS_CODEBASE_MANIFEST.json — integrity manifest per AGENTS.md section 6. Purpose: detect CURRENT CODE != OLD CODE before an agent continues from a stale workspace. Hashes are first-16-hex of SHA256 recorded at generation time.",
-  "generatedAtUTC": "2026-12-14T09:00:00Z",
-  "generatedByAgentSession": "Phase 1 workspace API-key membership hardening and exact-head CI",
+  "generatedAtUTC": "2026-12-14T03:03:32Z",
+  "generatedByAgentSession": "Phase 1 invitation API integration verification",
   "workspace": {
     "path": "/home/z/my-project",
     "branch": "test",
-    "headCommit": "1ca366ce57dd13dcd5bbbc3b30cdad3be34085ac",
+    "headCommit": "4b478fcad62885e56189620e123dbf4c61013ae1",
     "priorRecordedHead": "9895a0056e7997295c6a3842459f8424c52f4519",
     "direction": "FORWARD (audit + forward-only implementation; no rollback, no reset, additive schema only)",
     "headCommitSubject": "3fb6a37f-0ed8-404c-902f-206e5f382428",
@@ -459,34 +459,6 @@
     ]
   },
   "recentChanges": [
-    "tests/integration/workspace-invitation-lifecycle.test.ts — mocked Prisma/service API contract coverage; no live provider or DB claim",
-    "src/lib/api-key-service.ts — persisted active OrgMember required for workspace-bound API keys",
-    "tests/unit/api-key-service.test.ts — active membership regression tests; exact-head CI #49245619612 green"
-  ],
-  "latestVerification": {
-    "headCommit": "1ca366ce57dd13dcd5bbbc3b30cdad3be34085ac",
-    "ciRunId": 49245619612,
-    "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/49245619612",
-    "conclusion": "SUCCESS",
-    "verified": [
-      "TypeScript",
-      "ESLint",
-      "Complete Vitest suite",
-      "Workspace seat migration apply/rollback",
-      "Isolated HTTP integration DB preparation",
-      "Production build",
-      "GitGuardian"
-    ],
-    "pending": [
-      "Local Mac verification",
-      "Two-account browser acceptance",
-      "Live invitation email delivery",
-      "Complete workspace-resource tenant isolation",
-      "Audit event completeness and atomicity",
-      "Owner transfer/last-owner policy",
-      "Production migration/restore rehearsal",
-      "PostgreSQL concurrency",
-      "Live Stripe/Razorpay webhook verification"
-    ]
-  }
+    "tests/integration/workspace-invitation-lifecycle.test.ts — mocked Prisma/service API contract coverage; no live provider or DB claim"
+  ]
 }
