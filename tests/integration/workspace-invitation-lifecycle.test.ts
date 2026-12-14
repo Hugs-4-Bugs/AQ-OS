@@ -11,6 +11,7 @@ const {
   dbMock: {
     orgMember: { findFirst: vi.fn() },
     orgInvitation: { findUnique: vi.fn() },
+    $transaction: vi.fn(async (callback: (tx: unknown) => unknown) => callback({})),
   },
   authUserMock: vi.fn(),
   createInvitationMock: vi.fn(),
@@ -28,6 +29,9 @@ vi.mock('@/lib/auth', () => ({
 vi.mock('@/lib/auth-middleware', () => ({
   withAuth: async (_request: NextRequest, handler: (user: unknown) => Promise<Response>) =>
     handler(authUserMock()),
+}));
+vi.mock('@/lib/workspace-invitation-transaction', () => ({
+  expireWorkspaceInvitationIfDue: vi.fn().mockResolvedValue(true),
 }));
 vi.mock('@/lib/invite-lifecycle-service', () => ({
   createInvitation: createInvitationMock,
@@ -146,6 +150,7 @@ describe('workspace invitation API integration contracts', () => {
   });
 
   it('maps expected acceptance conflicts to 4xx and leaves unexpected infrastructure failures as 500', async () => {
+    authUserMock.mockReturnValue({ ...owner, id: 'invited-user', email: pendingInvitation.email });
     acceptInvitationMock.mockRejectedValueOnce(new Error('You already belong to an organization'));
     const conflict = await acceptTeamInvitation(
       postRequest('http://localhost/api/team/invite/opaque-bearer-token'),
