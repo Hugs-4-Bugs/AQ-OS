@@ -149,3 +149,15 @@ Copy this block into the relevant phase section and fill every field before exit
 - No live email was sent in this GitHub session. Provider delivery is automated-test-only until credentials and an explicitly approved recipient are used for a live test.
 - Review findings: P1 invitation delivery, P2 normalized duplicate-member check, and P2 acceptance 4xx mapping are implemented in source; do not resolve review threads until exact-head CI confirms the changes.
 - Phase 1 exit: **IN PROGRESS / NOT COMPLETE**. All pre-existing blockers remain: full tenant-resource isolation, audit coverage/atomicity, last-owner/owner-transfer policy, operational migration/restore rehearsal, PostgreSQL concurrency, live billing webhooks, and local Mac/two-user browser verification. Do not merge PR #160 or start Phase 2.
+
+
+### Phase 1 invitation API integration checkpoint — 2026-12-14
+
+- Exact source head: 4b478fcad62885e56189620e123dbf4c61013ae1.
+- PR #160 remains open, targets develop, and is not merged.
+- Exact-head CI run [#49202154702](https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/49202154702) completed successfully on this exact SHA: production build, TypeScript/ESLint, and complete Vitest suite all passed. The test job also passed workspace-seat migration apply/rollback checks and prepared the isolated HTTP integration database.
+- Added tests/integration/workspace-invitation-lifecycle.test.ts to exercise invitation creation/delivery contract, bearer-token non-disclosure, provider failure reporting, wrong-recipient rejection, expired/replayed link rejection, expected 4xx conflicts and unexpected 500 behavior. This suite follows repository policy and mocks Prisma/service dependencies; it is not a live-provider or real-DB acceptance test.
+- Corrected test fixtures in 4b478fc after the prior CI run exposed missing transaction mocking and an owner-email fixture that correctly triggered the wrong-recipient guard.
+- Review findings on recipient delivery, normalized duplicate-member detection, and acceptance error mapping are addressed in source and passed exact-head CI; review threads were resolved after inspection.
+- Phase 1 remains IN PROGRESS / NOT COMPLETE. No local Mac verification, two-account browser acceptance, real recipient email delivery, PostgreSQL concurrency test, production migration/restore rehearsal, live Stripe/Razorpay webhook verification, complete workspace-resource isolation audit, or exhaustive audit atomicity proof is claimed. Do not merge PR #160 or start Phase 2.
+- Next code-audit focus: complete tenant-resource route inventory and audit-event coverage/atomicity; update this ledger with evidence and exact-head CI after each forward-only change.
