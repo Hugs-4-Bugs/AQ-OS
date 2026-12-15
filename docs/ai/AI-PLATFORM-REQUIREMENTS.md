@@ -257,17 +257,11 @@ Track against issue #139 and PR #140:
 - [x] PR #140 merged after the product owner explicitly accepted live E/F and signed-in browser G as deferred acceptance tests; this does NOT mark E/F/G verified.
 - [x] Owner decision (2026-12-10): do not require Ollama, another local model, model download, or third-party installation. Use the already-integrated Z-AI Gateway as the preferred existing provider only when its existing credentials are valid. Other existing provider adapters are eligible only when credentials are already configured. No new provider account/key, paid usage, or silent fallback is authorized.
 
-Latest user-provided Ollama diagnostics (2026-12-10; Apple M1 MacBook Air; Ollama 0.13.5):
-- Server health is good: listening on 127.0.0.1:11434 and a local HEAD / request returned HTTP 200.
-- Metal reports 5.3 GiB available and Ollama enters low-VRAM mode.
-- Filesystem reports 8.6 GiB free (96% used); ~/.ollama/models reports 0 B. The public qwen2.5:3b library listing reports a 1.9 GB model, so the reported free space nominally exceeds the model size, but low disk headroom can still be a contributing risk. Disk exhaustion is not proven; no ENOSPC/disk-full error appears in the submitted output.
-- The server log records the same blob (5ee4f07cdb9b) beginning a 16-part download at 07:55:29 and again at 08:04:02. Server initialization is logged at 08:00:20 and 08:05:20, but the supplied excerpts do not contain the Ollama CLI pull output or an explicit download exception.
-- The macOS memorystatus_control Invalid argument messages originate from runningboardd. The visible SIGKILL/idle-exit records refer to other macOS services; there is no Ollama-specific Jetsam/SIGKILL record in the supplied excerpt. Therefore memory pressure has not been proven as the cause.
-- A DNS lookup failure for ollama.com appears in the app updater log on 2026-12-09. This is a clue that connectivity/DNS was intermittently unreliable, but it is not direct evidence that the model registry download failed for the same reason.
+Historical diagnostics (2026-12-10; retained for audit provenance only; **inactive and not an action plan**):
 
-Conclusion from the earlier CLI logs: a model was not installed and the download was being restarted, but the root cause was UNKNOWN from those logs. Capture the stdout/stderr and exit code from the exact `ollama pull qwen2.5:3b` command and correlate it with a live server.log tail before choosing a disk, network or process-kill remediation.
+The submitted Ollama logs and screenshots were reviewed during the original investigation. They did not establish a conclusive root cause for model download failure. That troubleshooting path is closed by the owner decision recorded above: Ollama is excluded from AcquisitionOS verification, and no further local model download, Ollama runtime repair, or third-party installation is required or authorized.
 
-Concurrency note from the same server config: `OLLAMA_NUM_PARALLEL=1` and `OLLAMA_CONTEXT_LENGTH=4096`. Ollama can accept/queue multiple requests, but this setting limits a given model to one model-level parallel request. Do not claim actual parallel inference from concurrent HTTP clients alone. Ollama's documentation explains that model-level parallelism needs sufficient memory and increases memory/context allocation; evaluate `OLLAMA_NUM_PARALLEL=2` only after a single inference succeeds, then measure memory and latency. Do not force 3 parallel requests on this 5.3 GiB Metal configuration without evidence that it fits.
+Do not execute or recommend the historical `ollama pull` or `OLLAMA_NUM_PARALLEL` experiments below. They are superseded and retained only as historical diagnostic context. Phase E must use an already-configured approved provider (prefer the existing Z-AI Gateway if its configuration is already valid), with no new credentials or unapproved paid usage.
 
 ## 14. Current known implementation boundaries
 
