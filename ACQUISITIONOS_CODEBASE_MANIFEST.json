@@ -1,7 +1,7 @@
 {
   "$schema_note": "ACQUISITIONOS_CODEBASE_MANIFEST.json — integrity manifest per AGENTS.md section 6. Purpose: detect CURRENT CODE != OLD CODE before an agent continues from a stale workspace. Hashes are first-16-hex of SHA256 recorded at generation time.",
-  "generatedAtUTC": "2026-12-14T03:03:32Z",
-  "generatedByAgentSession": "Phase 1 invitation API integration verification",
+  "generatedAtUTC": "2026-12-15T04:00:00Z",
+  "generatedByAgentSession": "Phase 1 exact-head CI and tenant audit refresh",
   "workspace": {
     "path": "/home/z/my-project",
     "branch": "test",
@@ -353,7 +353,7 @@
     }
   },
   "latestGitHubImplementation": {
-    "updatedAtUTC": "2026-12-14",
+    "updatedAtUTC": "2026-12-15",
     "branch": "test",
     "baseDevelopCommit": "f76726d76528b5dda0e238c78be7c160a4aee679",
     "phase": 1,
@@ -377,15 +377,18 @@
       "tests/unit/invitation-http-error.test.ts"
     ],
     "verification": {
-      "automatedTests": "PASS_EXACT_HEAD",
-      "typescript": "PASS",
-      "eslint": "PASS",
-      "productionBuild": "PASS",
-      "seatMigrationApplyRollback": "PASS_CI",
+      "typescript": "PASS_EXACT_HEAD",
+      "eslint": "PASS_EXACT_HEAD",
+      "fullVitest": "PASS_EXACT_HEAD",
+      "productionBuild": "PASS_EXACT_HEAD",
+      "workspaceSeatMigrationFixture": "PASS_CI_DISPOSABLE_DATABASE",
       "isolatedHttpIntegrationDbPreparation": "PASS_CI",
-      "localMac": "DEFERRED_UNTIL_CODE_COMPLETE",
-      "liveEmailAndTwoAccountBrowser": "PENDING",
-      "phaseExitCriteria": "NOT_MET"
+      "productionRestore": "PENDING",
+      "postgresConcurrency": "PENDING",
+      "realInviteEmail": "PENDING",
+      "livePaymentWebhooks": "PENDING",
+      "twoAccountBrowserAcceptance": "PENDING",
+      "localMacCheckout": "NOT_ACCESSED"
     },
     "notes": [
       "Invitation links are delivered through existing Resend/SMTP infrastructure and never returned by the delivery helper or logged.",
@@ -396,74 +399,92 @@
     ],
     "implementationSourceHead": "1ddaea628fe3edd2ad7ea4219f0f3829d38e391e",
     "lastDocumentationCheckpoint": "f90b76f0a091ddccfc9be8a1a99166d845b00be3",
-    "exactHead": "c6be8e4616a6a5b0dad0cc464d3fc438df140471",
+    "exactHead": "36c2df30357694388996cebaeeef78fd024821e1",
     "pullRequest": 160,
-    "ciRun": 49268515096,
+    "ciRun": 49294198020,
     "ciConclusion": "SUCCESS",
     "outstandingGates": [
-      "Exhaustive tenant isolation across all workspace-owned APIs/resources and service entry points",
-      "Audit event completeness and atomicity with business mutations; multi-process behavior",
-      "Explicit owner-transfer and last-owner invariant",
-      "Production-like migration and restore rehearsal",
+      "Complete tenant isolation classification/tests across workspace-owned APIs and service entry points",
+      "Audit-event completeness, transactional failure handling and multi-process sequence integrity",
+      "Explicit owner-transfer/last-owner policy and concurrent tests",
+      "Production-like additive migration/backfill and restore rehearsal",
       "PostgreSQL concurrency verification",
-      "Live Stripe/Razorpay webhook and subscription reconciliation",
-      "Real provider email delivery and two-account browser acceptance",
-      "Final requirements/schema/API documentation and traceability review"
+      "Live invitation email and payment provider reconciliation where required",
+      "Two-account browser acceptance",
+      "Final exact-head documentation/release traceability"
     ],
     "discussions": "Repository Discussions disabled; track decisions in PR #160 and issue #150",
-    "note": "Issues #151-#159 are Phase 2 through Phase 10 tracking issues, not Phase 1 subtasks. Phase 1 is tracked by #150 and PR #160."
+    "note": "GitHub-only source and CI evidence. No local Mac checkout/database/secrets or production provider/resource was accessed. Phase 2–10 are separate issues #151–#159 and not started.",
+    "audit": {
+      "tenantResourceInventory": "PARTIAL",
+      "inventoryDocument": "docs/security/PHASE1-TENANT-ISOLATION-INVENTORY.md",
+      "inventoryPr": 161,
+      "candidateApiRouteCount": 228,
+      "totalApiRouteCount": 594,
+      "auditEventAtomicity": "NOT_PROVEN",
+      "auditChainMultiInstanceSafety": "NOT_PROVEN",
+      "ownerTransferLastOwnerPolicy": "NOT_ACCEPTED"
+    },
+    "pullRequests": {
+      "phase1": 160,
+      "tenantInventory": 161,
+      "aiVerification": 149
+    }
   },
   "latestPhaseExecutionCheckpoint": {
-    "recordedAt": "2026-12-14",
+    "recordedAt": "2026-12-15",
     "repository": "Hugs-4-Bugs/AQ-OS",
     "implementationBranch": "test",
     "pullRequest": 160,
     "baseBranch": "develop",
-    "exactHead": "c6be8e4616a6a5b0dad0cc464d3fc438df140471",
-    "ciRun": 49268515096,
+    "exactHead": "36c2df30357694388996cebaeeef78fd024821e1",
+    "ciRun": 49294198020,
     "ciConclusion": "SUCCESS",
-    "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/49268515096",
+    "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/49294198020",
     "phase1": "IN_PROGRESS_NOT_COMPLETE",
     "phase2": "NOT_STARTED",
-    "localMacVerification": "DEFERRED_UNTIL_CODE_LEVEL_PHASE1_COMPLETE",
+    "inventoryPR": 161,
+    "tenantIsolationInventory": "PARTIAL",
+    "localMacVerification": "NOT_ACCESSED",
     "outstandingGates": [
-      "Exhaustive tenant isolation across all workspace-owned APIs/resources and service entry points",
-      "Audit event completeness and atomicity with business mutations; multi-process behavior",
-      "Explicit owner-transfer and last-owner invariant",
-      "Production-like migration and restore rehearsal",
+      "Complete tenant isolation classification/tests across workspace-owned APIs and service entry points",
+      "Audit-event completeness, transactional failure handling and multi-process sequence integrity",
+      "Explicit owner-transfer/last-owner policy and concurrent tests",
+      "Production-like additive migration/backfill and restore rehearsal",
       "PostgreSQL concurrency verification",
-      "Live Stripe/Razorpay webhook and subscription reconciliation",
-      "Real provider email delivery and two-account browser acceptance",
-      "Final requirements/schema/API documentation and traceability review"
+      "Live invitation email and payment provider reconciliation where required",
+      "Two-account browser acceptance",
+      "Final exact-head documentation/release traceability"
     ],
-    "note": "GitHub-only source and CI evidence; no local Mac, production DB, live email or payment provider was accessed."
+    "note": "GitHub-only source/CI verification; production database, live providers, local Mac and two-account browser not accessed."
   },
   "latestVerifiedState": {
     "phase": "Phase 1 — workspace foundations, RBAC, seats",
     "status": "IN PROGRESS — NOT COMPLETE",
-    "exactHead": "c6be8e4616a6a5b0dad0cc464d3fc438df140471",
-    "ciRun": 49268515096,
-    "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/49268515096",
+    "exactHead": "36c2df30357694388996cebaeeef78fd024821e1",
+    "ciRun": 49294198020,
+    "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/49294198020",
     "result": "success",
     "verified": [
       "Complete Vitest unit/integration suite",
-      "TypeScript",
-      "ESLint",
+      "TypeScript and ESLint",
       "Production build",
-      "Workspace seat migration apply/rollback CI check",
-      "Isolated HTTP integration DB preparation",
-      "Active-membership revalidation in central getAuthUser",
-      "Active-membership revalidation for shared lead access and workspace-bound API keys"
+      "Workspace-seat migration apply/rollback disposable test fixture",
+      "Isolated HTTP integration database preparation",
+      "Central session authentication revalidates active persisted OrgMember membership",
+      "Messaging aggregate tenant scope regression",
+      "Analytics benchmark active membership regression",
+      "Settings roster active membership regression"
     ],
     "pending": [
-      "Exhaustive tenant isolation across all workspace-owned APIs/resources and service entry points",
-      "Audit event completeness and atomicity with business mutations; multi-process behavior",
-      "Explicit owner-transfer and last-owner invariant",
-      "Production-like migration and restore rehearsal",
+      "Complete tenant isolation classification/tests across workspace-owned APIs and service entry points",
+      "Audit-event completeness, transactional failure handling and multi-process sequence integrity",
+      "Explicit owner-transfer/last-owner policy and concurrent tests",
+      "Production-like additive migration/backfill and restore rehearsal",
       "PostgreSQL concurrency verification",
-      "Live Stripe/Razorpay webhook and subscription reconciliation",
-      "Real provider email delivery and two-account browser acceptance",
-      "Final requirements/schema/API documentation and traceability review"
+      "Live invitation email and payment provider reconciliation where required",
+      "Two-account browser acceptance",
+      "Final exact-head documentation/release traceability"
     ]
   },
   "recentChanges": [
