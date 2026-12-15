@@ -102,3 +102,28 @@ Phase 1 is **in progress**, not complete. Exact source head `27e4c2b19d4d6f5c666
 | PH1-08 | Team dashboard workspace membership isolation | `src/app/api/dashboard/team-leaderboard/route.ts`; `src/app/api/dashboard/team-workload/route.ts` | `tests/unit/workspace-dashboard-authorization.test.ts`; exact-head CI #49080171301 passed | Active membership and active-member filters implemented; broader analytics/resource isolation remains pending |
 | PH1-09 | Invitation pending-state concurrency and expired-seat cleanup | `src/lib/workspace-invitation-transaction.ts`; `src/lib/invite-lifecycle-service.ts`; team/settings invitation routes | Real SQLite pending/accepted invitation and reservation tests; exact-head CI #49080171301 passed | Revoke/role-change/expiry paths hardened; full end-to-end recipient/browser and PostgreSQL race verification pending |
 | PH1-10 | Real invitation delivery, normalized duplicate prevention, and acceptance error semantics | `src/lib/workspace-invitation-email.ts`; `src/lib/invite-lifecycle-service.ts`; team/settings invite routes; `src/lib/invitation-http-error.ts` | New unit tests cover email dispatch/HTML escaping/provider failure, case/whitespace normalization, transactional duplicate rejection, and expected 4xx vs unknown 500 mapping; exact-head CI pending | Source implemented on `test` head `1ddaea6`; automated verification pending; no live email delivery or local browser verification claimed |
+
+
+## Phase 1 current evidence delta — 2026-12-15
+
+| Requirement | Exact source / evidence | Status |
+|---|---|---|
+| Workspace tenant isolation — messaging aggregates | `/api/dashboard/messaging` channel aggregate now applies the same lead ownership/workspace filter as its conversation list; regression test `tests/unit/dashboard-messaging-tenant-isolation.test.ts`; exact head CI #49294198020 | Implemented + automated CI verified on `36c2df3`; broader messaging resource coverage still requires inventory |
+| Workspace tenant isolation — benchmarks | Explicit workspace benchmark selection checks active OrgMember; implicit workspace scope and comparison set derive from active membership; test `tests/unit/analytics-benchmarks-membership.test.ts`; exact head CI #49294198020 | Implemented + automated CI verified on `36c2df3`; broader analytics route and cache coverage pending |
+| Workspace tenant isolation — settings roster | Dashboard settings require active membership and scope roster/invites to active members in the current org; test `tests/unit/dashboard-settings-membership.test.ts`; exact head CI #49294198020 | Implemented + automated CI verified on `36c2df3` |
+| Central session membership | `src/lib/auth.ts::getAuthUser` revalidates user active/deleted state and persisted active membership; workspace role comes from OrgMember | Source inspected; existing tests in exact-head suite pass; no real browser/two-session test |
+| Resource ownership inventory | [PR #161](https://github.com/Hugs-4-Bugs/AQ-OS/pull/161), `docs/security/PHASE1-TENANT-ISOLATION-INVENTORY.md` | Draft documentation PR; incomplete inventory, not accepted |
+| Audit event completeness/atomicity | `src/lib/auth.ts::logAuthEvent`, `src/lib/security/audit-chain.ts`, `AuditLog.sequence` schema and membership/invitation route write paths | Not verified / blocking. Current process-local sequencing + best-effort persistence does not establish transactional or multi-instance guarantees |
+| Owner transfer/last owner | `src/lib/workspace-access-guard.ts` protects immutable owner and prohibits self-management; no explicit transfer/succession lifecycle contract and concurrency tests found | Not implemented/accepted; policy and tests required |
+| DB migration/restore and concurrency | Exact-head CI migration fixture is disposable; seat concurrency tests use SQLite | CI fixture PASS only; production restore and PostgreSQL concurrency pending |
+| Live invite/payment acceptance | Resend/SMTP and Stripe/Razorpay service code plus mocks | Live provider delivery/webhook/reconciliation not verified |
+| Two-account browser acceptance | No local authenticated browser sessions accessed | Pending; must run in authorized local environment |
+
+### Exact-head automation evidence
+
+- Branch `test`, SHA `36c2df30357694388996cebaeeef78fd024821e1`.
+- GitHub Actions [#49294198020](https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/49294198020): all required jobs SUCCESS — TypeScript/ESLint, complete Vitest suite, production build.
+- Automated success is not a substitute for production PostgreSQL/restore, live providers, or two-user browser acceptance.
+
+Phase 1 remains **IN PROGRESS / NOT COMPLETE**. No merge or Phase 2 start until every blocking item has evidence.
+
