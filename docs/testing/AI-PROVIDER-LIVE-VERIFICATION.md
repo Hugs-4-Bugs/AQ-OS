@@ -1,41 +1,26 @@
-# AI provider live verification (local Ollama)
+# AI provider live verification
 
-This is an opt-in integration check. It is skipped during normal CI and makes no cloud-provider requests.
+> **Status: BLOCKED / OWNER-RESTRICTED — historical local Ollama procedure retired (2026-12-15).**
+>
+> The former Ollama setup and test steps below are not an active runbook. Do not install Ollama, download a local model, run `ollama pull`, change `OLLAMA_NUM_PARALLEL`, or troubleshoot a local inference runtime as part of this project continuation. The owner decision is to use only an already-configured, approved provider (prefer the existing Z-AI Gateway if its configuration is already valid), with no new credentials, provider signup, or unapproved paid usage.
+>
+> This document does not assert that a live provider is configured or verified. If no already-approved provider configuration is available in the authorized test environment, the live-provider gate remains **BLOCKED** and must be reported as such. Do not substitute mocked adapter tests for a real-provider result.
 
-## 1. Install and verify one local model
+## Approved verification path
 
-For a small local smoke-test model:
+1. Use an existing, owner-approved provider configuration already present in the authorized test environment. Do not print, copy, export, rotate, or disclose credentials in logs or test output.
+2. Confirm the configured provider/model identity and safe health/metadata status using the application's existing provider-status/configuration path. A listed model or configured endpoint is not proof of a successful completion.
+3. With explicit existing authorization and budget, run one bounded synthetic completion through the real provider adapter. Use non-sensitive synthetic input; do not invoke discovery, outreach, email, payment, credits, or customer data paths.
+4. Record the actual serving provider/model, response success/failure category, duration, request correlation ID and usage metadata only where the provider returns it. Redact secrets and user content.
+5. Verify timeout, authentication failure, rate limiting, and provider-unavailable behavior without retry storms or silent provider substitution. A fallback is permitted only where the user has explicitly enabled that policy.
+6. Mark the live-provider gate PASS only when an actual successful provider response and the associated failure-path evidence are available. Otherwise leave it BLOCKED.
 
-```bash
-ollama pull qwen2.5:3b
-ollama list
-curl -fsS http://127.0.0.1:11434/api/tags
-```
+## What ordinary CI proves
 
-The tags response must include `qwen2.5:3b`. An empty `models` array is a hard blocker, not a successful provider test.
+Normal CI covers mocked/unit adapter behavior, routing and failure semantics, graph structure, dashboard components, and the bounded integration harness. It does not prove that a real approved provider credential is valid, that a live model completed an inference, or that real parallel network calls succeeded.
 
-## 2. Run the real provider, graph, and synthesis checks
+The signed-in browser check across two distinct user sessions is a separate acceptance gate. Do not claim it from component tests.
 
-From the AQ-OS repository root:
+## Historical diagnostic record
 
-```bash
-AQOS_LIVE_PROVIDER_TESTS=1 \
-AQOS_LOCAL_MODEL=qwen2.5:3b \
-AQOS_LOCAL_ENDPOINT=http://127.0.0.1:11434/v1/chat/completions \
-OLLAMA_BASE_URL=http://127.0.0.1:11434 \
-npx vitest run tests/live/local-ai-live.test.ts
-```
-
-The test first verifies three overlapping HTTP inference requests through the real `executeAICompletion` Local adapter. It then calls the real `POST /api/agents/[id]/run` graph handler, which runs a dependency-aware agent graph (two independent agents plus a dependent agent) and cross-agent synthesis through the real Ollama HTTP adapter. The auth identity, consent decision, Prisma access, and durable invocation/activity persistence are isolated with test doubles; AI inference itself is not mocked. The test checks returned content, selected provider/model, request count, and observed network overlap.
-
-The test uses a synthetic test user ID, mocks consent approval and persistence boundaries, and does not touch the application database, credits, cloud API keys, or outreach integrations. The actual HTTP requests to Ollama are not mocked.
-
-## 3. Dashboard component interaction test
-
-Normal CI runs the React component test for the AI Providers panel:
-
-```bash
-npx vitest run tests/unit/ai-providers-panel.test.tsx
-```
-
-This covers provider state rendering, masked-key input behavior, metadata-only execution history, and saving a local model preference. It is not a substitute for a signed-in browser test across two real user sessions; that remains a separate acceptance check.
+The former local Ollama instructions are intentionally removed from the active runbook. The owner decision supersedes the previous opt-in local model procedure. Historical test descriptions or filenames may remain in source control, but must not be interpreted as approval to download models or to access unapproved provider/runtime resources.

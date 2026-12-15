@@ -10,7 +10,10 @@ Scope: GitHub branch/PR/CI metadata and repository files only. The user's Mac wo
 - No database/schema changes, database writes/deletes, .env changes, secret changes, paid provider calls, real outreach or payments were performed in these GitHub operations.
 - PR #147 merged this documentation/status refresh into develop at 686db3304169d5b727ebd12de3c15087caf3872a. Exact-head CI run 48472136962 passed: 3,668 tests passed, 6 skipped across 190 passing test files and 2 skipped; TypeScript/ESLint, production build and GitGuardian passed. Codex code review reported no major issues on head 2d56c87eaeafe5bb0ac9d9a4fdb59c017478f6a5.
 - No separate security-review receipt was recorded; GitGuardian CI passed. This was a documentation-only PR.
-- Current develop SHA at this snapshot: 686db3304169d5b727ebd12de3c15087caf3872a.
+- PR #148 merged at f76726d76528b5dda0e238c78be7c160a4aee679; exact-head CI run 48472998671 passed tests, TypeScript/lint and production build. Codex reviewed the exact head and reported no major issues. Security review was not separately completed.
+- Owner decision (2026-12-10): exclude Ollama entirely from the verification path. Do not ask for additional model downloads or third-party installations. Prefer the existing Z-AI Gateway if its existing config is valid; other existing providers are usable only if already configured. No new paid provider usage or account/key is authorized.
+- Phases E/F/G remain pending: E must use at least three concurrent real inference calls through the configured existing provider; F must execute the authenticated app graph and synthesis path; G must verify isolation with two authenticated users. A raw SDK probe is not sufficient proof.
+- Current develop SHA at this snapshot: f76726d76528b5dda0e238c78be7c160a4aee679.
 
 ## Historical GitHub Repository Audit Addendum (superseded snapshot)
 
