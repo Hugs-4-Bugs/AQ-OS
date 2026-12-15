@@ -1,15 +1,18 @@
-## Phase 1 GitHub checkpoint — 2026-12-14 (exact test branch head)
+## Phase 1 GitHub checkpoint — 2026-12-15 (exact test branch head)
 
-- Branch: `test`; exact head: `c6be8e4616a6a5b0dad0cc464d3fc438df140471`.
+- Branch: `test`; exact head: `36c2df30357694388996cebaeeef78fd024821e1`.
 - PR: #160 → `develop`, OPEN and DRAFT; intentionally not merged.
-- Exact-head CI: run #49268515096 PASSED on this SHA. Unit/integration suite, TypeScript/ESLint and production build passed; seat migration apply/rollback and isolated HTTP integration DB preparation passed in the test job.
-- Verified code additions since earlier checkpoint: active-membership enforcement for shared leads, workspace-bound API keys and central `getAuthUser()`; persisted membership role is authoritative for workspace requests (global `super_admin` preserved).
-- Earlier implementation checkpoints remain: organization creator ownership; transactional seats/invitation lifecycle; invitation delivery contract and recipient validation; bearer token non-disclosure; expected invitation error mapping.
-- CI scope is automated tests/build only. It does NOT prove live email delivery, real two-account browser flows, production restore, PostgreSQL concurrency or payment-provider reconciliation.
+- Exact-head CI: [run #49294198020](https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/49294198020) PASSED on this SHA. All three jobs succeeded: TypeScript + ESLint, complete Vitest unit/integration suite (including workspace-seat migration apply/rollback fixture and isolated HTTP integration database preparation), and production build.
+- Verified tenant fixes accumulated on this exact head: messaging channel aggregates scoped by authenticated lead ownership/workspace; benchmark explicit/implicit workspace resolution requires persisted active membership; settings dashboard returns the roster/invitations only to an active member and scopes to active same-org members.
+- Existing controls retained: creator-owned organization creation; transactional seat/invitation lifecycle; recipient bearer-token non-disclosure; expected invitation acceptance 4xx mapping; central `getAuthUser()` revalidates active persisted workspace membership on every session-authenticated request and sources workspace role from membership.
+- New audit work: PR #161 adds a documented resource-ownership inventory on `feat/phase1-tenant-audit-hardening` (draft, targets `test`; not merged). It records the current source baseline and unclosed route/policy work. See [PR #161](https://github.com/Hugs-4-Bugs/AQ-OS/pull/161).
+- CI scope is automated tests/build only. It does NOT prove live email delivery, real two-account browser flows, production restore, PostgreSQL concurrency, payment-provider reconciliation, or real provider inference.
 - Phase 1 status: **IN PROGRESS / NOT COMPLETE**. Phase 2: **NOT STARTED**.
-- Outstanding acceptance: exhaustive tenant isolation across all workspace-owned APIs/resources and service entry points; audit completeness/atomicity and multi-process behavior; explicit owner-transfer/last-owner policy; production-like migration/restore rehearsal; PostgreSQL concurrency; live Stripe/Razorpay webhook/subscription reconciliation; real provider email and two-account browser acceptance; final docs/traceability review.
-- GitHub collaboration: repository Discussions are disabled. Use PR #160 and issue #150 for decision/evidence tracking unless an authorized owner enables Discussions.
-- No local Mac checkout, local DB, .env/secrets, live email, payments or production system was accessed or modified. Local testing remains intentionally deferred until code-level work is complete.
+- Outstanding acceptance: exhaustive tenant isolation across all workspace-owned APIs/resources and direct service entry points; audit completeness/atomicity and multi-process behavior; explicit owner-transfer/last-owner policy; production-like migration/restore rehearsal; PostgreSQL concurrency; live Stripe/Razorpay webhook/subscription reconciliation where required; real recipient email and two-account browser acceptance; final docs/traceability review.
+- GitHub collaboration: repository Discussions are disabled. Use PR #160 and issue #150 for decisions/evidence unless an authorized owner enables Discussions.
+- No local Mac checkout, local DB, .env/secrets, live email, payments or production system was accessed or modified. Local testing remains deferred until code-level Phase 1 work is complete.
+
+# ACQUISITIONOS_CURRENT_STATE.md — Historical Local-Workspace Checkpoint + GitHub Audit
 
 # ACQUISITIONOS_CURRENT_STATE.md — Historical Local-Workspace Checkpoint + GitHub Audit
 
