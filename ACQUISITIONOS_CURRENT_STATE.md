@@ -1,3 +1,19 @@
+## Phase 1 GitHub checkpoint — 2026-12-15 (exact test branch head)
+
+- Branch: `test`; exact head: `36c2df30357694388996cebaeeef78fd024821e1`.
+- PR: #160 → `develop`, OPEN and DRAFT; intentionally not merged.
+- Exact-head CI: [run #49294198020](https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/49294198020) PASSED on this SHA. All three jobs succeeded: TypeScript + ESLint, complete Vitest unit/integration suite (including workspace-seat migration apply/rollback fixture and isolated HTTP integration database preparation), and production build.
+- Verified tenant fixes accumulated on this exact head: messaging channel aggregates scoped by authenticated lead ownership/workspace; benchmark explicit/implicit workspace resolution requires persisted active membership; settings dashboard returns the roster/invitations only to an active member and scopes to active same-org members.
+- Existing controls retained: creator-owned organization creation; transactional seat/invitation lifecycle; recipient bearer-token non-disclosure; expected invitation acceptance 4xx mapping; central `getAuthUser()` revalidates active persisted workspace membership on every session-authenticated request and sources workspace role from membership.
+- New audit work: PR #161 adds a documented resource-ownership inventory on `feat/phase1-tenant-audit-hardening` (draft, targets `test`; not merged). It records the current source baseline and unclosed route/policy work. See [PR #161](https://github.com/Hugs-4-Bugs/AQ-OS/pull/161).
+- CI scope is automated tests/build only. It does NOT prove live email delivery, real two-account browser flows, production restore, PostgreSQL concurrency, payment-provider reconciliation, or real provider inference.
+- Phase 1 status: **IN PROGRESS / NOT COMPLETE**. Phase 2: **NOT STARTED**.
+- Outstanding acceptance: exhaustive tenant isolation across all workspace-owned APIs/resources and direct service entry points; audit completeness/atomicity and multi-process behavior; explicit owner-transfer/last-owner policy; production-like migration/restore rehearsal; PostgreSQL concurrency; live Stripe/Razorpay webhook/subscription reconciliation where required; real recipient email and two-account browser acceptance; final docs/traceability review.
+- GitHub collaboration: repository Discussions are disabled. Use PR #160 and issue #150 for decisions/evidence unless an authorized owner enables Discussions.
+- No local Mac checkout, local DB, .env/secrets, live email, payments or production system was accessed or modified. Local testing remains deferred until code-level Phase 1 work is complete.
+
+# ACQUISITIONOS_CURRENT_STATE.md — Historical Local-Workspace Checkpoint + GitHub Audit
+
 # ACQUISITIONOS_CURRENT_STATE.md — Historical Local-Workspace Checkpoint + GitHub Audit
 
 ## Latest GitHub-only status update — 2026-12-10 (post-merge)
@@ -192,3 +208,132 @@ Forward-only implementation on top of the verified codebase (no rollback, no res
 - Selector choice persists client-side (localStorage); discovery effective context IS persisted server-side on DiscoveryJob.contextJson.
 - Two parallel workflow engines remain (engine vs executor) — drift risk documented; not merged (risk control).
 - Remote git backup (safety branch `acquisitionos-current-state-2026-10-04` @ f0ee0a2) is armed locally but push blocked by missing GitHub credentials.
+
+
+---
+
+## GitHub implementation update — Phase 1 first slice (2026-12-10)
+
+- Implementation branch: `test`, created from `develop` SHA `f76726d76528b5dda0e238c78be7c160a4aee679`.
+- Existing `feat/acquisitionos-platform-hardening` remains untouched and separate.
+- Non-negotiable GitHub-first, single-checkout branch/test/merge/deploy workflow is recorded in `AGENTS.md` §47 and `docs/engineering/DEVELOPMENT-WORKFLOW.md`.
+- Phase tracking issues created: #150–#159 (one per roadmap phase).
+- Phase 1 source changes on `test`: additive workspace seat fields and membership lifecycle status; migration backfills existing seat usage; plan-derived initial seat limits on both organization creation routes; atomic seat reservation for invite creation; reservation claim on acceptance; release on expiry/revocation/member deactivation; status transitions; conditional user workspace claim; invitation-list token redaction; active workspace seat usage now includes pending invites.
+- Regression test added for safe invitation serialization: `tests/unit/workspace-invitation-presenter.test.ts`.
+- No local Mac files, database, .env, runtime scheduler DB, or bytecode were changed by GitHub operations.
+- Verification state: **source committed on test; tests not executed; migration not applied locally; GitHub Actions run not yet present for current head; Phase 1 not complete**.
+- Known remaining Phase 1 work: inspect every org/team/invite API path for policy consistency; add transaction/integration tests for seat races and membership transitions; reconcile workspace subscription ownership and downgrade semantics; audit all workspace-scoped resources and data export/deletion; run local migration/tests and exact-head CI.
+
+
+
+### Latest Phase 1 checkpoint
+- Current `test` head after follow-up hardening and manifest update: `a8158159dc96ff9e09f09ef2dd9a71383bb08139`.
+- The immediately preceding implementation source head was `64ac3041695ad2a0a859394e8af03b483ef0c652`.
+- No Actions run is associated with the latest head yet. The safe invitation presenter test is added but not executed.
+- Phase 1 remains **IN PROGRESS / NOT VERIFIED**. Do not pull this branch into the local Mac checkout until the user explicitly asks for the first local verification pass.
+
+
+---
+
+## UPDATE 2026-12-11 — Phase 1 workspace security and verification checkpoint
+
+The historical sections above describe earlier product snapshots. For the current Phase 1 implementation, use the exact branch/head and evidence below rather than the older 2026-10-04 test summary.
+
+### Current branch and verification
+
+- Branch: `test`
+- Exact source head: `563cc2d97e353ad11a3b4d3116a30d1cabb2693c`
+- PR #160: draft, not merged: https://github.com/Hugs-4-Bugs/AQ-OS/pull/160
+- Exact-head CI run #48722540627: **SUCCESS**: https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/48722540627
+- Passed: TypeScript, ESLint, production build, complete Vitest suite, migration fixture apply/rollback, GitGuardian.
+- Local Mac checkout and production database were not accessed or changed by the GitHub operations.
+
+### Phase 1 implementation added or hardened
+
+1. Active persisted membership is required for workspace/team reads.
+2. Admin/owner membership is revalidated and conditionally written inside protected transactions to serialize against concurrent demotion/deactivation.
+3. Invitation creation, revocation, role changes and member lifecycle mutations use transactional authorization.
+4. Seat reservation is centralized in `src/lib/workspace-seat-service.ts`. The atomic update checks both the expected seat limit and current reservation count, rejecting stale reads after plan changes.
+5. Workspace seat limits synchronize with the owner's effective subscription plan on payment activation, scheduled plan changes, trial expiry, refunds and subscription expiry. Existing active members and already-reserved invitations are grandfathered; new reservations/reactivations must fit the current cap.
+6. Invitation bearer tokens are omitted from general API responses, including create, accept and role-change responses.
+7. Legacy invitation creation accepts only `admin`, `member`, or `viewer`; acceptance rejects older invitations containing an invalid privileged role.
+8. Owner and self-membership protections are rechecked inside member mutation transactions.
+9. Actor-attributed audit events cover invitation creation, acceptance, resend, revocation, role changes, member updates and deactivation.
+
+### Verification evidence
+
+- `tests/integration/workspace-seat-and-tenant-isolation.test.ts` uses a unique temporary SQLite database and proves:
+  - only one concurrent reservation consumes the final seat;
+  - a stale seat-limit read cannot reserve after a downgrade;
+  - an admin in Workspace B cannot authorize Workspace A.
+- `scripts/verify-workspace-seat-migration.sh` applies the committed migration SQL to a disposable pre-migration fixture, verifies plan/seat backfills and tests reverse-schema rollback while preserving original rows.
+- Full Vitest suite and all CI jobs passed on the exact source head above.
+
+### Remaining Phase 1 blockers
+
+- Full tenant isolation review across every workspace-scoped resource, API key, export, analytics and file route is not complete.
+- Membership transition and seat-counter invariant coverage is not exhaustive.
+- Audit events are emitted after mutations in several routes; atomic audit/business-transaction guarantees are not yet proven everywhere.
+- Migration fixture success is not a production migration rehearsal or restore drill.
+- SQLite concurrency tests do not prove PostgreSQL concurrency behavior.
+- Local Mac branch checkout, local migration rehearsal and signed-in two-user browser verification remain pending.
+
+**Phase 1 remains IN PROGRESS. Phase 2 must not start. PR #160 must not be merged until the remaining gates are explicitly accepted.**
+
+
+## UPDATE 2026-12-13 — Phase 1 local-verification handoff
+
+**Remote source branch:** `test`  
+**Exact source head:** `27e4c2b19d4d6f5c666beb248bad807798323009`  
+**PR:** #160, open/draft, `test` → `develop`, not merged.  
+**Exact-head CI:** run #49080171301 passed TypeScript/lint, complete unit/integration suite, production build and GitGuardian.
+
+### Implementation included at this checkpoint
+
+- Persisted active workspace membership guards for workspace reads and active owner/admin transactional guards for protected writes.
+- Branding and white-label writes pass the same transaction client used by authorization; reads require active membership.
+- Owner/self-management protection; membership transitions use a conditional old-state claim and couple seat accounting and the user's `orgId` pointer in one transaction.
+- Atomic seat reservation, invariant-checked release, owner-plan seat-cap synchronization and grandfathering policy for existing users/invitations.
+- Invitation recipient email/verification guard, safe invitation response projection, legacy role allowlist, pending-only revoke/role changes and expiry-seat cleanup.
+- Team leaderboard/workload endpoints use active workspace membership and active member sets.
+- Audit events added for reviewed invitation/member lifecycle paths and legacy organization/invitation creation paths.
+- Unit and real-SQLite integration coverage for seat races, workspace admin isolation, settings authorization, invitation state races and member transitions.
+
+### Not complete / must not be represented as production-ready
+
+- Full tenant isolation across every workspace-owned resource/API, including API keys, analytics, exports, files and all remaining org-scoped queries.
+- Audit completeness and atomicity: several events are still written after the business transaction through a best-effort writer.
+- Explicit owner-transfer and last-owner invariant policy/tests.
+- Operational migration/restore rehearsal against a backed-up local/staging copy; CI migration fixture is not a production rehearsal.
+- PostgreSQL concurrency behavior; current real DB integration uses SQLite.
+- Live Stripe/Razorpay webhook and subscription reconciliation verification.
+- Local Mac migration/app startup and signed-in two-user browser verification.
+
+**Phase 1 remains IN PROGRESS. Phase 2 remains NOT STARTED.** Use a separate local branch tracking `origin/test` for the first local verification pass. Do not merge PR #160 into develop yet, do not reset/clean the repository, and do not pop the existing stashes.
+
+
+## 2026-12-13 — Phase 1 invitation-flow forward implementation
+
+Latest GitHub implementation checkpoint on `test`: `1ddaea628fe3edd2ad7ea4219f0f3829d38e391e` (documentation updates follow this source checkpoint).
+
+- Added `src/lib/workspace-invitation-email.ts`, using the existing `src/lib/email.ts` Resend → SMTP provider chain and `getAppUrl()`; recipient-only invitation email includes the existing `/invite/accept?token=...` URL. Dynamic HTML content is escaped. The token/link is not logged or returned by the delivery helper.
+- Updated `sendInviteEmail()` to load organization/inviter context and call the real email service. Provider failure is returned as `sent: false`; callers do not claim successful delivery.
+- All three invitation creation endpoints (`/api/team`, `/api/settings/team/invite`, `/api/settings/org/invites`) now dispatch the invitation email. They preserve HTTP 201 for the already-created invitation and include `emailSent` so clients can distinguish creation from delivery. Resend reports provider failure as HTTP 502.
+- Centralized email normalization in `invitation-recipient-guard.ts`. Member and pending-invite duplicate checks compare normalized values inside seat-reservation transactions, including legacy mixed-case rows.
+- Added `src/lib/invitation-http-error.ts` so expected invitation acceptance rejections map to client errors while unknown infrastructure errors remain server errors.
+- Added unit tests for email delivery and escaping, email normalization, transactional duplicate checks, and HTTP error mapping.
+- Exact-head CI run #49144393514 was pending at this checkpoint. Automated tests, typecheck/lint, build, and CI are therefore **PENDING**, not passed. No live email, production, or local Mac verification was performed.
+- Phase 1 remains **IN PROGRESS / NOT COMPLETE**. PR #160 remains unmerged. Existing tenant-isolation, audit atomicity, owner-transfer, migration/restore, PostgreSQL, live billing and local browser gates remain open.
+
+
+## Latest GitHub-only checkpoint — 2026-12-14 03:03 UTC
+
+- Canonical implementation branch: test; exact head: 4b478fcad62885e56189620e123dbf4c61013ae1.
+- PR #160 remains open and unmerged, targeting develop.
+- Exact-head CI run #49202154702 passed all three jobs: complete Vitest suite (including isolated HTTP integration DB preparation and workspace-seat migration apply/rollback checks), TypeScript/ESLint, and production build.
+- Invitation API contract coverage was expanded in tests/integration/workspace-invitation-lifecycle.test.ts; tests use mocked Prisma/service dependencies per AGENTS.md and do not prove live email or real-database behavior.
+- Three prior inline review findings (email delivery, normalized membership matching, expected acceptance 4xx mapping) are fixed in the current source and their review threads were resolved after exact-head CI passed.
+- Phase 1 remains IN PROGRESS — NOT COMPLETE. Full workspace-resource tenant isolation, audit completeness/atomicity, owner-transfer/last-owner policy, production migration/restore rehearsal, PostgreSQL concurrency, live billing webhooks, and local Mac/two-account browser verification remain outstanding.
+- No local checkout, local database, environment file, production database, real email recipient, payment, or live provider was accessed or changed in this checkpoint.
+
+This is a GitHub-only status checkpoint; it is not evidence of local workspace parity or production readiness.

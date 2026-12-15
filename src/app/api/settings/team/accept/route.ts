@@ -5,6 +5,8 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { assertInvitationRecipient } from '@/lib/invitation-recipient-guard';
+import { expireWorkspaceInvitationIfDue } from '@/lib/workspace-invitation-transaction';
 import { requireAuth, logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
 
 // POST /api/settings/team/accept - Accept team invitation
@@ -30,28 +32,42 @@ export async function POST(request: NextRequest) {
     if (!invitation) {
       return NextResponse.json({ error: 'Invitation not found' }, { status: 404 });
     }
+    if (!['admin', 'member', 'viewer'].includes(invitation.role)) {
+      return NextResponse.json({ error: 'Invitation contains an invalid workspace role' }, { status: 409 });
+    }
 
-    // Check if already accepted
+    // The epoch acceptedAt sentinel represents an expired invitation.
+    if (invitation.acceptedAt?.getTime() === 0) {
+      return NextResponse.json({ error: 'Invitation has expired' }, { status: 400 });
+    }
     if (invitation.acceptedAt) {
       return NextResponse.json({ error: 'Invitation has already been accepted' }, { status: 400 });
     }
 
-    // Check if expired
-    if (invitation.expiresAt < new Date()) {
+    if (invitation.expiresAt <= new Date()) {
+      await db.$transaction((tx) => expireWorkspaceInvitationIfDue(tx, invitation.id, invitation.orgId));
       return NextResponse.json({ error: 'Invitation has expired' }, { status: 400 });
     }
 
-    // Verify the user's email matches the invitation
-    if (user.email.toLowerCase() !== invitation.email.toLowerCase()) {
+    // Verify the authenticated account owns the invited address and has
+    // completed email verification before consuming the invitation.
+    const acceptingUser = await db.user.findUnique({
+      where: { id: user.id },
+      select: { email: true, emailVerified: true },
+    });
+    try {
+      assertInvitationRecipient(acceptingUser, invitation.email);
+    } catch {
       return NextResponse.json(
-        { error: 'This invitation is not for your email address' },
+        { error: 'The signed-in account must have a verified email matching the invitation recipient' },
         { status: 403 }
       );
     }
 
+
     // Check if user already in an org
     const existingMembership = await db.orgMember.findFirst({
-      where: { userId: user.id },
+      where: { userId: user.id, status: 'active' },
     });
 
     if (existingMembership) {
@@ -61,28 +77,66 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Accept invitation in a transaction
+    // Accept the invitation and consume its existing seat reservation in
+    // one transaction. A conditional update prevents replay/concurrent
+    // acceptance from creating duplicate memberships.
     const result = await db.$transaction(async (tx) => {
-      // Mark invitation as accepted
-      await tx.orgInvitation.update({
-        where: { id: invitation.id },
-        data: { acceptedAt: new Date() },
-      });
-
-      // Add user to org
-      await tx.orgMember.create({
-        data: {
-          orgId: invitation.orgId,
-          userId: user.id,
-          role: invitation.role,
-        },
-      });
-
-      // Update user's orgId
-      await tx.user.update({
+      // Re-check verification inside the acceptance transaction so a change
+      // to account verification cannot race the membership/seat mutation.
+      const transactionUser = await tx.user.findUnique({
         where: { id: user.id },
+        select: { email: true, emailVerified: true },
+      });
+      assertInvitationRecipient(transactionUser, invitation.email);
+
+      const activeMembership = await tx.orgMember.findFirst({
+        where: { userId: user.id, status: 'active' },
+        select: { id: true },
+      });
+      if (activeMembership) throw new Error('USER_ALREADY_IN_WORKSPACE');
+
+      const claimed = await tx.orgInvitation.updateMany({
+        where: {
+          id: invitation.id,
+          acceptedAt: null,
+          expiresAt: { gt: new Date() },
+          seatReserved: true,
+        },
+        data: { acceptedAt: new Date(), seatReserved: false },
+      });
+      if (claimed.count !== 1) {
+        throw new Error('INVITATION_NO_LONGER_ACCEPTABLE');
+      }
+
+      const priorMembership = await tx.orgMember.findUnique({
+        where: { orgId_userId: { orgId: invitation.orgId, userId: user.id } },
+      });
+      if (priorMembership) {
+        if (priorMembership.status !== 'deactivated') {
+          throw new Error('MEMBERSHIP_ALREADY_ACTIVE');
+        }
+        await tx.orgMember.update({
+          where: { id: priorMembership.id },
+          data: { role: invitation.role, status: 'active', joinedAt: new Date() },
+        });
+      } else {
+        await tx.orgMember.create({
+          data: {
+            orgId: invitation.orgId,
+            userId: user.id,
+            role: invitation.role,
+            status: 'active',
+          },
+        });
+      }
+
+      // Conditional user-row claim prevents two concurrent accepts from
+      // attaching one identity to different workspaces.
+      const workspaceClaim = await tx.user.updateMany({
+        where: { id: user.id, OR: [{ orgId: null }, { orgId: invitation.orgId }] },
         data: { orgId: invitation.orgId },
       });
+      if (workspaceClaim.count !== 1) throw new Error('USER_ALREADY_IN_WORKSPACE');
 
       return invitation.organization;
     });
@@ -108,6 +162,15 @@ export async function POST(request: NextRequest) {
       role: invitation.role,
     });
   } catch (error) {
+    if (error instanceof Error && error.message === 'USER_ALREADY_IN_WORKSPACE') {
+      return NextResponse.json({ error: 'This account already belongs to another workspace' }, { status: 409 });
+    }
+    if (error instanceof Error && error.message === 'MEMBERSHIP_ALREADY_ACTIVE') {
+      return NextResponse.json({ error: 'This account already has an active workspace membership' }, { status: 409 });
+    }
+    if (error instanceof Error && error.message === 'INVITATION_NO_LONGER_ACCEPTABLE') {
+      return NextResponse.json({ error: 'Invitation is no longer valid or its seat reservation was released' }, { status: 409 });
+    }
     if (error instanceof Error && 'statusCode' in error) {
       return NextResponse.json({ error: error.message }, { status: (error as { statusCode: number }).statusCode });
     }

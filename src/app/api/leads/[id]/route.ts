@@ -9,6 +9,25 @@ import { db } from '@/lib/db';
 import { logAuditEvent } from '@/lib/lead-audit';
 import { STAGE_ORDER, type LeadStage } from '@/lib/types';
 
+/**
+ * Org-shared lead access must follow the live membership lifecycle, not only
+ * the orgId cached in an access token. Suspended/deactivated members may
+ * retain an otherwise-valid JWT until expiry.
+ */
+async function hasActiveSharedWorkspaceMembership(
+  userId: string,
+  userOrgId: string | null,
+  resourceOrgId: string | null,
+): Promise<boolean> {
+  if (!userOrgId || !resourceOrgId || userOrgId !== resourceOrgId) return false;
+  const membership = await db.orgMember.findFirst({
+    where: { userId, orgId: resourceOrgId, status: 'active' },
+    select: { id: true },
+  });
+  return !!membership;
+}
+
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -50,7 +69,7 @@ export async function GET(
       // lead that had no org — a cross-tenant leak.
       const canAccessLead =
         lead.userId === user.id ||
-        (!!user.orgId && !!lead.orgId && lead.orgId === user.orgId);
+        await hasActiveSharedWorkspaceMembership(user.id, user.orgId, lead.orgId);
       if (!canAccessLead) {
         return NextResponse.json({ error: 'Not authorized' }, { status: 403 });
       }
@@ -81,7 +100,7 @@ export async function PUT(
       // (both orgIds must be non-null and equal; never fail open).
       const canUpdateLead =
         existing.userId === user.id ||
-        (!!user.orgId && !!existing.orgId && existing.orgId === user.orgId);
+        await hasActiveSharedWorkspaceMembership(user.id, user.orgId, existing.orgId);
       if (!canUpdateLead) {
         return NextResponse.json({ error: 'Not authorized' }, { status: 403 });
       }
@@ -210,7 +229,7 @@ export async function DELETE(
       // (both orgIds must be non-null and equal; never fail open).
       const canDeleteLead =
         lead.userId === user.id ||
-        (!!user.orgId && !!lead.orgId && lead.orgId === user.orgId);
+        await hasActiveSharedWorkspaceMembership(user.id, user.orgId, lead.orgId);
       if (!canDeleteLead) {
         return NextResponse.json({ error: 'Not authorized' }, { status: 403 });
       }

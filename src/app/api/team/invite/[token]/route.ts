@@ -7,6 +7,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
+import { acceptInvitation } from '@/lib/invite-lifecycle-service';
+import { logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
+import { expireWorkspaceInvitationIfDue } from '@/lib/workspace-invitation-transaction';
+import { getInvitationAcceptanceHttpError } from '@/lib/invitation-http-error';
 
 /** GET /api/team/invite/[token] — Get invitation details (public) */
 export async function GET(
@@ -42,6 +46,9 @@ export async function GET(
       );
     }
 
+    if (invitation.acceptedAt?.getTime() === 0) {
+      return NextResponse.json({ error: 'Invitation has expired', expired: true }, { status: 410 });
+    }
     if (invitation.acceptedAt) {
       return NextResponse.json(
         { error: 'Invitation has already been accepted', alreadyAccepted: true },
@@ -49,7 +56,8 @@ export async function GET(
       );
     }
 
-    if (invitation.expiresAt < new Date()) {
+    if (invitation.expiresAt <= new Date()) {
+      await db.$transaction((tx) => expireWorkspaceInvitationIfDue(tx, invitation.id, invitation.orgId));
       return NextResponse.json(
         { error: 'Invitation has expired', expired: true },
         { status: 410 }
@@ -96,6 +104,9 @@ export async function POST(
         );
       }
 
+      if (invitation.acceptedAt?.getTime() === 0) {
+        return NextResponse.json({ error: 'Invitation has expired' }, { status: 410 });
+      }
       if (invitation.acceptedAt) {
         return NextResponse.json(
           { error: 'Invitation has already been accepted' },
@@ -103,7 +114,8 @@ export async function POST(
         );
       }
 
-      if (invitation.expiresAt < new Date()) {
+      if (invitation.expiresAt <= new Date()) {
+        await db.$transaction((tx) => expireWorkspaceInvitationIfDue(tx, invitation.id, invitation.orgId));
         return NextResponse.json(
           { error: 'Invitation has expired' },
           { status: 410 }
@@ -123,43 +135,10 @@ export async function POST(
         );
       }
 
-      // Check if user is already a member
-      const existingMember = await db.orgMember.findFirst({
-        where: { orgId: invitation.orgId, userId: user.id },
-      });
-
-      if (existingMember) {
-        // Mark invitation as accepted anyway
-        await db.orgInvitation.update({
-          where: { id: invitation.id },
-          data: { acceptedAt: new Date() },
-        });
-
-        return NextResponse.json(
-          { error: 'You are already a member of this organization' },
-          { status: 409 }
-        );
-      }
-
-      // Create the membership and mark invitation as accepted in a transaction
-      await db.$transaction([
-        db.orgMember.create({
-          data: {
-            orgId: invitation.orgId,
-            userId: user.id,
-            role: invitation.role,
-          },
-        }),
-        db.orgInvitation.update({
-          where: { id: invitation.id },
-          data: { acceptedAt: new Date() },
-        }),
-        // Update user's orgId
-        db.user.update({
-          where: { id: user.id },
-          data: { orgId: invitation.orgId },
-        }),
-      ]);
+      // Use the shared acceptance service so all invitation entry points
+      // enforce the same email, seat-reservation, replay and membership rules.
+      await acceptInvitation(token, user.id);
+      await logAuthEvent({ userId: user.id, action: 'workspace_invitation_accepted', details: JSON.stringify({ orgId: invitation.orgId, invitationId: invitation.id }), ipAddress: getClientIp(request), userAgent: getUserAgent(request), resource: 'org_invitation', resourceId: invitation.id });
 
       return NextResponse.json({
         message: 'Invitation accepted successfully',
@@ -167,6 +146,10 @@ export async function POST(
         role: invitation.role,
       });
     } catch (error) {
+      const mappedError = getInvitationAcceptanceHttpError(error);
+      if (mappedError) {
+        return NextResponse.json({ error: mappedError.message }, { status: mappedError.status });
+      }
       console.error('Error accepting invitation:', error);
       return NextResponse.json(
         { error: 'Failed to accept invitation' },

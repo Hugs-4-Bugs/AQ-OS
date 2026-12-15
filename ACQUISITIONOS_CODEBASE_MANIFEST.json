@@ -1,15 +1,16 @@
 {
   "$schema_note": "ACQUISITIONOS_CODEBASE_MANIFEST.json — integrity manifest per AGENTS.md section 6. Purpose: detect CURRENT CODE != OLD CODE before an agent continues from a stale workspace. Hashes are first-16-hex of SHA256 recorded at generation time.",
-  "generatedAtUTC": "2026-10-04T06:29:54Z",
-  "generatedByAgentSession": "product-requirements-audit session (credit idempotency fix + discovery resume + assistant durable history + business profiles end-to-end + workflow scheduler/timezone/approval + signup 50 + hardening)",
+  "generatedAtUTC": "2026-12-15T04:00:00Z",
+  "generatedByAgentSession": "Phase 1 exact-head CI and tenant audit refresh",
   "workspace": {
     "path": "/home/z/my-project",
-    "branch": "main",
-    "headCommit": "51fdcff5c8f67a19fdf7d9094ac547c04abfb9ce (pre-task; implementation done on top as uncommitted forward work)",
+    "branch": "test",
+    "headCommit": "4b478fcad62885e56189620e123dbf4c61013ae1",
     "priorRecordedHead": "9895a0056e7997295c6a3842459f8424c52f4519",
     "direction": "FORWARD (audit + forward-only implementation; no rollback, no reset, additive schema only)",
     "headCommitSubject": "3fb6a37f-0ed8-404c-902f-206e5f382428",
-    "headCommitDateUTC": "2026-10-04T01:15:08Z"
+    "headCommitDateUTC": "2026-10-04T01:15:08Z",
+    "sourceOfTruth": "GitHub test branch; local checkout not inspected"
   },
   "implementationMilestone": "AUDIT+IMPLEMENT: deductCredits/refundCredits idempotency write-path fixed; discovery resume-on-navigation (discovery-resume.ts + mount re-attach + poll failure cutoff); assistant durable conversation store (assistant-conversation-store.ts + restore + regenerate guard); Business Profiles end-to-end (BusinessProfile model additive, business_profiles entitlement free=1/starter=1/pro=3/elite=7, /api/business-profiles CRUD, settings section, discover profile-mode, workflow profileId association); workflow scheduler wired (/api/cron/workflow-scheduler + timezone-aware catch-up + stuck-run recovery + execute/duplicate entitlement + requiresApproval human-approval gate + starter limits); signup EXACTLY 50 credits + signup_reward ledger + onboarding +25 removed; personal context in workflow ai_outreach/outreach-sender/lead-outreach/sales-assistant; anti-fabrication prompt hardening; robots.txt compliance; prompt-injection sanitization; phone validation on leads API; gmail send lead-ownership; sequence AI sends draft-by-default; AI no longer auto-marks closed_lost; batch-research repaired against current schema",
   "criticalFeatureMarkers": {
@@ -350,5 +351,143 @@
       "modelDownload": "USER_DECLINED_FURTHER_MODEL_DOWNLOADS",
       "liveInference": "NOT_VERIFIED"
     }
-  }
+  },
+  "latestGitHubImplementation": {
+    "updatedAtUTC": "2026-12-15",
+    "branch": "test",
+    "baseDevelopCommit": "f76726d76528b5dda0e238c78be7c160a4aee679",
+    "phase": 1,
+    "status": "IN_PROGRESS_NOT_ACCEPTED",
+    "trackingIssues": [
+      150
+    ],
+    "implementationFiles": [
+      "src/lib/workspace-invitation-email.ts",
+      "src/lib/invite-lifecycle-service.ts",
+      "src/lib/invitation-recipient-guard.ts",
+      "src/lib/invitation-http-error.ts",
+      "src/app/api/team/route.ts",
+      "src/app/api/settings/team/invite/route.ts",
+      "src/app/api/settings/org/invites/route.ts",
+      "src/app/api/settings/org/invites/[id]/route.ts",
+      "src/app/api/team/invite/[token]/route.ts",
+      "tests/unit/workspace-invitation-email.test.ts",
+      "tests/unit/invitation-email-normalization.test.ts",
+      "tests/unit/invite-lifecycle-normalization.test.ts",
+      "tests/unit/invitation-http-error.test.ts"
+    ],
+    "verification": {
+      "typescript": "PASS_EXACT_HEAD",
+      "eslint": "PASS_EXACT_HEAD",
+      "fullVitest": "PASS_EXACT_HEAD",
+      "productionBuild": "PASS_EXACT_HEAD",
+      "workspaceSeatMigrationFixture": "PASS_CI_DISPOSABLE_DATABASE",
+      "isolatedHttpIntegrationDbPreparation": "PASS_CI",
+      "productionRestore": "PENDING",
+      "postgresConcurrency": "PENDING",
+      "realInviteEmail": "PENDING",
+      "livePaymentWebhooks": "PENDING",
+      "twoAccountBrowserAcceptance": "PENDING",
+      "localMacCheckout": "NOT_ACCESSED"
+    },
+    "notes": [
+      "Invitation links are delivered through existing Resend/SMTP infrastructure and never returned by the delivery helper or logged.",
+      "Invitation creation remains successful when email delivery fails; response explicitly reports emailSent=false and invitation can be resent.",
+      "Normalized member and pending-invite duplicate checks run inside seat-reservation transactions.",
+      "Expected invitation acceptance failures map to 4xx; unknown infrastructure failures remain 500.",
+      "No live email was sent; no schema or database changes were made."
+    ],
+    "implementationSourceHead": "1ddaea628fe3edd2ad7ea4219f0f3829d38e391e",
+    "lastDocumentationCheckpoint": "f90b76f0a091ddccfc9be8a1a99166d845b00be3",
+    "exactHead": "36c2df30357694388996cebaeeef78fd024821e1",
+    "pullRequest": 160,
+    "ciRun": 49294198020,
+    "ciConclusion": "SUCCESS",
+    "outstandingGates": [
+      "Complete tenant isolation classification/tests across workspace-owned APIs and service entry points",
+      "Audit-event completeness, transactional failure handling and multi-process sequence integrity",
+      "Explicit owner-transfer/last-owner policy and concurrent tests",
+      "Production-like additive migration/backfill and restore rehearsal",
+      "PostgreSQL concurrency verification",
+      "Live invitation email and payment provider reconciliation where required",
+      "Two-account browser acceptance",
+      "Final exact-head documentation/release traceability"
+    ],
+    "discussions": "Repository Discussions disabled; track decisions in PR #160 and issue #150",
+    "note": "GitHub-only source and CI evidence. No local Mac checkout/database/secrets or production provider/resource was accessed. Phase 2–10 are separate issues #151–#159 and not started.",
+    "audit": {
+      "tenantResourceInventory": "PARTIAL",
+      "inventoryDocument": "docs/security/PHASE1-TENANT-ISOLATION-INVENTORY.md",
+      "inventoryPr": 161,
+      "candidateApiRouteCount": 228,
+      "totalApiRouteCount": 594,
+      "auditEventAtomicity": "NOT_PROVEN",
+      "auditChainMultiInstanceSafety": "NOT_PROVEN",
+      "ownerTransferLastOwnerPolicy": "NOT_ACCEPTED"
+    },
+    "pullRequests": {
+      "phase1": 160,
+      "tenantInventory": 161,
+      "aiVerification": 149
+    }
+  },
+  "latestPhaseExecutionCheckpoint": {
+    "recordedAt": "2026-12-15",
+    "repository": "Hugs-4-Bugs/AQ-OS",
+    "implementationBranch": "test",
+    "pullRequest": 160,
+    "baseBranch": "develop",
+    "exactHead": "36c2df30357694388996cebaeeef78fd024821e1",
+    "ciRun": 49294198020,
+    "ciConclusion": "SUCCESS",
+    "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/49294198020",
+    "phase1": "IN_PROGRESS_NOT_COMPLETE",
+    "phase2": "NOT_STARTED",
+    "inventoryPR": 161,
+    "tenantIsolationInventory": "PARTIAL",
+    "localMacVerification": "NOT_ACCESSED",
+    "outstandingGates": [
+      "Complete tenant isolation classification/tests across workspace-owned APIs and service entry points",
+      "Audit-event completeness, transactional failure handling and multi-process sequence integrity",
+      "Explicit owner-transfer/last-owner policy and concurrent tests",
+      "Production-like additive migration/backfill and restore rehearsal",
+      "PostgreSQL concurrency verification",
+      "Live invitation email and payment provider reconciliation where required",
+      "Two-account browser acceptance",
+      "Final exact-head documentation/release traceability"
+    ],
+    "note": "GitHub-only source/CI verification; production database, live providers, local Mac and two-account browser not accessed."
+  },
+  "latestVerifiedState": {
+    "phase": "Phase 1 — workspace foundations, RBAC, seats",
+    "status": "IN PROGRESS — NOT COMPLETE",
+    "exactHead": "36c2df30357694388996cebaeeef78fd024821e1",
+    "ciRun": 49294198020,
+    "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/49294198020",
+    "result": "success",
+    "verified": [
+      "Complete Vitest unit/integration suite",
+      "TypeScript and ESLint",
+      "Production build",
+      "Workspace-seat migration apply/rollback disposable test fixture",
+      "Isolated HTTP integration database preparation",
+      "Central session authentication revalidates active persisted OrgMember membership",
+      "Messaging aggregate tenant scope regression",
+      "Analytics benchmark active membership regression",
+      "Settings roster active membership regression"
+    ],
+    "pending": [
+      "Complete tenant isolation classification/tests across workspace-owned APIs and service entry points",
+      "Audit-event completeness, transactional failure handling and multi-process sequence integrity",
+      "Explicit owner-transfer/last-owner policy and concurrent tests",
+      "Production-like additive migration/backfill and restore rehearsal",
+      "PostgreSQL concurrency verification",
+      "Live invitation email and payment provider reconciliation where required",
+      "Two-account browser acceptance",
+      "Final exact-head documentation/release traceability"
+    ]
+  },
+  "recentChanges": [
+    "tests/integration/workspace-invitation-lifecycle.test.ts — mocked Prisma/service API contract coverage; no live provider or DB claim"
+  ]
 }

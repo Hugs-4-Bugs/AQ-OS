@@ -6,6 +6,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requireAuth, logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
+import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
+import { deletePendingWorkspaceInvitation } from '@/lib/workspace-invitation-transaction';
 
 // DELETE /api/settings/team/invite/[id] - Revoke a pending invitation
 export async function DELETE(
@@ -31,23 +33,23 @@ export async function DELETE(
       return NextResponse.json({ error: 'Invitation not found' }, { status: 404 });
     }
 
-    // RBAC: Only owner/admin of the org, or the person who sent the invite, can revoke
+    // RBAC: only an active workspace owner/admin can revoke an invitation
     const membership = await db.orgMember.findFirst({
-      where: { userId: user.id, orgId: invitation.orgId },
+      where: { userId: user.id, orgId: invitation.orgId, status: 'active' },
     });
 
-    const isInviter = invitation.invitedBy === user.id;
     const isOrgAdmin = membership && ['owner', 'admin'].includes(membership.role);
 
-    if (!isInviter && !isOrgAdmin) {
+    if (!isOrgAdmin) {
       return NextResponse.json(
-        { error: 'Only organization owners, admins, or the original inviter can revoke invitations' },
+        { error: 'Only active workspace owners and admins can revoke invitations' },
         { status: 403 }
       );
     }
 
-    // Check if already accepted
-    if (invitation.acceptedAt) {
+    // The epoch acceptedAt sentinel is expired, not accepted; it remains
+    // removable and has already released its seat reservation.
+    if (invitation.acceptedAt && invitation.acceptedAt.getTime() !== 0) {
       return NextResponse.json(
         { error: 'Cannot revoke an already accepted invitation' },
         { status: 400 }
@@ -55,8 +57,9 @@ export async function DELETE(
     }
 
     // Delete the invitation
-    await db.orgInvitation.delete({
-      where: { id },
+    await db.$transaction(async (tx) => {
+      await assertActiveWorkspaceAdmin(tx, invitation.orgId, user.id);
+      await deletePendingWorkspaceInvitation(tx, id, invitation.orgId);
     });
 
     // Audit log
@@ -72,6 +75,12 @@ export async function DELETE(
 
     return NextResponse.json({ success: true, message: 'Invitation revoked' });
   } catch (error) {
+    if (error instanceof Error && error.message === 'INVITATION_NOT_PENDING') {
+      return NextResponse.json({ error: 'Invitation is no longer pending or has already been accepted' }, { status: 409 });
+    }
+    if (error instanceof Error && error.message === 'WORKSPACE_ADMIN_REQUIRED') {
+      return NextResponse.json({ error: 'Only active workspace owners and admins can revoke invitations' }, { status: 403 });
+    }
     if (error instanceof Error && 'statusCode' in error) {
       return NextResponse.json({ error: error.message }, { status: (error as { statusCode: number }).statusCode });
     }

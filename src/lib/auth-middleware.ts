@@ -158,9 +158,16 @@ async function logAuthorizationDenial(
         userAgent: request.headers.get('user-agent') || undefined,
         outcome: 'denied',
       });
-    } catch {
-      // Audit write failure is non-fatal — the console.warn above
-      // already recorded the denial. Never block the 403 response.
+    } catch (auditError) {
+      // Keep the authorization denial fail-closed (403) even if audit
+      // persistence fails, but emit an explicit operational error. The
+      // preceding console.warn is not proof that a durable audit row exists.
+      console.error('[AUTHZ_DENIED_AUDIT_PERSISTENCE_FAILED]', {
+        userId,
+        permission: perm,
+        path,
+        error: auditError instanceof Error ? auditError.message : String(auditError),
+      });
     }
   } catch {
     // Logging failures must NEVER authorize a denied operation.
