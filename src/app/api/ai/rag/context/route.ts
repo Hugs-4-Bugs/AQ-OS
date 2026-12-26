@@ -43,6 +43,9 @@ export async function POST(request: NextRequest) {
       });
 
       if (!result.success) {
+        if (result.error === 'LEAD_ACCESS_DENIED') {
+          return NextResponse.json({ error: 'Lead not found or you do not have access.' }, { status: 404 });
+        }
         return NextResponse.json(
           { error: result.error || 'Failed to ingest file' },
           { status: 400 }
