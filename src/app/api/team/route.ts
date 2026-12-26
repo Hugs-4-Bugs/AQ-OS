@@ -181,6 +181,11 @@ export async function POST(request: NextRequest) {
           throw new Error('MEMBER_ALREADY_EXISTS');
         }
 
+        const pendingCount = await tx.orgInvitation.count({
+          where: { orgId: organization.id, acceptedAt: null, expiresAt: { gt: new Date() } },
+        });
+        if (pendingCount >= 50) throw new Error('INVITATION_LIMIT_REACHED');
+
         const pendingInvitations = await tx.orgInvitation.findMany({
           where: { orgId: organization.id, acceptedAt: null, expiresAt: { gt: new Date() } },
           select: { email: true },
@@ -260,6 +265,9 @@ export async function POST(request: NextRequest) {
       }
       if (error instanceof Error && error.message === 'MEMBER_ALREADY_EXISTS') {
         return NextResponse.json({ error: 'This user is already a team member' }, { status: 409 });
+      }
+      if (error instanceof Error && error.message === 'INVITATION_LIMIT_REACHED') {
+        return NextResponse.json({ error: 'Maximum pending invitations reached', code: 'INVITATION_LIMIT_REACHED' }, { status: 409 });
       }
       if (error instanceof Error && error.message === 'INVITATION_ALREADY_EXISTS') {
         return NextResponse.json({ error: 'An active invitation already exists for this email' }, { status: 409 });
