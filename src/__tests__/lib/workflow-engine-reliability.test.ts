@@ -167,7 +167,7 @@ describe('step order and I/O', () => {
     });
 
     const result = await executeWorkflow('wf_1', 'user_1', {});
-    expect(result.status).toBe('running'); // findUnique double returns 'running' — no crash
+    expect(result.status).toBe('completed'); // guarded updateMany commits terminal status
     expect(mocks.executeAction).toHaveBeenCalledTimes(3);
     // Order comes from WorkflowStep.order (asc) — the loader preserves it.
     const types = mocks.executeAction.mock.calls.map((c: unknown[]) => c[0]);
@@ -520,7 +520,7 @@ describe('retry of nodes-based definitions', () => {
       retryCount: 1, maxRetries: 3, timeoutMs: 300000, triggerData: null,
       workflow: { userId: 'user_1', id: 'wf_1' },
     });
-    mocks.db.workflowDefinition.findUnique.mockResolvedValue(makeWorkflow([], nodes));
+    mocks.db.workflowDefinition.findFirst.mockResolvedValue(makeWorkflow([], nodes));
 
     const result = await retryExecution('exec_failed', 'user_1');
 
