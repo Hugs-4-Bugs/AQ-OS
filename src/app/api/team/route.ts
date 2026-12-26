@@ -236,10 +236,16 @@ export async function POST(request: NextRequest) {
         return createdInvitation;
       });
 
-      const delivery = await sendInviteEmail(invitation.id);
+      let emailSent = false;
+      try {
+        const delivery = await sendInviteEmail(invitation.id);
+        emailSent = delivery.sent;
+      } catch (deliveryError) {
+        console.error('Invitation email delivery failed after invitation commit:', deliveryError);
+      }
       return NextResponse.json({
-        message: delivery.sent ? 'Invitation email delivered' : 'Invitation created, but email delivery failed',
-        emailSent: delivery.sent,
+        message: emailSent ? 'Invitation email delivered' : 'Invitation created, but email delivery failed',
+        emailSent,
         invitation: toSafeWorkspaceInvitation(invitation),
       }, { status: 201 });
     } catch (error) {
