@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAuthUser, logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
+import { getAuthUser, getClientIp, getUserAgent } from '@/lib/auth';
+import { recordAuditEvent } from '@/lib/security/audit-chain';
 import { db } from '@/lib/db';
 import { getFeatureLimit, type PlanType } from '@/lib/entitlement-service';
 
@@ -135,17 +136,17 @@ export async function POST(request: NextRequest) {
       });
       if (workspaceClaim.count !== 1) throw new Error('USER_ALREADY_IN_WORKSPACE');
 
-      return organization;
-    });
+      await recordAuditEvent({
+        actorId: authUser.id,
+        action: 'org_created',
+        resource: 'organization',
+        resourceId: organization.id,
+        details: { orgId: organization.id, orgName: organization.name },
+        ipAddress: getClientIp(request),
+        userAgent: getUserAgent(request),
+      }, tx);
 
-    await logAuthEvent({
-      userId: authUser.id,
-      action: 'org_created',
-      details: JSON.stringify({ orgId: result.id, orgName: result.name }),
-      ipAddress: getClientIp(request),
-      userAgent: getUserAgent(request),
-      resource: 'organization',
-      resourceId: result.id,
+      return organization;
     });
 
     return NextResponse.json(
