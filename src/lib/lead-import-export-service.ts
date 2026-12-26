@@ -109,6 +109,21 @@ export async function importCSV(
       };
     }
 
+    // Service-level guard: a caller cannot stamp imported leads into a
+    // workspace using a stale or caller-supplied orgId.
+    const activeOrgId = await getActiveWorkspaceIdForUser(userId);
+    if (options?.orgId && options.orgId !== activeOrgId) {
+      return {
+        success: false,
+        total: rows.length,
+        imported: 0,
+        duplicates: 0,
+        failed: rows.length,
+        errors: [{ row: 0, message: 'Not authorized to import into this workspace' }],
+      };
+    }
+    const targetOrgId = options?.orgId ? activeOrgId : null;
+
     // Import each row
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
@@ -140,7 +155,7 @@ export async function importCSV(
         const createdLead = await db.lead.create({
           data: {
             userId,
-            orgId: options?.orgId || null,
+            orgId: targetOrgId,
             businessName: leadData.businessName as string,
             ownerName: (leadData.ownerName as string) || null,
             website: (leadData.website as string) || null,
