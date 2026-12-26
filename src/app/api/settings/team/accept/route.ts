@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
     const mapped = getInvitationAcceptanceHttpError(error);
     if (mapped) {
       return NextResponse.json(
-        { error: mapped.message, code: mapped.code },
+        { error: mapped.message },
         { status: mapped.status }
       );
     }
