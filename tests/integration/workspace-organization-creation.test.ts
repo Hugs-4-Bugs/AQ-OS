@@ -99,7 +99,7 @@ describe('workspace organization creation API', () => {
     expect(dbMock.organization.create).not.toHaveBeenCalled();
     expect(dbMock.orgMember.create).not.toHaveBeenCalled();
     expect(dbMock.user.updateMany).not.toHaveBeenCalled();
-    expect(auditMock).not.toHaveBeenCalled();
+    expect(dbMock.auditLog.create).not.toHaveBeenCalled();
   });
 
   it('returns a conflict and does not emit a creation audit event when the conditional workspace claim loses a race', async () => {
