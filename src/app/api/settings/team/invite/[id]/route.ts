@@ -5,7 +5,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { requireAuth, logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
+import { requireAuth, getClientIp, getUserAgent } from '@/lib/auth';
 import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
 import { deletePendingWorkspaceInvitation } from '@/lib/workspace-invitation-transaction';
 import { recordAuditEvent } from '@/lib/security/audit-chain';
