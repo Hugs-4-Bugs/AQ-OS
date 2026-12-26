@@ -20,11 +20,11 @@ export interface LeadCounts {
 const EMPTY: LeadCounts = { total: 0, pending: 0, running: 0, completed: 0, failed: 0, skipped: 0 };
 
 /** Per-status lead counts for ONE execution (batch runs). */
-export async function getLeadCounts(executionId: string): Promise<LeadCounts> {
+export async function getLeadCounts(executionId: string, userId: string): Promise<LeadCounts> {
   try {
     const rows = await db.workflowExecutionLead.groupBy({
       by: ['status'],
-      where: { executionId },
+      where: { executionId, execution: { workflow: { userId } } },
       _count: { _all: true },
     });
     const counts: LeadCounts = { ...EMPTY };
@@ -47,14 +47,15 @@ export async function getLeadCounts(executionId: string): Promise<LeadCounts> {
  * no N+1; legacy single-lead executions without items are absent from the
  * returned map). */
 export async function getLeadCountsForExecutions(
-  executionIds: string[]
+  executionIds: string[],
+  userId: string
 ): Promise<Map<string, LeadCounts>> {
   const out = new Map<string, LeadCounts>();
   if (executionIds.length === 0) return out;
   try {
     const rows = await db.workflowExecutionLead.groupBy({
       by: ['executionId', 'status'],
-      where: { executionId: { in: executionIds } },
+      where: { executionId: { in: executionIds }, execution: { workflow: { userId } } },
       _count: { _all: true },
     });
     for (const row of rows) {
@@ -78,9 +79,9 @@ export async function getLeadCountsForExecutions(
 }
 
 /** Does this execution carry per-lead items (batch model)? */
-export async function hasLeadItems(executionId: string): Promise<boolean> {
+export async function hasLeadItems(executionId: string, userId: string): Promise<boolean> {
   try {
-    const count = await db.workflowExecutionLead.count({ where: { executionId } });
+    const count = await db.workflowExecutionLead.count({ where: { executionId, execution: { workflow: { userId } } } });
     return count > 0;
   } catch {
     return false;
