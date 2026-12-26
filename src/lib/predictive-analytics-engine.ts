@@ -1903,10 +1903,7 @@ export async function generateAllPredictions(
   // ── Lead Predictions ──
   try {
     // Get active leads for per-lead predictions
-    const user = await db.user.findUnique({
-      where: { id: userId },
-      select: { orgId: true },
-    });
+    const orgId = await getActiveWorkspaceIdForUser(userId);
 
     const activeLeads = await db.lead.findMany({
       where: {
