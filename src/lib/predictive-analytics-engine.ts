@@ -281,6 +281,9 @@ export async function predictConversionProbability(
   userId: string,
   leadId: string
 ): Promise<PredictionResult> {
+  // Workspace visibility requires a persisted active membership.
+  const orgId = await getActiveWorkspaceIdForUser(userId);
+
   // Fetch the lead with its activity history and scores
   const lead = await db.lead.findFirst({
     where: { id: leadId, isActive: true, OR: [{ userId }, ...(orgId ? [{ orgId }] : [])] },
@@ -427,6 +430,7 @@ export async function predictCloseProbability(
   userId: string,
   leadId: string
 ): Promise<PredictionResult> {
+  const orgId = await getActiveWorkspaceIdForUser(userId);
   const lead = await db.lead.findFirst({
     where: { id: leadId, isActive: true, OR: [{ userId }, ...(orgId ? [{ orgId }] : [])] },
     include: {
