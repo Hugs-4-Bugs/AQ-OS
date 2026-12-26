@@ -523,6 +523,10 @@ beforeEach(() => {
   sim.deductCredits.mockClear();
   sim.refundCredits.mockClear();
   primeStores();
+  // createLeadItems uses the transaction-scoped workflow delegates.
+  mocks.db.$transaction.mockImplementation(
+    async (callback: (tx: unknown) => Promise<unknown>) => callback(mocks.db)
+  );
 });
 
 // ═══════════════════════════════════════════════════════════════════
