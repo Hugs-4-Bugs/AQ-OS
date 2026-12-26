@@ -11,6 +11,7 @@ import { db } from '@/lib/db';
 import { deductCredits, CREDIT_COSTS } from '@/lib/credit-service';
 import { logAuditEvent } from '@/lib/lead-audit';
 import { canUserAccessLead } from '@/lib/lead-resolution';
+import { getActiveWorkspaceIdForUser } from '@/lib/workspace-context';
 import ZAI from 'z-ai-web-dev-sdk';
 
 // ===== TYPES =====
@@ -108,8 +109,8 @@ export async function enrichLead(leadId: string, userId: string): Promise<Enrich
     // `lead.userId && …` guard failed open for ownerless leads and for
     // null === null org comparisons.
     {
-      const user = await db.user.findUnique({ where: { id: userId }, select: { orgId: true } });
-      if (!user || !canUserAccessLead(lead, { id: userId, orgId: user.orgId })) {
+      const orgId = await getActiveWorkspaceIdForUser(userId);
+      if (!canUserAccessLead(lead, { id: userId, orgId })) {
         return { success: false, leadId, fieldsUpdated: [], error: 'Not authorized to enrich this lead' };
       }
     }
