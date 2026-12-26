@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, getClientIp, getUserAgent } from '@/lib/auth';
 import { db } from '@/lib/db';
-import { acceptInvitation, getInvitationAcceptanceHttpError } from '@/lib/invite-lifecycle-service';
+import { acceptInvitation } from '@/lib/invite-lifecycle-service';
+import { getInvitationAcceptanceHttpError } from '@/lib/invitation-http-error';
 
 /**
  * POST /api/settings/team/accept
