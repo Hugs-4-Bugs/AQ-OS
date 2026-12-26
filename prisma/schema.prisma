@@ -1655,7 +1655,7 @@ model AuditLog {
   @@index([severity])
   @@index([requestId])
   @@index([securityEventType])
-  @@index([sequence])
+  @@unique([sequence])
 }
 
 model SystemEvent {
