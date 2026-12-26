@@ -374,12 +374,11 @@ export async function withTeamAccess(
     }
 
     // Step 3: Check user's role in the organization
-    const orgMember = await db.orgMember.findUnique({
+    const orgMember = await db.orgMember.findFirst({
       where: {
-        orgId_userId: {
-          orgId: user.orgId,
-          userId: user.id,
-        },
+        orgId: user.orgId,
+        userId: user.id,
+        status: 'active',
       },
       select: { role: true },
     });
