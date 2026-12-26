@@ -208,8 +208,14 @@ export async function POST(
             if (error.message === 'INVITATION_ACCEPTING_USER_NOT_FOUND') {
         return NextResponse.json({ error: 'Authenticated account not found' }, { status: 401 });
       }
-      if (error.message.includes('not found') || error.message.includes('already') || error.message.includes('expired') || error.message.includes('Only organization') || error.message.includes('Cannot')) {
-        return NextResponse.json({ error: error.message }, { status: 400 });
+      if (error.message.includes('Only organization owners and admins')) {
+        return NextResponse.json({ error: 'Only active workspace owners and admins can manage invitations' }, { status: 403 });
+      }
+      if (error.message.includes('not found')) {
+        return NextResponse.json({ error: 'Invitation not found' }, { status: 404 });
+      }
+      if (error.message.includes('already') || error.message.includes('expired') || error.message.includes('Cannot')) {
+        return NextResponse.json({ error: error.message }, { status: 409 });
       }
     }
     console.error('Invitation action error:', error);
