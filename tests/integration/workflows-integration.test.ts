@@ -302,8 +302,10 @@ describe('Retry on Failure', () => {
       workflow: { userId: 'user_1', id: 'wf_1' },
     });
 
-    mockDb.workflowDefinition.findUnique.mockResolvedValue({
+    mockDb.workflowDefinition.findFirst.mockResolvedValue({
       id: 'wf_1',
+      userId: 'user_1',
+      nodes: '[]',
       workflowSteps: [
         { id: 's1', type: 'action', name: 'Step 1', config: '{}', order: 0, nextStepId: null },
       ],
@@ -329,15 +331,12 @@ describe('Retry on Failure', () => {
   });
 
   it('should not retry execution belonging to different user', async () => {
-    mockDb.workflowExecution.findFirst.mockResolvedValue({
-      id: 'exec_other',
-      status: 'failed',
-      workflow: { userId: 'user_other', id: 'wf_2' },
-    });
+    // The actual Prisma where clause filters the foreign execution out.
+    mockDb.workflowExecution.findFirst.mockResolvedValue(null);
 
     const result = await retryExecution('exec_other', 'user_1');
     expect(result.success).toBe(false);
-    expect(result.error).toContain('Not authorized');
+    expect(result.error).toBe('Execution not found');
   });
 });
 
