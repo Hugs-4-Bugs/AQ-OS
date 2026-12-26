@@ -726,3 +726,33 @@ Maintain `docs/product/PHASE-EXECUTION-LEDGER.md` as the canonical progress reco
 The owner must not need to repeat the workflow, phase sequence, testing gate, CI gate, documentation, or tracking requirements. The agent must proactively continue checks and fixes within the current phase. Do not claim access to local Mac commands/files or production systems without actual tool access and evidence.
 
 The detailed mandatory gate is defined in `docs/engineering/DEVELOPMENT-WORKFLOW.md`; follow both documents.
+
+
+---
+
+# PART I — OWNER-LOCKED FINAL EXECUTION RULE
+
+## 48. Mandatory pre-action read and strict owner requirements
+
+The owner-approved final project execution rule is `docs/product/FINAL-EXECUTION-RULE.md`. It is binding for every future AcquisitionOS action, including documentation/configuration changes and changes of a single character.
+
+Before any project work or repository modification, read the complete root `AGENTS.md`, then the complete final execution rule, phase ledger, master requirements, traceability, current-state and codebase manifests, and the current phase issue/PR/CI state. Do not rely on memory, summaries, or prior chat text. If any required source cannot be read, stop before making changes.
+
+Do not introduce assistant-originated features, requirements, refactors, optimizations, scope, architecture, or product decisions. Follow the owner-approved requirements and the exact phase issues. If a conflict, ambiguity, or missing product decision exists, stop and ask the owner; do not infer or invent an answer.
+
+## 49. Exact phase sequence and Phase 1 priority lock
+
+The mandatory sequence is Phase 1 through Phase 10, one phase at a time, tracked by GitHub issues #150 through #159 exactly as recorded in `docs/product/FINAL-EXECUTION-RULE.md` and `docs/product/PHASE-EXECUTION-LEDGER.md`.
+
+The exact current Phase 1 priority list is:
+1. P0 — Complete tenant/resource authorization audit.
+2. P0 — Transactional audit logging and cross-instance consistency.
+3. P0 — Owner transfer and last-owner protection.
+4. P0 — PostgreSQL migration, concurrency and restore evidence.
+5. P0 — Two-account browser and real invitation acceptance.
+6. P1 — Live payment webhook reconciliation.
+7. P1 — Final independent code review and acceptance.
+
+Do not reorder this list or add assistant-originated requirements. The 228 route candidates are an audit workload, not 228 confirmed vulnerabilities.
+
+No Phase N+1 work is permitted until every acceptance criterion for Phase N is met and exact-head required CI is green. All existing merge, local verification, and release approval requirements remain in force.
