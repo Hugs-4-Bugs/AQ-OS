@@ -1511,7 +1511,21 @@ export async function getUserMeetings(
     },
   });
 
-  return meetings.map((m) => ({
+  const visibleMeetings = await Promise.all(meetings.map(async (meeting) => {
+    try {
+      await assertMeetingLinkedResourcesAccessible(userId, {
+        leadId: meeting.leadId,
+        dealId: meeting.dealId,
+      });
+      return meeting;
+    } catch {
+      // Keep the caller-owned meeting visible, but never return linked
+      // lead/deal details when the parent resource is outside their scope.
+      return { ...meeting, lead: null, deal: null };
+    }
+  }));
+
+  return visibleMeetings.map((m) => ({
     id: m.id,
     title: m.title,
     description: m.description,
