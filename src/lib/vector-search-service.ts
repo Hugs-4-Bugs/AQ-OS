@@ -301,10 +301,12 @@ export async function searchConversations(
  * Index a lead's embedding for future vector searches.
  * Generates embedding from lead data and stores it in the notes field as JSON.
  */
-export async function indexLeadEmbedding(leadId: string): Promise<boolean> {
+export async function indexLeadEmbedding(leadId: string, userId: string): Promise<boolean> {
   try {
-    const lead = await db.lead.findUnique({
-      where: { id: leadId },
+    // Keep this service boundary owner-scoped too; reindexAll is not the only
+    // future caller that could otherwise pass an arbitrary lead identifier.
+    const lead = await db.lead.findFirst({
+      where: { id: leadId, userId, isActive: true, deletedAt: null },
       select: {
         id: true,
         businessName: true,
@@ -355,12 +357,12 @@ export async function indexLeadEmbedding(leadId: string): Promise<boolean> {
     existingNotes._embedding = embedding;
     existingNotes._embeddedAt = new Date().toISOString();
 
-    await db.lead.update({
-      where: { id: leadId },
+    const updated = await db.lead.updateMany({
+      where: { id: leadId, userId, isActive: true, deletedAt: null },
       data: { notes: JSON.stringify(existingNotes) },
     });
 
-    return true;
+    return updated.count === 1;
   } catch (error) {
     console.error(`[VectorSearch] Failed to index lead ${leadId}:`, error);
     return false;
@@ -394,7 +396,7 @@ export async function reindexAll(userId: string): Promise<{
       const batch = leads.slice(i, i + batchSize);
 
       const results = await Promise.allSettled(
-        batch.map((lead) => indexLeadEmbedding(lead.id))
+        batch.map((lead) => indexLeadEmbedding(lead.id, userId))
       );
 
       for (const result of results) {
