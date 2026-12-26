@@ -1,10 +1,11 @@
 import type { Prisma } from '@prisma/client';
 import { assertWorkspaceMemberCanBeManaged } from '@/lib/workspace-access-guard';
 import { reserveWorkspaceSeat, releaseWorkspaceSeat } from '@/lib/workspace-seat-service';
+import { recordAuditEvent } from '@/lib/security/audit-chain';
 
 type WorkspaceMembershipClient = Pick<
   Prisma.TransactionClient,
-  'orgMember' | 'organization' | 'user'
+  'orgMember' | 'organization' | 'user' | 'auditLog'
 >;
 
 export interface WorkspaceMembershipUpdate {
@@ -26,6 +27,7 @@ export async function updateWorkspaceMembership(
   membershipId: string,
   actorUserId: string,
   updates: WorkspaceMembershipUpdate,
+  auditContext?: { ipAddress?: string | null; userAgent?: string | null },
 ) {
   const current = await client.orgMember.findFirst({
     where: { id: membershipId, orgId },
@@ -100,5 +102,25 @@ export async function updateWorkspaceMembership(
     },
   });
   if (!updated) throw new Error('TEAM_MEMBER_NOT_FOUND');
+
+  // Audit record shares the membership/seat transaction. If the chain write
+  // fails, the caller's transaction rolls back the membership mutation too.
+  await recordAuditEvent({
+    actorId: actorUserId,
+    action: 'workspace_membership_updated',
+    resource: 'org_member',
+    resourceId: membershipId,
+    details: {
+      orgId,
+      memberUserId: current.userId,
+      previousRole: current.role,
+      newRole: updated.role,
+      previousStatus: current.status,
+      newStatus: updated.status,
+    },
+    ipAddress: auditContext?.ipAddress ?? null,
+    userAgent: auditContext?.userAgent ?? null,
+  }, client);
+
   return updated;
 }
