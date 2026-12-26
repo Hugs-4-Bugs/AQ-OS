@@ -14,7 +14,8 @@ import { normalizeInvitationEmail } from '@/lib/invitation-recipient-guard';
 import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
 import { reserveWorkspaceSeat } from '@/lib/workspace-seat-service';
 import { expireWorkspaceInvitationIfDue } from '@/lib/workspace-invitation-transaction';
-import { logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
+import { getClientIp, getUserAgent } from '@/lib/auth';
+import { recordAuditEvent } from '@/lib/security/audit-chain';
 
 /** GET /api/team — List organization members and pending invitations */
 export async function GET(request: NextRequest) {
@@ -205,7 +206,7 @@ export async function POST(request: NextRequest) {
 
         await reserveWorkspaceSeat(tx, organization.id, organization.seatLimit);
 
-        return tx.orgInvitation.create({
+        const createdInvitation = await tx.orgInvitation.create({
           data: {
             orgId: user.orgId!,
             email: email.toLowerCase().trim(),
@@ -216,16 +217,23 @@ export async function POST(request: NextRequest) {
             seatReserved: true,
           },
         });
-      });
 
-      await logAuthEvent({
-        userId: user.id,
-        action: 'workspace_invitation_created',
-        details: JSON.stringify({ orgId: user.orgId, invitationId: invitation.id, email: invitation.email, role: invitation.role }),
-        ipAddress: getClientIp(request),
-        userAgent: getUserAgent(request),
-        resource: 'org_invitation',
-        resourceId: invitation.id,
+        await recordAuditEvent({
+          actorId: user.id,
+          action: 'workspace_invitation_created',
+          resource: 'org_invitation',
+          resourceId: createdInvitation.id,
+          details: {
+            orgId: user.orgId,
+            invitationId: createdInvitation.id,
+            email: createdInvitation.email,
+            role: createdInvitation.role,
+          },
+          ipAddress: getClientIp(request),
+          userAgent: getUserAgent(request),
+        }, tx);
+
+        return createdInvitation;
       });
 
       const delivery = await sendInviteEmail(invitation.id);
