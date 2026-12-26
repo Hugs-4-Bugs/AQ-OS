@@ -118,8 +118,8 @@ export async function updateWorkspaceMembership(
       previousStatus: current.status,
       newStatus: updated.status,
     },
-    ipAddress: auditContext?.ipAddress ?? null,
-    userAgent: auditContext?.userAgent ?? null,
+    ipAddress: auditContext?.ipAddress ?? undefined,
+    userAgent: auditContext?.userAgent ?? undefined,
   }, client);
 
   return updated;
