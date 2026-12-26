@@ -1015,12 +1015,18 @@ export async function executeNicheRunWithDiscovery(
 ): Promise<NicheDiscoveryRunStart> {
   const { workflowId, userId, niche, runKey, targetSnapshot } = params;
 
+  const ownedWorkflow = await db.workflowDefinition.findFirst({
+    where: { id: workflowId, userId, status: { in: ['draft', 'active'] } },
+    select: { id: true },
+  });
+  if (!ownedWorkflow) throw new Error('Workflow not found');
+
   const executionRecord: { existing?: { id: string }; created?: { id: string } } = {};
   const idempotencyKey = `batch_${runKey}`;
 
   const createExecutionRecord = async (client: typeof db): Promise<void> => {
     const found = await client.workflowExecution.findFirst({
-      where: { idempotencyKey, workflowId },
+      where: { idempotencyKey, workflowId, userId, workflow: { userId } },
       select: { id: true },
     });
     if (found) {
@@ -1069,11 +1075,12 @@ export async function executeNicheRunWithDiscovery(
 /** Update the discovery phase recorded on the execution's triggerData. */
 async function updateDiscoveryPhase(
   executionId: string,
+  userId: string,
   patch: Record<string, unknown>
 ): Promise<void> {
   try {
-    const row = await db.workflowExecution.findUnique({
-      where: { id: executionId },
+    const row = await db.workflowExecution.findFirst({
+      where: { id: executionId, workflow: { userId } },
       select: { triggerData: true },
     });
     const parsed = row?.triggerData ? (JSON.parse(row.triggerData) as Record<string, unknown>) : {};
@@ -1081,8 +1088,8 @@ async function updateDiscoveryPhase(
       ? parsed.discovery
       : {}) as Record<string, unknown>;
     parsed.discovery = { ...discovery, ...patch };
-    await db.workflowExecution.update({
-      where: { id: executionId },
+    await db.workflowExecution.updateMany({
+      where: { id: executionId, workflow: { userId } },
       data: { triggerData: JSON.stringify(parsed) },
     });
   } catch {
@@ -1099,9 +1106,15 @@ async function failDiscoveryRun(
   error: string,
   discoveryPatch: Record<string, unknown> = {}
 ): Promise<void> {
-  await updateDiscoveryPhase(executionId, { status: 'failed', ...discoveryPatch });
-  await db.workflowExecution.update({
-    where: { id: executionId },
+  await updateDiscoveryPhase(executionId, userId, { status: 'failed', ...discoveryPatch });
+  await db.workflowExecution.updateMany({
+    where: {
+      id: executionId,
+      workflowId,
+      userId,
+      workflow: { userId },
+      status: { in: ['discovering', 'running'] },
+    },
     data: { status: 'failed', error, completedAt: new Date() },
   }).catch(() => {});
   await createNotificationOnce({
@@ -1122,9 +1135,21 @@ async function continueNicheDiscoveryRun(
   params: NicheDiscoveryRunParams & { executionId: string }
 ): Promise<void> {
   const { workflowId, userId, niche, runKey, geo, executionId, source } = params;
+  const parent = await db.workflowExecution.findFirst({
+    where: {
+      id: executionId,
+      workflowId,
+      userId,
+      workflow: { id: workflowId, userId },
+      status: 'discovering',
+    },
+    select: { id: true },
+  });
+  if (!parent) return;
+
   const maxResults = Math.max(1, params.maxResults ?? discoveryMaxResults());
 
-  await updateDiscoveryPhase(executionId, { status: 'running', startedAt: new Date().toISOString() });
+  await updateDiscoveryPhase(executionId, userId, { status: 'running', startedAt: new Date().toISOString() });
 
   // 1. Trigger the EXISTING production discovery pipeline.
   let jobId: string | null = null;
@@ -1175,7 +1200,7 @@ async function continueNicheDiscoveryRun(
     return;
   }
 
-  await updateDiscoveryPhase(executionId, {
+  await updateDiscoveryPhase(executionId, userId, {
     jobId,
     status: job.status,
     discovered: job.totalFound,
@@ -1203,10 +1228,13 @@ async function continueNicheDiscoveryRun(
   // respect it BEFORE charging anything (a cancelled discovery run costs
   // 0 workflow-execution credits).
   const liveStatus = await db.workflowExecution
-    .findUnique({ where: { id: executionId }, select: { status: true } })
+    .findFirst({
+      where: { id: executionId, workflowId, userId, workflow: { userId } },
+      select: { status: true },
+    })
     .catch(() => null);
   if (liveStatus?.status === 'cancelled') {
-    await updateDiscoveryPhase(executionId, { status: 'cancelled', jobId });
+    await updateDiscoveryPhase(executionId, userId, { status: 'cancelled', jobId });
     return;
   }
 
@@ -1242,24 +1270,31 @@ async function continueNicheDiscoveryRun(
   }
 
   // 5. Continue the SAME execution with the discovered leads.
-  const workflow = await db.workflowDefinition.findUnique({
-    where: { id: workflowId },
+  const workflow = await db.workflowDefinition.findFirst({
+    where: { id: workflowId, userId },
     include: { workflowSteps: { orderBy: { order: 'asc' } } },
   });
   const steps = workflow
     ? loadStepsForExecution(workflow.workflowSteps, workflow.nodes).steps
     : [];
 
-  await createLeadItems(executionId, leads);
-  await updateDiscoveryPhase(executionId, { status: 'completed', jobId, resolvedLeads: leads.length });
-  await db.workflowExecution.update({
-    where: { id: executionId },
+  await createLeadItems(executionId, userId, leads);
+  await updateDiscoveryPhase(executionId, userId, { status: 'completed', jobId, resolvedLeads: leads.length });
+  const started = await db.workflowExecution.updateMany({
+    where: {
+      id: executionId,
+      workflowId,
+      userId,
+      workflow: { userId },
+      status: 'discovering',
+    },
     data: {
       status: 'running',
       totalSteps: steps.length * leads.length,
       error: null,
     },
   });
+  if (started.count !== 1) return;
 
   await runBatchSteps(executionId, workflowId, userId, {
     timeoutMs: defaultTimeoutMs(),
