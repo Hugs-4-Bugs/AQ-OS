@@ -10,7 +10,8 @@ import { db } from '@/lib/db';
 import { assertActiveWorkspaceAdmin, assertWorkspaceMemberCanBeManaged } from '@/lib/workspace-access-guard';
 import { updateWorkspaceMembership } from '@/lib/workspace-membership-service';
 import { releaseWorkspaceSeat } from '@/lib/workspace-seat-service';
-import { logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
+import { getClientIp, getUserAgent } from '@/lib/auth';
+import { recordAuditEvent } from '@/lib/security/audit-chain';
 
 /** PATCH /api/team/[id] — Update a member role or lifecycle status */
 export async function PATCH(
@@ -64,17 +65,10 @@ export async function PATCH(
         return updateWorkspaceMembership(tx, user.orgId!, id, user.id, {
           role,
           status: status as 'active' | 'suspended' | 'deactivated' | undefined,
+        }, {
+          ipAddress: getClientIp(request),
+          userAgent: getUserAgent(request),
         });
-      });
-
-      await logAuthEvent({
-        userId: user.id,
-        action: 'workspace_member_updated',
-        details: JSON.stringify({ orgId: user.orgId, membershipId: updated.id, targetUserId: updated.userId, role: updated.role, status: updated.status }),
-        ipAddress: getClientIp(request),
-        userAgent: getUserAgent(request),
-        resource: 'org_member',
-        resourceId: updated.id,
       });
 
       return NextResponse.json({
@@ -190,22 +184,25 @@ export async function DELETE(
           where: { id: member.userId, orgId: user.orgId },
           data: { orgId: null },
         });
+        await recordAuditEvent({
+          actorId: user.id,
+          action: 'workspace_member_deactivated',
+          resource: 'org_member',
+          resourceId: id,
+          details: {
+            orgId: user.orgId,
+            membershipId: id,
+            targetUserId: member.userId,
+          },
+          ipAddress: getClientIp(request),
+          userAgent: getUserAgent(request),
+        }, tx);
         return true;
       });
 
       if (!changed) {
         return NextResponse.json({ error: 'Team membership is no longer active' }, { status: 409 });
       }
-
-      await logAuthEvent({
-        userId: user.id,
-        action: 'workspace_member_deactivated',
-        details: JSON.stringify({ orgId: user.orgId, membershipId: id, targetUserId: member.userId }),
-        ipAddress: getClientIp(request),
-        userAgent: getUserAgent(request),
-        resource: 'org_member',
-        resourceId: id,
-      });
 
       return NextResponse.json({
         message: 'Team member deactivated and workspace seat released',
