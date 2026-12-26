@@ -48,4 +48,22 @@ describe('audit chain cross-instance sequence retry', () => {
       data: expect.objectContaining({ sequence: 7, previousHash: 'hash-6' }),
     }));
   });
+
+  it('propagates transaction-scoped audit failures so the caller can roll back the business mutation', async () => {
+    const transactionClient = {
+      auditLog: {
+        findFirst: vi.fn().mockResolvedValue({ sequence: 9, eventHash: 'hash-9' }),
+        create: vi.fn().mockRejectedValue(new Error('audit insert failed')),
+      },
+    };
+
+    await expect(recordAuditEvent({
+      actorId: 'user-a',
+      action: 'workspace_member_updated',
+      resource: 'org_member',
+      resourceId: 'member-a',
+    }, transactionClient as never)).rejects.toThrow('audit insert failed');
+
+    expect(transactionClient.auditLog.create).toHaveBeenCalledTimes(1);
+  });
 });
