@@ -18,6 +18,16 @@ vi.mock('@/lib/db', () => ({
     paymentOrder: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), count: vi.fn() },
     workflowDefinition: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn(), count: vi.fn() },
     workflowExecution: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn(), count: vi.fn() },
+    workflowExecutionLead: {
+      findFirst: vi.fn(),
+      findMany: vi.fn(),
+      create: vi.fn(),
+      createMany: vi.fn(),
+      update: vi.fn(),
+      updateMany: vi.fn(),
+      count: vi.fn().mockResolvedValue(0),
+      groupBy: vi.fn().mockResolvedValue([]),
+    },
     workflowLog: { create: vi.fn() },
     auditLog: { create: vi.fn(), findMany: vi.fn(), count: vi.fn() },
     notification: { create: vi.fn(), findMany: vi.fn(), update: vi.fn(), count: vi.fn() },
@@ -90,6 +100,10 @@ const mockDb = db as any;
 describe('Full Workflow Execution Pipeline', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockDb.$transaction.mockImplementation((callback: (tx: unknown) => unknown) =>
+      typeof callback === 'function' ? callback(mockDb) : callback
+    );
+    mockDb.workflowExecutionLead.count.mockResolvedValue(0);
     // The real engine performs owner-scoped live-status reads before each
     // step. Provide a Promise-returning Prisma double for that query.
     mockDb.workflowExecution.findFirst.mockImplementation(async ({ where }: {
