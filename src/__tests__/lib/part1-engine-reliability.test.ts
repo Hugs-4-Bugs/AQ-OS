@@ -235,13 +235,13 @@ describe('Part 1 — exhausted retry state', () => {
 
     await executeWorkflow('wf_1', 'user_1', {});
 
-    const exhaustedUpdate = mocks.db.workflowExecution.update.mock.calls.find(
+    const exhaustedUpdate = mocks.db.workflowExecution.updateMany.mock.calls.find(
       (c: unknown[]) => (c[0] as { data: { status?: string } }).data?.status === 'exhausted'
     );
     expect(exhaustedUpdate).toBeDefined();
     expect(mocks.sendToDeadLetter).toHaveBeenCalledTimes(1);
     // Exhausted is a DISTINCT terminal state — not a plain 'failed' row.
-    const failedUpdate = mocks.db.workflowExecution.update.mock.calls.find(
+    const failedUpdate = mocks.db.workflowExecution.updateMany.mock.calls.find(
       (c: unknown[]) => (c[0] as { data: { status?: string } }).data?.status === 'failed'
     );
     expect(failedUpdate).toBeUndefined();
