@@ -3,6 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MIGRATION="$ROOT_DIR/prisma/migrations/20261210100000_workspace_seat_foundation/migration.sql"
+AUDIT_MIGRATION="$ROOT_DIR/prisma/migrations/20261226170000_audit_chain_unique_sequence/migration.sql"
 DB="$(mktemp "${TMPDIR:-/tmp}/aqos-workspace-seat-migration.XXXXXX.db")"
 trap 'rm -f "$DB"' EXIT
 
@@ -110,4 +111,41 @@ assert_eq "0" "$(sqlite3 "$DB" 'SELECT COUNT(*) FROM pragma_table_info("Organiza
 assert_eq "0" "$(sqlite3 "$DB" 'SELECT COUNT(*) FROM pragma_table_info("OrgMember") WHERE name = "status";')" "rollback removes added membership lifecycle column"
 assert_eq "0" "$(sqlite3 "$DB" 'SELECT COUNT(*) FROM pragma_table_info("OrgInvitation") WHERE name = "seatReserved";')" "rollback removes added invitation reservation column"
 
-echo "Workspace seat migration apply/rollback verification passed."
+# Verify the audit-chain migration independently. Existing sequence values are
+# preserved; duplicate historical values intentionally make the migration fail.
+sqlite3 "$DB" <<'SQL'
+CREATE TABLE "AuditLog" (
+  "id" TEXT PRIMARY KEY,
+  "sequence" INTEGER,
+  "eventHash" TEXT
+);
+CREATE INDEX "AuditLog_sequence_idx" ON "AuditLog"("sequence");
+INSERT INTO "AuditLog" ("id", "sequence", "eventHash") VALUES
+  ('audit-1', 1, 'hash-1'),
+  ('audit-2', 2, 'hash-2'),
+  ('audit-null-1', NULL, NULL),
+  ('audit-null-2', NULL, NULL);
+SQL
+
+sqlite3 "$DB" < "$AUDIT_MIGRATION"
+assert_eq "1" "$(sqlite3 "$DB" 'SELECT COUNT(*) FROM sqlite_master WHERE type = "index" AND name = "AuditLog_sequence_key";')" "audit sequence unique index is created"
+assert_eq "2" "$(sqlite3 "$DB" 'SELECT COUNT(*) FROM AuditLog WHERE sequence IS NULL;')" "legacy NULL sequence rows remain valid"
+assert_eq "2" "$(sqlite3 "$DB" 'SELECT COUNT(*) FROM AuditLog WHERE sequence IS NOT NULL;')" "existing sequence values are preserved"
+
+if sqlite3 "$DB" "INSERT INTO AuditLog (id, sequence, eventHash) VALUES ('audit-duplicate', 1, 'duplicate');" >/dev/null 2>&1; then
+  echo "FAIL: duplicate audit sequence was accepted" >&2
+  exit 1
+fi
+echo "PASS: duplicate audit sequence is rejected"
+
+sqlite3 "$DB" "INSERT INTO AuditLog (id, sequence, eventHash) VALUES ('audit-3', 3, 'hash-3');"
+assert_eq "3" "$(sqlite3 "$DB" 'SELECT COUNT(*) FROM AuditLog WHERE sequence IS NOT NULL;')" "new unique audit sequence can be appended"
+
+# Verify the reverse operation on the disposable fixture.
+sqlite3 "$DB" <<'SQL'
+DROP INDEX "AuditLog_sequence_key";
+CREATE INDEX "AuditLog_sequence_idx" ON "AuditLog"("sequence");
+SQL
+assert_eq "1" "$(sqlite3 "$DB" 'SELECT COUNT(*) FROM sqlite_master WHERE type = "index" AND name = "AuditLog_sequence_idx";')" "audit sequence rollback restores the non-unique index"
+
+echo "Workspace seat and audit chain migration apply/rollback verification passed."
