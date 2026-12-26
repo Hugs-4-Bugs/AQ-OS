@@ -7,6 +7,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
+import { getActiveWorkspaceIdForUser } from '@/lib/workspace-context';
 import { logAuditEvent } from '@/lib/lead-audit';
 import { recalcLeadScores } from '@/lib/lead-score-recalc';
 
@@ -227,14 +228,9 @@ export async function getPipelineView(
   await seedDefaultStages();
 
   // Get user's orgId if not provided
-  let orgId = options?.orgId;
-  if (!orgId) {
-    const user = await db.user.findUnique({
-      where: { id: userId },
-      select: { orgId: true },
-    });
-    orgId = user?.orgId || undefined;
-  }
+  // Never trust a cached User.orgId or caller-supplied orgId for workspace
+  // reads. Resolve the current persisted active membership.
+  const orgId = (await getActiveWorkspaceIdForUser(userId)) ?? undefined;
 
   // Get stages with counts
   const stages = await getPipelineStages(orgId);
@@ -302,14 +298,9 @@ export async function getLeadsByStage(
   const limit = Math.min(options?.limit || 50, 100);
   const offset = (page - 1) * limit;
 
-  let orgId = options?.orgId;
-  if (!orgId) {
-    const user = await db.user.findUnique({
-      where: { id: userId },
-      select: { orgId: true },
-    });
-    orgId = user?.orgId || undefined;
-  }
+  // Never trust a cached User.orgId or caller-supplied orgId for workspace
+  // reads. Resolve the current persisted active membership.
+  const orgId = (await getActiveWorkspaceIdForUser(userId)) ?? undefined;
 
   const where: Record<string, unknown> = {
     isActive: true,
