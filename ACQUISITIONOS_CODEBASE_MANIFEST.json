@@ -1,16 +1,16 @@
 {
   "$schema_note": "ACQUISITIONOS_CODEBASE_MANIFEST.json — integrity manifest per AGENTS.md section 6. Purpose: detect CURRENT CODE != OLD CODE before an agent continues from a stale workspace. Hashes are first-16-hex of SHA256 recorded at generation time.",
-  "generatedAtUTC": "2026-12-26T18:15:14.776Z",
-  "generatedByAgentSession": "Phase 1 P0-1 tenant/resource audit continuation and exact-head CI checkpoint",
+  "generatedAtUTC": "2026-12-26T18:22:10.878Z",
+  "generatedByAgentSession": "Phase 1 P0-1 tenant/resource audit — exact test branch and documentation checkpoint",
   "workspace": {
     "path": "/home/z/my-project",
     "branch": "test",
-    "headCommit": "3f83354cba4d3fe3d5f479da2e742231f5d04814",
-    "priorRecordedHead": "36c2df30357694388996cebaeeef78fd024821e1",
-    "direction": "FORWARD — Phase 1 P0-1 tenant/resource audit fixes and tests; no rollback, no reset, no schema change",
-    "headCommitSubject": "fix(auth): scope notification mutations to owner",
+    "headCommit": "d3ded3f9bba04cab9e220063029f24f8c4cad067",
+    "priorRecordedHead": "3f83354cba4d3fe3d5f479da2e742231f5d04814",
+    "direction": "FORWARD — documentation checkpoint after Phase 1 P0-1 source fixes; no rollback, no reset, no schema change",
+    "headCommitSubject": "docs(phase1): record tenant audit verification checkpoint",
     "headCommitDateUTC": "2026-10-04T01:15:08Z",
-    "sourceOfTruth": "GitHub test branch; this manifest describes the verified source implementation head. Local checkout not inspected."
+    "sourceOfTruth": "GitHub test branch. Current branch head is documentation-only; last application source commit is recorded as sourceImplementationHead. Local checkout not inspected."
   },
   "implementationMilestone": "AUDIT+IMPLEMENT: deductCredits/refundCredits idempotency write-path fixed; discovery resume-on-navigation (discovery-resume.ts + mount re-attach + poll failure cutoff); assistant durable conversation store (assistant-conversation-store.ts + restore + regenerate guard); Business Profiles end-to-end (BusinessProfile model additive, business_profiles entitlement free=1/starter=1/pro=3/elite=7, /api/business-profiles CRUD, settings section, discover profile-mode, workflow profileId association); workflow scheduler wired (/api/cron/workflow-scheduler + timezone-aware catch-up + stuck-run recovery + execute/duplicate entitlement + requiresApproval human-approval gate + starter limits); signup EXACTLY 50 credits + signup_reward ledger + onboarding +25 removed; personal context in workflow ai_outreach/outreach-sender/lead-outreach/sales-assistant; anti-fabrication prompt hardening; robots.txt compliance; prompt-injection sanitization; phone validation on leads API; gmail send lead-ownership; sequence AI sends draft-by-default; AI no longer auto-marks closed_lost; batch-research repaired against current schema",
   "criticalFeatureMarkers": {
@@ -412,9 +412,9 @@
     ],
     "implementationSourceHead": "1ddaea628fe3edd2ad7ea4219f0f3829d38e391e",
     "lastDocumentationCheckpoint": "f90b76f0a091ddccfc9be8a1a99166d845b00be3",
-    "exactHead": "3f83354cba4d3fe3d5f479da2e742231f5d04814",
+    "exactHead": "d3ded3f9bba04cab9e220063029f24f8c4cad067",
     "pullRequest": 160,
-    "ciRun": 51986987284,
+    "ciRun": 51988338052,
     "ciConclusion": "SUCCESS",
     "outstandingGates": [
       "Complete tenant isolation classification/tests across workspace-owned APIs and service entry points",
@@ -437,17 +437,21 @@
       "auditEventAtomicity": "NOT_PROVEN — P0-2 remains next priority after P0-1 completes",
       "auditChainMultiInstanceSafety": "NOT_PROVEN — process-local sequencing is insufficient evidence",
       "ownerTransferLastOwnerPolicy": "NOT_ACCEPTED",
-      "exactHead": "3f83354cba4d3fe3d5f479da2e742231f5d04814",
-      "ciRun": 51986987284,
+      "exactHead": "d3ded3f9bba04cab9e220063029f24f8c4cad067",
+      "ciRun": 51988338052,
       "leadExportPolicy": "OWNER_DECISION_REQUIRED — draft inventory resource table and detailed note conflict; no behavior changed",
-      "independentlyReviewedLatestHead": false
+      "independentlyReviewedLatestHead": false,
+      "sourceImplementationHead": "3f83354cba4d3fe3d5f479da2e742231f5d04814",
+      "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/51988338052"
     },
     "pullRequests": {
       "phase1": 160,
       "tenantInventory": 161,
       "aiVerification": 149
     },
-    "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/51986987284"
+    "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/51988338052",
+    "sourceImplementationHead": "3f83354cba4d3fe3d5f479da2e742231f5d04814",
+    "documentationCheckpointHead": "d3ded3f9bba04cab9e220063029f24f8c4cad067"
   },
   "latestPhaseExecutionCheckpoint": {
     "recordedAt": "2026-12-26",
@@ -457,10 +461,10 @@
     "baseBranch": "develop",
     "baseHead": "f76726d76528b5dda0e238c78be7c160a4aee679",
     "implementationHead": "3f83354cba4d3fe3d5f479da2e742231f5d04814",
-    "exactHead": "3f83354cba4d3fe3d5f479da2e742231f5d04814",
-    "ciRun": 51986987284,
+    "exactHead": "d3ded3f9bba04cab9e220063029f24f8c4cad067",
+    "ciRun": 51988338052,
     "ciConclusion": "SUCCESS",
-    "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/51986987284",
+    "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/51988338052",
     "phase1": "IN_PROGRESS_NOT_COMPLETE",
     "phase2": "NOT_STARTED",
     "inventoryPR": 161,
@@ -483,14 +487,15 @@
       "Independent review of latest exact final diff",
       "Final documentation/traceability and exact-head CI checkpoint"
     ],
-    "note": "GitHub-only source and CI evidence; no local Mac checkout/database/secrets, real providers, two-account browser or production system accessed."
+    "note": "GitHub-only source and CI evidence; no local Mac checkout/database/secrets, real providers, two-account browser or production system accessed.",
+    "documentationCheckpointHead": "d3ded3f9bba04cab9e220063029f24f8c4cad067"
   },
   "latestVerifiedState": {
     "phase": "Phase 1 — workspace foundations, RBAC, seats",
     "status": "IN PROGRESS — NOT COMPLETE",
-    "exactHead": "3f83354cba4d3fe3d5f479da2e742231f5d04814",
-    "ciRun": 51986987284,
-    "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/51986987284",
+    "exactHead": "d3ded3f9bba04cab9e220063029f24f8c4cad067",
+    "ciRun": 51988338052,
+    "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/51988338052",
     "result": "SUCCESS",
     "tests": {
       "testFilesPassed": 227,
@@ -524,7 +529,8 @@
       "Two-account browser acceptance",
       "Independent review of the latest exact diff",
       "Local Mac verification"
-    ]
+    ],
+    "sourceImplementationHead": "3f83354cba4d3fe3d5f479da2e742231f5d04814"
   },
   "recentChanges": [
     "tests/integration/workspace-invitation-lifecycle.test.ts — mocked Prisma/service API contract coverage; no live provider or DB claim",
@@ -532,7 +538,8 @@
     "src/app/api/leads/[id]/reminders/route.ts + tests/unit/reminder-child-tenant-isolation.test.ts — reminder ID/parent lead binding verified on exact-head CI 51986987284",
     "src/lib/meetings/meeting-orchestration-service.ts + tests/unit/meeting-orchestration-tenant-isolation.test.ts — owner-only lead resolution verified on exact-head CI 51986987284",
     "src/lib/meetings/crm-sync.ts + tests/unit/meeting-crm-sync-tenant-isolation.test.ts — linked-resource guard verified on exact-head CI 51986987284",
-    "notification API routes + src/lib/notification-engine.ts + tests/unit/notification-tenant-isolation.test.ts — owner-scoped single-item mutations verified on exact-head CI 51986987284"
+    "notification API routes + src/lib/notification-engine.ts + tests/unit/notification-tenant-isolation.test.ts — owner-scoped single-item mutations verified on exact-head CI 51986987284",
+    "Documentation checkpoint d3ded3f9bba04cab9e220063029f24f8c4cad067 — phase ledger, requirements traceability, current state and codebase manifest; verified by exact-head CI #51988338052"
   ],
   "governanceRule": {
     "canonicalDocument": "docs/product/FINAL-EXECUTION-RULE.md",

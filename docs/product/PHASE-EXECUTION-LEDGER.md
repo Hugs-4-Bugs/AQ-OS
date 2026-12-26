@@ -1,7 +1,10 @@
 ## Phase 1 P0-1 tenant/resource authorization audit — GitHub checkpoint 2026-12-26
 
 - **Status:** IN PROGRESS — NOT COMPLETE. This checkpoint records a verified subset of the tenant/resource audit; it does not mark P0-1 complete.
-- **Implementation branch/head:** `test` at `3f83354cba4d3fe3d5f479da2e742231f5d04814`.
+- **Current `test` branch head:** `d3ded3f9bba04cab9e220063029f24f8c4cad067` (documentation-only checkpoint commit; no application source changed in this commit).
+- **Source implementation head:** `3f83354cba4d3fe3d5f479da2e742231f5d04814`.
+- **Current exact-head CI:** [run #51988338052](https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/51988338052) — SUCCESS on `d3ded3f9bba04cab9e220063029f24f8c4cad067`; TypeScript/ESLint, full Vitest suite and production build passed. Full suite: 3,838 passed, 6 skipped (227 files passed, 2 skipped).
+- **Source-head CI:** [run #51986987284](https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/51986987284) — SUCCESS on source head `3f83354cba4d3fe3d5f479da2e742231f5d04814`.
 - **Base:** `develop` remains `f76726d76528b5dda0e238c78be7c160a4aee679`; no merge or deploy performed.
 - **Phase PR:** [#160](https://github.com/Hugs-4-Bugs/AQ-OS/pull/160), open and unmerged.
 - **Exact-head CI:** [run #51986987284](https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/51986987284) — SUCCESS on this exact SHA. TypeScript, ESLint, production build and the complete Vitest suite passed. Test result: **3,838 passed, 6 skipped; 227 test files passed, 2 skipped (229 total)**. The workspace-seat/audit-chain migration apply/rollback fixture and isolated HTTP integration DB preparation also passed. The fixture is disposable CI evidence, not production restore or PostgreSQL evidence.

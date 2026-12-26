@@ -1,6 +1,7 @@
 ## Latest GitHub-only Phase 1 continuation checkpoint — 2026-12-26
 
-- **Implementation source:** GitHub `test` at `3f83354cba4d3fe3d5f479da2e742231f5d04814`.
+- **Current `test` branch head:** `d3ded3f9bba04cab9e220063029f24f8c4cad067` (documentation-only checkpoint; application source head remains `3f83354cba4d3fe3d5f479da2e742231f5d04814`).
+- **Exact-head CI:** [run #51988338052](https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/51988338052) — SUCCESS on the current `test` head; TypeScript/ESLint, full Vitest suite, and production build passed (3,838 passed, 6 skipped).
 - **develop:** unchanged at `f76726d76528b5dda0e238c78be7c160a4aee679`.
 - **PR #160:** open, unmerged; **issue #150:** open. PR #161 remains a draft tenant-inventory document, not accepted as an exhaustive inventory.
 - **Exact-head CI:** [run #51986987284](https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/51986987284) SUCCESS on the exact source head. TypeScript, ESLint, production build and complete Vitest suite passed. Suite: **3,838 passed, 6 skipped; 227 test files passed, 2 skipped**. Disposable workspace-seat/audit-chain migration apply/rollback fixture and isolated HTTP integration DB preparation passed.
