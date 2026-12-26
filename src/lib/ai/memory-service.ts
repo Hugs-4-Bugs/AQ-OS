@@ -13,6 +13,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
+import { getActiveWorkspaceIdForUser } from '@/lib/workspace-context';
 import { logAIAudit } from './ai-audit';
 import { AI_CONFIG } from './ai-provider';
 
@@ -59,6 +60,11 @@ export async function getRelevantMemory(
   const cacheKey = `memory:${userId}:${leadId || 'global'}:${type}`;
 
   // Check cache
+  if (type === 'org' && !(await getActiveWorkspaceIdForUser(userId))) {
+    memoryCache.delete(cacheKey);
+    return null;
+  }
+
   const cached = memoryCache.get(cacheKey);
   if (cached) {
     const ageHours = (Date.now() - new Date(cached.updatedAt).getTime()) / (1000 * 60 * 60);
@@ -124,15 +130,13 @@ export async function getRelevantMemory(
       }
     }
 
-    // Check for org-level memory
-    const user = await db.user.findUnique({
-      where: { id: userId },
-      select: { orgId: true },
-    });
+    // Check for org-level memory only while the caller has a current,
+    // persisted active membership in the workspace.
+    const orgId = type === 'org' ? await getActiveWorkspaceIdForUser(userId) : null;
 
-    if (user?.orgId && type === 'org') {
+    if (orgId && type === 'org') {
       const orgLeads = await db.lead.count({
-        where: { orgId: user.orgId, isActive: true },
+        where: { orgId, isActive: true },
       });
 
       const entry: MemoryEntry = {
