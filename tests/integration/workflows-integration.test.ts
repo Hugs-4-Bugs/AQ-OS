@@ -90,6 +90,24 @@ const mockDb = db as any;
 describe('Full Workflow Execution Pipeline', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // The real engine performs owner-scoped live-status reads before each
+    // step. Provide a Promise-returning Prisma double for that query.
+    mockDb.workflowExecution.findFirst.mockImplementation(async ({ where }: {
+      where?: { id?: string; idempotencyKey?: string; workflowId?: string };
+    }) => {
+      if (where?.idempotencyKey) return null;
+      if (where?.id) {
+        return {
+          id: where.id,
+          status: 'running',
+          retryCount: 0,
+          maxRetries: 3,
+          workflowId: where.workflowId ?? 'wf_1',
+          workflow: { userId: 'user_1', id: where.workflowId ?? 'wf_1' },
+        };
+      }
+      return null;
+    });
   });
 
   it('should execute a workflow from trigger to completion', async () => {
