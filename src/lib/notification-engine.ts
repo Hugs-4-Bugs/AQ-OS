@@ -1571,10 +1571,16 @@ export async function markAsRead(
     return true; // Already read
   }
 
-  await db.notification.update({
-    where: { id: notificationId },
+  const updateResult = await db.notification.updateMany({
+    where: { id: notificationId, userId },
     data: { read: true },
   });
+
+  // The owner may have changed after the initial read. Do not emit events
+  // or audit a mutation that was not applied within the caller's scope.
+  if (updateResult.count !== 1) {
+    return false;
+  }
 
   // Publish realtime event
   publishEvent({
@@ -1648,12 +1654,18 @@ export async function archiveNotification(
   parsedMetadata.archived = true;
   parsedMetadata.archivedAt = new Date().toISOString();
 
-  await db.notification.update({
-    where: { id: notificationId },
+  const updateResult = await db.notification.updateMany({
+    where: { id: notificationId, userId },
     data: {
       metadata: JSON.stringify(parsedMetadata),
     },
   });
+
+  // Do not publish an archive event or audit a write if ownership changed
+  // between the scoped read and the conditional update.
+  if (updateResult.count !== 1) {
+    return false;
+  }
 
   // Publish realtime event
   publishEvent({

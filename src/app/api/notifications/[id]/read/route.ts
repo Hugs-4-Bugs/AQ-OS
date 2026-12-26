@@ -20,21 +20,19 @@ export async function PATCH(
     const user = await requireAuth(request);
     const { id } = await params;
 
-    const notification = await db.notification.findFirst({
+    // Keep ownership in the write predicate itself. A prior owner check
+    // followed by an ID-only update is vulnerable to an ownership race.
+    const updateResult = await db.notification.updateMany({
       where: { id, userId: user.id },
+      data: { read: true },
     });
 
-    if (!notification) {
+    if (updateResult.count !== 1) {
       return NextResponse.json(
         { error: 'Notification not found' },
         { status: 404 },
       );
     }
-
-    await db.notification.update({
-      where: { id },
-      data: { read: true },
-    });
 
     const unreadCount = await db.notification.count({
       where: { userId: user.id, read: false },
