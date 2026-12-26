@@ -156,8 +156,8 @@ export async function createInvitation(input: CreateInvitationInput): Promise<In
       resource: 'org_invitation',
       resourceId: createdInvitation.id,
       details: { orgId, invitationId: createdInvitation.id, role: createdInvitation.role },
-      ipAddress,
-      userAgent,
+      ipAddress: ipAddress ?? undefined,
+      userAgent: userAgent ?? undefined,
     }, tx);
     return createdInvitation;
   });
@@ -336,8 +336,8 @@ export async function revokeInvitation(
       resource: 'org_invitation',
       resourceId: invitationId,
       details: { orgId: invitation.orgId, invitationId, email: invitation.email },
-      ipAddress: auditContext?.ipAddress ?? null,
-      userAgent: auditContext?.userAgent ?? null,
+      ipAddress: auditContext?.ipAddress ?? undefined,
+      userAgent: auditContext?.userAgent ?? undefined,
     }, tx);
   });
 }
