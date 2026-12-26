@@ -11,6 +11,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
+import { resolveLeadForExecution } from '@/lib/lead-resolution';
 import { generateEmbedding, computeCosineSimilarity } from '@/lib/vector-search-service';
 
 // ===== TYPES =====
@@ -60,6 +61,16 @@ const CHUNK_OVERLAP_TOKENS = 50;
 const TOKENS_PER_CHAR = 0.25; // Rough estimate: ~4 chars per token
 const MAX_CONTEXT_TOKENS = 4000;
 const MIN_RELEVANCE_SCORE = 0.3;
+
+/**
+ * FileContext is user-owned (not workspace-shared). A lead association is
+ * therefore valid only when the authenticated file owner owns an active lead.
+ */
+async function assertLeadOwnedByUser(userId: string, leadId?: string): Promise<void> {
+  if (!leadId) return;
+  const resolved = await resolveLeadForExecution(userId, leadId);
+  if (!resolved.ok) throw new Error('LEAD_ACCESS_DENIED');
+}
 
 // ===== DOCUMENT CHUNKING =====
 
@@ -213,7 +224,16 @@ export async function retrieveRelevantChunks(
   const topK = options?.topK || 5;
   const minScore = options?.minScore ?? MIN_RELEVANCE_SCORE;
 
+  // Never allow an unscoped FileContext scan. A missing user scope must fail
+  // closed rather than retrieving documents across all accounts.
+  if (!options?.userId) {
+    console.warn('[RAG] Retrieval refused because userId is required');
+    return [];
+  }
+
   try {
+    await assertLeadOwnedByUser(options.userId, options.leadId);
+
     // Generate query embedding
     const queryVector = await generateEmbedding(query);
 
@@ -222,10 +242,10 @@ export async function retrieveRelevantChunks(
       return [];
     }
 
-    // Build where clause for FileContext
-    const where: Record<string, unknown> = {};
-    if (options?.userId) where.userId = options.userId;
-    if (options?.leadId) where.leadId = options.leadId;
+    // FileContext ownership is per user; never treat orgId or leadId as
+    // a substitute for the authenticated user predicate.
+    const where: Record<string, unknown> = { userId: options.userId };
+    if (options.leadId) where.leadId = options.leadId;
 
     // Fetch file contexts with chunks
     const fileContexts = await db.fileContext.findMany({
@@ -327,6 +347,8 @@ export async function ingestFromText(
   userId: string,
   options?: { leadId?: string }
 ): Promise<IngestResult> {
+  await assertLeadOwnedByUser(userId, options?.leadId);
+
   const documentId = `doc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const chunks = chunkDocument(text, documentId);
 
@@ -365,6 +387,9 @@ export async function ingestFromUrl(
   userId: string,
   options?: { leadId?: string }
 ): Promise<IngestResult> {
+  // Reject invalid lead associations before performing an external fetch.
+  await assertLeadOwnedByUser(userId, options?.leadId);
+
   // SECURITY HARDENING (SSRF): validate scheme/host/port and reject any
   // URL that resolves to loopback/private/link-local/metadata ranges.
   const { assertSafeExternalUrl, UnsafeUrlError } = await import('@/lib/security/url-guard');
