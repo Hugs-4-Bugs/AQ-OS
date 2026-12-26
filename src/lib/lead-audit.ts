@@ -38,6 +38,6 @@ export async function logAuditEvent(
     action,
     details: metadata,
     resource: 'lead',
-    resourceId: resourceId || null,
+    resourceId: resourceId || undefined,
   });
 }
