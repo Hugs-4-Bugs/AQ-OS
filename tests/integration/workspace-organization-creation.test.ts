@@ -1,21 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
-const { dbMock, authMock, auditMock } = vi.hoisted(() => ({
+const { dbMock, authMock } = vi.hoisted(() => ({
   dbMock: {
     orgMember: { findFirst: vi.fn(), create: vi.fn() },
     organization: { create: vi.fn() },
     user: { updateMany: vi.fn() },
+    auditLog: { findFirst: vi.fn(), create: vi.fn() },
     $transaction: vi.fn(),
   },
   authMock: vi.fn(),
-  auditMock: vi.fn(),
 }));
 
 vi.mock('@/lib/db', () => ({ db: dbMock }));
 vi.mock('@/lib/auth', () => ({
   getAuthUser: authMock,
-  logAuthEvent: auditMock,
+  logAuthEvent: vi.fn(),
   getClientIp: vi.fn(() => '127.0.0.1'),
   getUserAgent: vi.fn(() => 'organization-creation-test'),
 }));
@@ -58,9 +58,11 @@ describe('workspace organization creation API', () => {
         orgMember: dbMock.orgMember,
         organization: dbMock.organization,
         user: dbMock.user,
+        auditLog: dbMock.auditLog,
       }),
     );
-    auditMock.mockResolvedValue(undefined);
+    dbMock.auditLog.findFirst.mockResolvedValue(null);
+    dbMock.auditLog.create.mockResolvedValue({ id: 'audit-event-1' });
   });
 
   it('always assigns ownership to the authenticated creator, ignoring a body-supplied ownerId', async () => {
@@ -83,10 +85,12 @@ describe('workspace organization creation API', () => {
       where: { id: creator.id, orgId: null },
       data: { orgId: 'new-workspace' },
     }));
-    expect(auditMock).toHaveBeenCalledWith(expect.objectContaining({
-      userId: creator.id,
-      action: 'org_created',
-      resourceId: 'new-workspace',
+    expect(dbMock.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        userId: creator.id,
+        action: 'org_created',
+        resourceId: 'new-workspace',
+      }),
     }));
   });
 
@@ -120,7 +124,7 @@ describe('workspace organization creation API', () => {
 
     expect(response.status).toBe(409);
     expect(dbMock.user.updateMany).toHaveBeenCalled();
-    expect(auditMock).not.toHaveBeenCalled();
+    expect(dbMock.auditLog.create).not.toHaveBeenCalled();
   });
 
   it('rejects an already-associated authenticated account before creating a workspace', async () => {
