@@ -123,6 +123,22 @@ function primeExecutionDoubles(opts?: {
     workflowId: 'wf_1',
     triggerData: null,
   }));
+  mocks.db.workflowExecution.findFirst.mockImplementation(async ({ where }: { where?: { id?: string; idempotencyKey?: string } }) => {
+    if (where?.idempotencyKey) return null;
+    if (where?.id) {
+      return {
+        id: where.id,
+        status: statusById.get(where.id) ?? opts?.liveStatus ?? 'running',
+        retryCount: opts?.retryCount ?? 0,
+        maxRetries: opts?.maxRetries ?? 3,
+        workflowId: 'wf_1',
+        currentStep: 0,
+        triggerData: null,
+        workflow: { userId: 'user_1', id: 'wf_1' },
+      };
+    }
+    return null;
+  });
   mocks.db.workflowLog.create.mockResolvedValue({});
 }
 
