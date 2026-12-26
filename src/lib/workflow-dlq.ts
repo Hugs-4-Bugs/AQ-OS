@@ -125,37 +125,3 @@ export async function purgeDeadLetter(userId: string) {
 
   return { purged };
 }
-
-userId: string) {
-  const userWorkflows = await db.workflowDefinition.findMany({
-    where: { userId },
-    select: { id: true },
-  });
-  const userWorkflowIds = userWorkflows.map((w) => w.id);
-
-  // Delete step logs first (cascade)
-  const deadExecutions = await db.workflowExecution.findMany({
-    where: {
-      isDeadLetter: true,
-      workflowId: { in: userWorkflowIds },
-    },
-    select: { id: true },
-  });
-
-  const deadIds = deadExecutions.map((e) => e.id);
-
-  if (deadIds.length > 0) {
-    await db.workflowLog.deleteMany({
-      where: { executionId: { in: deadIds } },
-    });
-    await db.workflowExecution.deleteMany({
-      where: { id: { in: deadIds } },
-    });
-  }
-
-  await auditLog(userId, 'workflow_dead_letter_purged', 'dead_letter', {
-    count: deadIds.length,
-  });
-
-  return { purged: deadIds.length };
-}
