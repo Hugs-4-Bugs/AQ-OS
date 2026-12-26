@@ -4,6 +4,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
+import { recordAuditEvent } from '@/lib/security/audit-chain';
 import { sendWorkspaceInvitationEmail } from '@/lib/workspace-invitation-email';
 import crypto from 'crypto';
 import { assertInvitationRecipient, normalizeInvitationEmail } from '@/lib/invitation-recipient-guard';
@@ -137,7 +138,7 @@ export async function createInvitation(input: CreateInvitationInput): Promise<In
 
     await reserveWorkspaceSeat(tx, orgId, organization.seatLimit);
 
-    return tx.orgInvitation.create({
+    const createdInvitation = await tx.orgInvitation.create({
       data: {
         orgId,
         email: email.toLowerCase().trim(),
@@ -148,6 +149,14 @@ export async function createInvitation(input: CreateInvitationInput): Promise<In
         seatReserved: true,
       },
     });
+    await recordAuditEvent({
+      actorId: invitedBy,
+      action: 'workspace_invitation_created',
+      resource: 'org_invitation',
+      resourceId: createdInvitation.id,
+      details: { orgId, invitationId: createdInvitation.id, role: createdInvitation.role },
+    }, tx);
+    return createdInvitation;
   });
 
   return {
@@ -314,6 +323,13 @@ export async function revokeInvitation(invitationId: string, revokedBy: string):
     await assertActiveWorkspaceAdmin(tx, invitation.orgId, revokedBy);
 
     await deletePendingWorkspaceInvitation(tx, invitationId, invitation.orgId);
+    await recordAuditEvent({
+      actorId: revokedBy,
+      action: 'workspace_invitation_revoked',
+      resource: 'org_invitation',
+      resourceId: invitationId,
+      details: { orgId: invitation.orgId, invitationId, email: invitation.email },
+    }, tx);
   });
 }
 
@@ -359,7 +375,15 @@ export async function changeInviteRole(
 
   const updated = await db.$transaction(async (tx) => {
     await assertActiveWorkspaceAdmin(tx, invitation.orgId, changedBy);
-    return updatePendingWorkspaceInvitationRole(tx, invitationId, invitation.orgId, newRole);
+    const changed = await updatePendingWorkspaceInvitationRole(tx, invitationId, invitation.orgId, newRole);
+    await recordAuditEvent({
+      actorId: changedBy,
+      action: 'workspace_invitation_role_changed',
+      resource: 'org_invitation',
+      resourceId: invitationId,
+      details: { orgId: invitation.orgId, invitationId, previousRole: invitation.role, newRole },
+    }, tx);
+    return changed;
   });
 
   return formatInvitation(updated);
@@ -449,7 +473,15 @@ export async function acceptInvitation(token: string, userId: string): Promise<I
     if (workspaceClaim.count !== 1) {
       throw new Error('You already belong to another organization');
     }
-    return tx.orgInvitation.findUniqueOrThrow({ where: { id: invitation.id } });
+    const accepted = await tx.orgInvitation.findUniqueOrThrow({ where: { id: invitation.id } });
+    await recordAuditEvent({
+      actorId: userId,
+      action: 'workspace_invitation_accepted',
+      resource: 'org_invitation',
+      resourceId: invitation.id,
+      details: { orgId: invitation.orgId, invitationId: invitation.id },
+    }, tx);
+    return accepted;
   });
 
   return formatInvitation(updated);
