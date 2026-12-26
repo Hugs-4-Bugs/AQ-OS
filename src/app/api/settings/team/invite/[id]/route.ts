@@ -8,6 +8,7 @@ import { db } from '@/lib/db';
 import { requireAuth, logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
 import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
 import { deletePendingWorkspaceInvitation } from '@/lib/workspace-invitation-transaction';
+import { recordAuditEvent } from '@/lib/security/audit-chain';
 
 // DELETE /api/settings/team/invite/[id] - Revoke a pending invitation
 export async function DELETE(
@@ -60,17 +61,15 @@ export async function DELETE(
     await db.$transaction(async (tx) => {
       await assertActiveWorkspaceAdmin(tx, invitation.orgId, user.id);
       await deletePendingWorkspaceInvitation(tx, id, invitation.orgId);
-    });
-
-    // Audit log
-    await logAuthEvent({
-      userId: user.id,
-      action: 'invite_revoked',
-      details: JSON.stringify({ invitationId: id, email: invitation.email, orgId: invitation.orgId }),
-      ipAddress: ip,
-      userAgent: ua,
-      resource: 'org_invitation',
-      resourceId: id,
+      await recordAuditEvent({
+        actorId: user.id,
+        action: 'invite_revoked',
+        resource: 'org_invitation',
+        resourceId: id,
+        details: { invitationId: id, email: invitation.email, orgId: invitation.orgId },
+        ipAddress: ip,
+        userAgent: ua,
+      }, tx);
     });
 
     return NextResponse.json({ success: true, message: 'Invitation revoked' });
