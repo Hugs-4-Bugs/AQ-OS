@@ -85,8 +85,12 @@ function makeWorkflow(steps: { id: string; type: string; name: string; config: s
 }
 
 /** DB doubles for one run: create returns an id; findUnique returns live status. */
-function primeExecutionDoubles(opts?: { liveStatus?: string; finalStatus?: string }) {
-  const statusById = new Map<string, string>();
+function primeExecutionDoubles(opts?: {
+  liveStatus?: string;
+  finalStatus?: string;
+  initialStatuses?: Record<string, string>;
+}) {
+  const statusById = new Map<string, string>(Object.entries(opts?.initialStatuses ?? {}));
   mocks.db.workflowExecution.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => {
     const id = 'exec_1';
     statusById.set(id, typeof data.status === 'string' ? data.status : 'running');
@@ -514,7 +518,10 @@ describe('retry of nodes-based definitions', () => {
       { id: 't', type: 'trigger', title: 'Trigger' },
       { id: 'n1', type: 'action', title: 'Record', config: { actionType: 'add_note', content: 'x' } },
     ]);
-    // The execution's workflow has NO WorkflowStep rows — only nodes
+    // The execution's workflow has NO WorkflowStep rows — only nodes.
+    // Seed the fake persisted state so the atomic retry claim sees the same
+    // failed status that the findFirst fixture returns.
+    primeExecutionDoubles({ initialStatuses: { exec_failed: 'failed' } });
     mocks.db.workflowExecution.findFirst.mockResolvedValue({
       id: 'exec_failed', status: 'failed', workflowId: 'wf_1', currentStep: 0,
       retryCount: 1, maxRetries: 3, timeoutMs: 300000, triggerData: null,

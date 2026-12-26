@@ -314,7 +314,13 @@ function primeStores() {
       let count = 0;
       for (const row of sim.state.leadItems.values()) {
         if (matchesWhere(row, where)) {
-          Object.assign(row, data);
+          for (const [key, value] of Object.entries(data)) {
+            if (value && typeof value === 'object' && 'increment' in (value as Record<string, unknown>)) {
+              row[key] = Number(row[key] ?? 0) + (value as { increment: number }).increment;
+            } else {
+              row[key] = value;
+            }
+          }
           count++;
         }
       }
