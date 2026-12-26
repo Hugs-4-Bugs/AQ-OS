@@ -105,14 +105,14 @@ describe('API key lifecycle audit and workspace scope', () => {
     });
 
     expect(created.id).toBe('api-key-a');
-    expect(state.auditCreate).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({
-        userId: 'user-a',
-        action: 'api_key_created',
-        resourceId: 'api-key-a',
-        details: expect.not.stringContaining(created.rawKey),
-      }),
+    const auditData = state.auditCreate.mock.calls[0][0].data;
+    expect(auditData).toEqual(expect.objectContaining({
+      userId: 'user-a',
+      action: 'api_key_created',
+      resourceId: 'api-key-a',
+      details: expect.objectContaining({ name: 'Integration', orgId: 'workspace-a' }),
     }));
+    expect(JSON.stringify(auditData)).not.toContain(created.rawKey);
   });
 
   it('propagates audit failure so an API key revocation transaction cannot commit alone', async () => {
