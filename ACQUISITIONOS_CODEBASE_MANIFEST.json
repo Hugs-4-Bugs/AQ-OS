@@ -489,5 +489,38 @@
   },
   "recentChanges": [
     "tests/integration/workspace-invitation-lifecycle.test.ts — mocked Prisma/service API contract coverage; no live provider or DB claim"
-  ]
+  ],
+  "governanceRule": {
+    "canonicalDocument": "docs/product/FINAL-EXECUTION-RULE.md",
+    "enforcedBy": "AGENTS.md Part I §§48–49",
+    "lockedOn": "2026-12-26",
+    "preActionReadRequired": true,
+    "noAssistantAddedScope": true,
+    "strictPhaseOrder": [
+      150,
+      151,
+      152,
+      153,
+      154,
+      155,
+      156,
+      157,
+      158,
+      159
+    ],
+    "activePhase": 1,
+    "activePhaseIssue": 150,
+    "phase1Status": "IN_PROGRESS_NOT_COMPLETE",
+    "phases2to10": "NOT_STARTED",
+    "phase1PriorityOrder": [
+      "P0 Complete tenant/resource authorization audit",
+      "P0 Transactional audit logging and cross-instance consistency",
+      "P0 Owner transfer and last-owner protection",
+      "P0 PostgreSQL migration, concurrency and restore evidence",
+      "P0 Two-account browser and real invitation acceptance",
+      "P1 Live payment webhook reconciliation",
+      "P1 Final independent code review and acceptance"
+    ],
+    "ownerRule": "Do not add, reinterpret, reorder, or omit requirements. Stop and ask if ambiguous or conflicting."
+  }
 }
