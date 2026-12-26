@@ -1440,8 +1440,8 @@ async function loadRunPersonalization(
   } catch {
     // unparseable triggerData → fresh resolution below
   }
-  const workflow = await db.workflowDefinition.findUnique({
-    where: { id: execution.workflowId },
+  const workflow = await db.workflowDefinition.findFirst({
+    where: { id: execution.workflowId, userId },
     select: { profileId: true },
   }).catch(() => null);
   const resolvedProfile = await resolveBusinessProfileForUser(userId, {
@@ -1456,11 +1456,9 @@ export async function retryBatchExecution(
   userId: string
 ): Promise<{ success: boolean; executionId?: string; error?: string }> {
   const execution = await db.workflowExecution.findFirst({
-    where: { id: executionId },
-    include: { workflow: { select: { userId: true, id: true } } },
+    where: { id: executionId, workflow: { userId } },
   });
   if (!execution) return { success: false, error: 'Execution not found' };
-  if (execution.workflow.userId !== userId) return { success: false, error: 'Not authorized' };
 
   const retriable = ['failed', 'cancelled', 'exhausted', 'partial'];
   if (!retriable.includes(execution.status)) {
@@ -1499,15 +1497,15 @@ export async function retryBatchExecution(
     }
   }
 
-  const workflow = await db.workflowDefinition.findUnique({
-    where: { id: execution.workflowId },
+  const workflow = await db.workflowDefinition.findFirst({
+    where: { id: execution.workflowId, userId },
     include: { workflowSteps: { orderBy: { order: 'asc' } } },
   });
   if (!workflow) return { success: false, error: 'Workflow not found' };
   const stepLoad = loadStepsForExecution(workflow.workflowSteps, workflow.nodes);
   if (!stepLoad.ok) {
-    await db.workflowExecution.update({
-      where: { id: executionId },
+    await db.workflowExecution.updateMany({
+      where: { id: executionId, workflow: { userId }, status: execution.status },
       data: { status: 'failed', error: stepLoad.error, completedAt: new Date() },
     });
     return { success: false, error: stepLoad.error };
@@ -1520,7 +1518,7 @@ export async function retryBatchExecution(
   // resets lead items and spawns runBatchSteps — the loser returns without
   // touching lead items, preventing duplicate step execution.
   const claim = await db.workflowExecution.updateMany({
-    where: { id: executionId, status: { in: retriable } },
+    where: { id: executionId, workflow: { userId }, status: { in: retriable } },
     data: {
       status: 'running',
       error: null,
@@ -1530,8 +1528,8 @@ export async function retryBatchExecution(
     },
   });
   if (claim.count === 0) {
-    const fresh = await db.workflowExecution.findUnique({
-      where: { id: executionId },
+    const fresh = await db.workflowExecution.findFirst({
+      where: { id: executionId, workflow: { userId } },
       select: { status: true },
     });
     return {
@@ -1546,12 +1544,12 @@ export async function retryBatchExecution(
   // skipped by a cancellation) to pending. Completed leads are NEVER
   // reset — no duplicate outreach.
   await db.workflowExecutionLead.updateMany({
-    where: { executionId, status: 'failed' },
+    where: { executionId, status: 'failed', execution: { workflow: { userId } } },
     data: { status: 'pending', error: null },
   });
   if (execution.status === 'cancelled') {
     await db.workflowExecutionLead.updateMany({
-      where: { executionId, status: 'skipped' },
+      where: { executionId, status: 'skipped', execution: { workflow: { userId } } },
       data: { status: 'pending', error: null },
     });
   }
@@ -1579,16 +1577,14 @@ export async function resumeBatchExecution(
   userId: string
 ): Promise<{ success: boolean; executionId?: string; error?: string }> {
   const execution = await db.workflowExecution.findFirst({
-    where: { id: executionId },
-    include: { workflow: { select: { userId: true, id: true } } },
+    where: { id: executionId, workflow: { userId } },
   });
   if (!execution) return { success: false, error: 'Execution not found' };
-  if (execution.workflow.userId !== userId) return { success: false, error: 'Not authorized' };
   if (execution.status !== 'paused') {
     return { success: false, error: `Cannot resume execution in '${execution.status}' status` };
   }
 
-  const counts = await getLeadCounts(executionId);
+  const counts = await getLeadCounts(executionId, userId);
   if (counts.running === 0 && counts.pending === 0 && counts.skipped === 0) {
     return { success: false, error: 'Nothing to resume — no interrupted or pending leads' };
   }
@@ -1597,17 +1593,20 @@ export async function resumeBatchExecution(
   // (runBatchSteps resumes it from its last completed step); leads skipped
   // by the pause go back to pending.
   await db.workflowExecutionLead.updateMany({
-    where: { executionId, status: 'skipped' },
+    where: { executionId, status: 'skipped', execution: { workflow: { userId } } },
     data: { status: 'pending', error: null },
   });
-  await db.workflowExecution.update({
-    where: { id: executionId },
+  const resumed = await db.workflowExecution.updateMany({
+    where: { id: executionId, workflow: { userId }, status: 'paused' },
     data: {
       status: 'running',
       error: null,
       resumedAt: new Date(),
     },
   });
+  if (resumed.count !== 1) {
+    return { success: false, error: 'Execution not found or state changed; reload and retry' };
+  }
 
   await runBatchSteps(executionId, execution.workflowId, userId, {
     timeoutMs: execution.timeoutMs ?? defaultTimeoutMs(),
