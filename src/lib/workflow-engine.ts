@@ -461,10 +461,11 @@ async function runSteps(
   // all enforce the same "human approval before send" behavior.
   let requiresApproval = false;
   try {
-    const wf = await db.workflowDefinition.findUnique({
-      where: { id: workflowId },
+    const wf = await db.workflowDefinition.findFirst({
+      where: { id: workflowId, userId },
       select: { requiresApproval: true },
     });
+    if (!wf) return;
     requiresApproval = wf?.requiresApproval ?? false;
   } catch {
     requiresApproval = false;
@@ -478,16 +479,21 @@ async function runSteps(
     // "completed" update; a paused execution stops here and resume
     // re-runs the remaining steps from currentStep.
     const liveStatus = await db.workflowExecution
-      .findUnique({ where: { id: executionId }, select: { status: true } })
+      .findFirst({
+        where: { id: executionId, workflowId, workflow: { userId } },
+        select: { status: true },
+      })
       .catch(() => null);
     if (liveStatus?.status === 'cancelled') return;
     if (liveStatus?.status === 'paused') return;
 
-    // Update current step
-    await db.workflowExecution.update({
-      where: { id: executionId },
+    // Update current step only while the execution is still owned by this
+    // caller and remains running; a concurrent pause/cancel must win.
+    const stepAdvanced = await db.workflowExecution.updateMany({
+      where: { id: executionId, workflowId, workflow: { userId }, status: 'running' },
       data: { currentStep: i },
     });
+    if (stepAdvanced.count !== 1) return;
 
     // Phase 4.6 — per-step retries. Explicit opt-in via step config
     // `retries` (bounded by the execution's maxRetries); attempts are
@@ -630,8 +636,8 @@ async function runSteps(
 
       // Retry accounting read BEFORE the terminal write (the notification
       // and logs below never touch this row's retry fields).
-      const execution = await db.workflowExecution.findUnique({
-        where: { id: executionId },
+      const execution = await db.workflowExecution.findFirst({
+        where: { id: executionId, workflowId, workflow: { userId } },
         select: { retryCount: true, maxRetries: true },
       });
       const budgetSpent =
@@ -645,14 +651,15 @@ async function runSteps(
         : 'failed';
 
       // Mark execution as failed/exhausted
-      await db.workflowExecution.update({
-        where: { id: executionId },
+      const failed = await db.workflowExecution.updateMany({
+        where: { id: executionId, workflowId, workflow: { userId }, status: 'running' },
         data: {
           status: terminalStatus,
           error: result.error || 'Step execution failed',
           completedAt: new Date(),
         },
       });
+      if (failed.count !== 1) return;
 
       // ── Part 2 §21 (amended) — never-started fee release ──
       // The failing step is the FIRST step of the whole execution and ZERO
@@ -723,8 +730,13 @@ async function runSteps(
       // budget and can dead-letter. A permanent failure has nothing to
       // retry — it fails once, honestly, with no background re-runs.
       if (retryableFailure && execution && execution.retryCount < execution.maxRetries) {
-        await db.workflowExecution.update({
-          where: { id: executionId },
+        await db.workflowExecution.updateMany({
+          where: {
+            id: executionId,
+            workflowId,
+            workflow: { userId },
+            status: { in: ['failed', 'exhausted'] },
+          },
           data: { retryCount: { increment: 1 } },
         });
       } else if (retryableFailure) {
@@ -746,14 +758,15 @@ async function runSteps(
       .catch(() => null);
     if (finalStatus?.status === 'cancelled' || finalStatus?.status === 'paused') return;
 
-    await db.workflowExecution.update({
-      where: { id: executionId },
+    const completed = await db.workflowExecution.updateMany({
+      where: { id: executionId, workflowId, workflow: { userId }, status: 'running' },
       data: {
         status: 'completed',
         completedAt: new Date(),
         currentStep: steps.length,
       },
     });
+    if (completed.count !== 1) return;
 
     // User-facing notification (deduped per execution — replay/retry of the
     // same execution id will not create a second notification).
