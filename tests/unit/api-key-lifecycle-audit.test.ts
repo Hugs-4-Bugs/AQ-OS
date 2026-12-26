@@ -110,7 +110,10 @@ describe('API key lifecycle audit and workspace scope', () => {
       userId: 'user-a',
       action: 'api_key_created',
       resourceId: 'api-key-a',
-      details: expect.objectContaining({ name: 'Integration', orgId: 'workspace-a' }),
+    }));
+    expect(JSON.parse(auditData.details)).toEqual(expect.objectContaining({
+      name: 'Integration',
+      orgId: 'workspace-a',
     }));
     expect(JSON.stringify(auditData)).not.toContain(created.rawKey);
   });
