@@ -80,17 +80,26 @@ export async function POST(request: NextRequest) {
       ipAddress: getClientIp(request),
       userAgent: getUserAgent(request),
     });
-    const delivery = await sendInviteEmail(invitation.id);
+    let emailSent = false;
+    try {
+      const delivery = await sendInviteEmail(invitation.id);
+      emailSent = delivery.sent;
+    } catch (deliveryError) {
+      console.error('Invitation email delivery failed after invitation commit:', deliveryError);
+    }
 
     return NextResponse.json({
       invitation: toSafeWorkspaceInvitation(invitation),
-      emailSent: delivery.sent,
-      message: delivery.sent ? 'Invitation email delivered' : 'Invitation created, but email delivery failed',
+      emailSent,
+      message: emailSent ? 'Invitation email delivered' : 'Invitation created, but email delivery failed',
     }, { status: 201 });
   } catch (error) {
     if (error instanceof Error) {
       if (error.message.includes('Only organization owners and admins')) {
         return NextResponse.json({ error: 'Only active workspace owners and admins can send invitations' }, { status: 403 });
+      }
+      if (error.message.includes('Maximum pending invitations')) {
+        return NextResponse.json({ error: error.message, code: 'INVITATION_LIMIT_REACHED' }, { status: 409 });
       }
       if (error.message === 'WORKSPACE_SEAT_LIMIT_REACHED') {
         return NextResponse.json({ error: 'Workspace seat limit reached', code: 'WORKSPACE_SEAT_LIMIT_REACHED' }, { status: 409 });
