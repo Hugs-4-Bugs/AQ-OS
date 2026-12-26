@@ -5,6 +5,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
+import { getActiveWorkspaceIdForUser } from '@/lib/workspace-context';
 
 // ═══════════════════════════════════════════════════════════════════
 // TYPE DEFINITIONS
@@ -282,7 +283,7 @@ export async function predictConversionProbability(
 ): Promise<PredictionResult> {
   // Fetch the lead with its activity history and scores
   const lead = await db.lead.findFirst({
-    where: { id: leadId, isActive: true, OR: [{ userId }, { orgId: { not: null } }] },
+    where: { id: leadId, isActive: true, OR: [{ userId }, ...(orgId ? [{ orgId }] : [])] },
     include: {
       leadScores: { orderBy: { scoredAt: 'desc' }, take: 10 },
       activities: { orderBy: { createdAt: 'desc' }, take: 20 },
@@ -427,7 +428,7 @@ export async function predictCloseProbability(
   leadId: string
 ): Promise<PredictionResult> {
   const lead = await db.lead.findFirst({
-    where: { id: leadId, isActive: true, OR: [{ userId }, { orgId: { not: null } }] },
+    where: { id: leadId, isActive: true, OR: [{ userId }, ...(orgId ? [{ orgId }] : [])] },
     include: {
       outreachMessages: {
         where: { status: { in: ['sent', 'delivered', 'opened', 'replied'] } },
@@ -571,15 +572,12 @@ export async function predictExpectedRevenue(
   dateRange?: DateRange
 ): Promise<PredictionResult> {
   // Get user's org for org-scoped leads
-  const user = await db.user.findUnique({
-    where: { id: userId },
-    select: { orgId: true },
-  });
+  const orgId = await getActiveWorkspaceIdForUser(userId);
 
   const where: Record<string, unknown> = {
     isActive: true,
     stage: { not: 'closed_lost' },
-    OR: [{ userId }, ...(user?.orgId ? [{ orgId: user.orgId }] : [])],
+    OR: [{ userId }, ...(orgId ? [{ orgId }] : [])],
   };
   if (dateRange) {
     where.createdAt = { gte: dateRange.start, lte: dateRange.end };
@@ -686,10 +684,7 @@ export async function predictLeadVelocity(
   userId: string,
   days: number = DEFAULT_VELOCITY_DAYS
 ): Promise<PredictionResult> {
-  const user = await db.user.findUnique({
-    where: { id: userId },
-    select: { orgId: true },
-  });
+  const orgId = await getActiveWorkspaceIdForUser(userId);
 
   // Look back 2x the prediction window to compute trend (min 14 days)
   const lookbackDays = Math.max(days * 2, 14);
@@ -697,7 +692,7 @@ export async function predictLeadVelocity(
 
   const where: Record<string, unknown> = {
     isActive: true,
-    OR: [{ userId }, ...(user?.orgId ? [{ orgId: user.orgId }] : [])],
+    OR: [{ userId }, ...(orgId ? [{ orgId }] : [])],
     createdAt: { gte: lookbackStart },
   };
 
@@ -1912,7 +1907,7 @@ export async function generateAllPredictions(
     const activeLeads = await db.lead.findMany({
       where: {
         isActive: true,
-        OR: [{ userId }, ...(user?.orgId ? [{ orgId: user.orgId }] : [])],
+        OR: [{ userId }, ...(orgId ? [{ orgId }] : [])],
       },
       select: { id: true, stage: true },
       take: 100, // Limit to top 100 leads to avoid excessive computation
