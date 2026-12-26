@@ -38,6 +38,8 @@ export interface CreateInvitationInput {
   email: string;
   role: InviteRole;
   invitedBy: string;
+  ipAddress?: string | null;
+  userAgent?: string | null;
 }
 
 export interface InvitationWithDetails extends Invitation {
@@ -56,7 +58,7 @@ const MAX_PENDING_INVITES_PER_ORG = 50;
  * Create a new invitation with role selection
  */
 export async function createInvitation(input: CreateInvitationInput): Promise<Invitation> {
-  const { orgId, email, role, invitedBy } = input;
+  const { orgId, email, role, invitedBy, ipAddress, userAgent } = input;
 
   // Validate role
   if (!['admin', 'member', 'viewer'].includes(role)) {
@@ -155,6 +157,8 @@ export async function createInvitation(input: CreateInvitationInput): Promise<In
       resource: 'org_invitation',
       resourceId: createdInvitation.id,
       details: { orgId, invitationId: createdInvitation.id, role: createdInvitation.role },
+      ipAddress,
+      userAgent,
     }, tx);
     return createdInvitation;
   });
@@ -297,7 +301,11 @@ export async function autoExpire(): Promise<{ expired: number }> {
 /**
  * Revoke an invitation
  */
-export async function revokeInvitation(invitationId: string, revokedBy: string): Promise<void> {
+export async function revokeInvitation(
+  invitationId: string,
+  revokedBy: string,
+  auditContext?: { ipAddress?: string | null; userAgent?: string | null },
+): Promise<void> {
   const invitation = await db.orgInvitation.findUnique({
     where: { id: invitationId },
   });
@@ -329,6 +337,8 @@ export async function revokeInvitation(invitationId: string, revokedBy: string):
       resource: 'org_invitation',
       resourceId: invitationId,
       details: { orgId: invitation.orgId, invitationId, email: invitation.email },
+      ipAddress: auditContext?.ipAddress ?? null,
+      userAgent: auditContext?.userAgent ?? null,
     }, tx);
   });
 }
@@ -339,7 +349,8 @@ export async function revokeInvitation(invitationId: string, revokedBy: string):
 export async function changeInviteRole(
   invitationId: string,
   newRole: InviteRole,
-  changedBy: string
+  changedBy: string,
+  auditContext?: { ipAddress?: string | null; userAgent?: string | null },
 ): Promise<Invitation> {
   if (!['admin', 'member', 'viewer'].includes(newRole)) {
     throw new Error('Invalid role. Must be admin, member, or viewer');
@@ -382,6 +393,8 @@ export async function changeInviteRole(
       resource: 'org_invitation',
       resourceId: invitationId,
       details: { orgId: invitation.orgId, invitationId, previousRole: invitation.role, newRole },
+      ipAddress: auditContext?.ipAddress ?? null,
+      userAgent: auditContext?.userAgent ?? null,
     }, tx);
     return changed;
   });
@@ -392,7 +405,11 @@ export async function changeInviteRole(
 /**
  * Accept an invitation (called when user clicks magic link)
  */
-export async function acceptInvitation(token: string, userId: string): Promise<Invitation> {
+export async function acceptInvitation(
+  token: string,
+  userId: string,
+  auditContext?: { ipAddress?: string | null; userAgent?: string | null },
+): Promise<Invitation> {
   const invitation = await db.orgInvitation.findUnique({
     where: { token },
   });
@@ -480,6 +497,8 @@ export async function acceptInvitation(token: string, userId: string): Promise<I
       resource: 'org_invitation',
       resourceId: invitation.id,
       details: { orgId: invitation.orgId, invitationId: invitation.id },
+      ipAddress: auditContext?.ipAddress ?? null,
+      userAgent: auditContext?.userAgent ?? null,
     }, tx);
     return accepted;
   });
