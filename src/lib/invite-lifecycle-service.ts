@@ -392,8 +392,8 @@ export async function changeInviteRole(
       resource: 'org_invitation',
       resourceId: invitationId,
       details: { orgId: invitation.orgId, invitationId, previousRole: invitation.role, newRole },
-      ipAddress: auditContext?.ipAddress ?? null,
-      userAgent: auditContext?.userAgent ?? null,
+      ipAddress: auditContext?.ipAddress ?? undefined,
+      userAgent: auditContext?.userAgent ?? undefined,
     }, tx);
     return changed;
   });
@@ -496,8 +496,8 @@ export async function acceptInvitation(
       resource: 'org_invitation',
       resourceId: invitation.id,
       details: { orgId: invitation.orgId, invitationId: invitation.id },
-      ipAddress: auditContext?.ipAddress ?? null,
-      userAgent: auditContext?.userAgent ?? null,
+      ipAddress: auditContext?.ipAddress ?? undefined,
+      userAgent: auditContext?.userAgent ?? undefined,
     }, tx);
     return accepted;
   });
