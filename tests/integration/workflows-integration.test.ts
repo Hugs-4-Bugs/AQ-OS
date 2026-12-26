@@ -104,6 +104,9 @@ describe('Full Workflow Execution Pipeline', () => {
       typeof callback === 'function' ? callback(mockDb) : callback
     );
     mockDb.workflowExecutionLead.count.mockResolvedValue(0);
+    // The guarded engine step transition uses updateMany; a successful
+    // transition must return Prisma's { count: 1 } shape.
+    mockDb.workflowExecution.updateMany.mockResolvedValue({ count: 1 });
     // The real engine performs owner-scoped live-status reads before each
     // step. Provide a Promise-returning Prisma double for that query.
     mockDb.workflowExecution.findFirst.mockImplementation(async ({ where }: {
