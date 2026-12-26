@@ -11,6 +11,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
+import { assertMeetingLinkedResourcesAccessible } from '@/lib/meeting-orchestration-service';
 import { moveLeadToStage } from '@/lib/pipeline-service';
 import { sendNotification } from '@/lib/notification-engine';
 
@@ -95,6 +96,12 @@ export async function syncMeetingToLead(meetingId: string): Promise<CRMSyncResul
         auditLogged: false,
         errors: ['Meeting not found'],
       };
+    }
+
+    if (meeting.leadId) {
+      await assertMeetingLinkedResourcesAccessible(meeting.userId, {
+        leadId: meeting.leadId,
+      });
     }
 
     if (!meeting.leadId || !meeting.lead) {
@@ -254,6 +261,13 @@ export async function syncMeetingToDeal(meetingId: string): Promise<CRMSyncResul
       };
     }
 
+    if (meeting.dealId) {
+      await assertMeetingLinkedResourcesAccessible(meeting.userId, {
+        leadId: meeting.leadId,
+        dealId: meeting.dealId,
+      });
+    }
+
     if (!meeting.dealId || !meeting.deal) {
       return {
         success: true,
@@ -385,6 +399,13 @@ export async function onMeetingCompleted(meetingId: string): Promise<CRMSyncResu
         auditLogged: false,
         errors: ['Meeting not found'],
       };
+    }
+
+    if (meeting.leadId || meeting.dealId) {
+      await assertMeetingLinkedResourcesAccessible(meeting.userId, {
+        leadId: meeting.leadId,
+        dealId: meeting.dealId,
+      });
     }
 
     // Update meeting status to completed
@@ -552,6 +573,13 @@ export async function onMeetingCancelled(meetingId: string, reason?: string): Pr
         auditLogged: false,
         errors: ['Meeting not found'],
       };
+    }
+
+    if (meeting.leadId || meeting.dealId) {
+      await assertMeetingLinkedResourcesAccessible(meeting.userId, {
+        leadId: meeting.leadId,
+        dealId: meeting.dealId,
+      });
     }
 
     // Update meeting status to cancelled
