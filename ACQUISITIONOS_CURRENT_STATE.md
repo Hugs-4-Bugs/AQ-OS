@@ -1,3 +1,11 @@
+## Owner-locked execution rule — 2026-12-26
+
+The final owner-approved execution rule is now canonical at [docs/product/FINAL-EXECUTION-RULE.md](docs/product/FINAL-EXECUTION-RULE.md). Root `AGENTS.md` Part I §§48–49 makes it mandatory before every AcquisitionOS action and before any file/code change. The full pre-action read includes AGENTS, final rule, phase ledger, master requirements, traceability, current-state and codebase manifests, current phase issue, and current PR/CI state.
+
+The required phase sequence is strictly #150 → #151 → #152 → #153 → #154 → #155 → #156 → #157 → #158 → #159. No phase may start before the previous phase is accepted with all criteria met and exact-head CI green. Assistant-added scope, requirements, interpretations, refactors, or product decisions are not authorized; ambiguity means stop and ask.
+
+The exact Phase 1 priority list is recorded in the canonical rule and phase ledger. Phase 1 remains IN PROGRESS / NOT COMPLETE. Phases 2–10 remain NOT STARTED. This governance update does not authorize merge or Phase 2.
+
 ## Phase 1 GitHub checkpoint — 2026-12-15 (exact test branch head)
 
 - Branch: `test`; exact head: `36c2df30357694388996cebaeeef78fd024821e1`.
