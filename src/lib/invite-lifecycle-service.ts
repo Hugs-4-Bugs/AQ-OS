@@ -66,18 +66,6 @@ export async function createInvitation(input: CreateInvitationInput): Promise<In
   }
 
 
-  // Check invite limit
-  const pendingCount = await db.orgInvitation.count({
-    where: {
-      orgId,
-      acceptedAt: null,
-      expiresAt: { gt: new Date() },
-    },
-  });
-  if (pendingCount >= MAX_PENDING_INVITES_PER_ORG) {
-    throw new Error(`Maximum pending invitations (${MAX_PENDING_INVITES_PER_ORG}) reached`);
-  }
-
   // Verify inviter is an org member with admin/owner role
   const inviterMember = await db.orgMember.findFirst({
     where: { orgId, userId: invitedBy, status: 'active' },
@@ -101,6 +89,17 @@ export async function createInvitation(input: CreateInvitationInput): Promise<In
   // consume seats so concurrent invitations cannot exceed the workspace cap.
   const invitation = await db.$transaction(async (tx) => {
     await assertActiveWorkspaceAdmin(tx, orgId, invitedBy);
+
+    const pendingCount = await tx.orgInvitation.count({
+      where: {
+        orgId,
+        acceptedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+    });
+    if (pendingCount >= MAX_PENDING_INVITES_PER_ORG) {
+      throw new Error(`Maximum pending invitations (${MAX_PENDING_INVITES_PER_ORG}) reached`);
+    }
 
     const organization = await tx.organization.findUnique({
       where: { id: orgId },
