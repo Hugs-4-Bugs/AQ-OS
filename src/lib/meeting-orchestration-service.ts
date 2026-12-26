@@ -955,6 +955,11 @@ export async function updateMeeting(
     throw new Error('Meeting not found or you do not have access.');
   }
 
+  await assertMeetingLinkedResourcesAccessible(userId, {
+    leadId: existing.leadId,
+    dealId: existing.dealId,
+  });
+
   const { startDateTime, endDateTime, attendees, followUpActions, ...otherParams } = params;
 
   // Update Google Calendar event if we have a calendarEventId
@@ -1145,6 +1150,11 @@ export async function cancelMeeting(
     throw new Error('Meeting not found or you do not have access.');
   }
 
+  await assertMeetingLinkedResourcesAccessible(userId, {
+    leadId: existing.leadId,
+    dealId: existing.dealId,
+  });
+
   if (existing.status === 'cancelled') {
     throw new Error('Meeting is already cancelled.');
   }
@@ -1310,6 +1320,11 @@ export async function completeMeeting(
   if (!existing) {
     throw new Error('Meeting not found or you do not have access.');
   }
+
+  await assertMeetingLinkedResourcesAccessible(userId, {
+    leadId: existing.leadId,
+    dealId: existing.dealId,
+  });
 
   if (existing.status === 'completed') {
     throw new Error('Meeting is already marked as completed.');
@@ -1626,6 +1641,11 @@ export async function rescheduleMeeting(
   if (!existing) {
     throw new Error('Meeting not found or you do not have access.');
   }
+
+  await assertMeetingLinkedResourcesAccessible(userId, {
+    leadId: existing.leadId,
+    dealId: existing.dealId,
+  });
 
   if (existing.status === 'cancelled') {
     throw new Error('Cannot reschedule a cancelled meeting.');
