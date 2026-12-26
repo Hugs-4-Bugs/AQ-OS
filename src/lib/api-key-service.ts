@@ -7,6 +7,8 @@
 import crypto from 'crypto';
 import { db } from '@/lib/db';
 import { createNotificationOnce } from '@/lib/notification-service';
+import { getActiveWorkspaceIdForUser } from '@/lib/workspace-context';
+import { recordAuditEvent } from '@/lib/security/audit-chain';
 
 // ===== CONSTANTS =====
 const KEY_PREFIX_LIVE = 'aq_live_';
@@ -177,6 +179,13 @@ export async function createApiKey(params: CreateApiKeyParams): Promise<{
   /** The raw key — shown only once, never stored */
   rawKey: string;
 }> {
+  // A workspace-bound key can only be created by a current active member.
+  const activeOrgId = await getActiveWorkspaceIdForUser(params.userId);
+  if (params.orgId && params.orgId !== activeOrgId) {
+    throw new Error('WORKSPACE_MEMBERSHIP_REQUIRED');
+  }
+  const targetOrgId = params.orgId ? activeOrgId : null;
+
   // Enforce plan-based key limits
   const existingCount = await db.apiKey.count({
     where: { userId: params.userId, status: { not: 'revoked' } },
@@ -208,34 +217,42 @@ export async function createApiKey(params: CreateApiKeyParams): Promise<{
   const keyPrefix = getKeyPrefix(rawKey);
   const keyHash = hashKey(rawKey);
 
-  // Store in database — only hash, never plaintext
-  const apiKey = await db.apiKey.create({
-    data: {
-      userId: params.userId,
-      orgId: params.orgId || null,
-      name: params.name,
-      keyPrefix,
-      keyHash,
-      environment: params.environment,
-      scopes: params.scopes.join(','),
-      status: 'active',
-      isActive: true,
-      expiresAt: params.expiresAt || null,
-      // FIX 15: rate limit by plan tier unless the caller explicitly
-      // requested a (lower) limit. Free=50, Pro=500, Elite=2000 req/hour.
-      rateLimitPerHour:
-        params.rateLimitPerHour ??
-        PLAN_RATE_LIMITS_PER_HOUR[resolvedPlan] ??
-        1000,
-    },
-  });
-
-  // Audit log
-  await logApiKeyEvent({
-    userId: params.userId,
-    action: 'api_key_created',
-    apiKeyId: apiKey.id,
-    details: `Created API key "${params.name}" (${params.environment}, scopes: ${params.scopes.join(', ')})`,
+  // Store the key and its audit record atomically — only the hash is stored.
+  const apiKey = await db.$transaction(async (tx) => {
+    const created = await tx.apiKey.create({
+      data: {
+        userId: params.userId,
+        orgId: targetOrgId,
+        name: params.name,
+        keyPrefix,
+        keyHash,
+        environment: params.environment,
+        scopes: params.scopes.join(','),
+        status: 'active',
+        isActive: true,
+        expiresAt: params.expiresAt || null,
+        rateLimitPerHour:
+          params.rateLimitPerHour ??
+          PLAN_RATE_LIMITS_PER_HOUR[resolvedPlan] ??
+          1000,
+      },
+    });
+    await recordAuditEvent({
+      actorId: params.userId,
+      action: 'api_key_created',
+      resource: 'api_key',
+      resourceId: created.id,
+      details: {
+        name: params.name,
+        environment: params.environment,
+        scopes: params.scopes,
+        orgId: targetOrgId,
+      },
+      severity: 'MEDIUM',
+      outcome: 'success',
+      securityEventType: 'api_key_created',
+    }, tx);
+    return created;
   });
 
   // User-facing notification (deduped per key).
@@ -495,27 +512,29 @@ export async function listApiKeys(userId: string) {
 
 /** Revoke an API key */
 export async function revokeApiKey(userId: string, apiKeyId: string): Promise<void> {
-  const apiKey = await db.apiKey.findFirst({
-    where: { id: apiKeyId, userId },
+  const apiKey = await db.$transaction(async (tx) => {
+    const existing = await tx.apiKey.findFirst({ where: { id: apiKeyId, userId } });
+    if (!existing) throw new Error('API key not found');
+
+    const changed = await tx.apiKey.updateMany({
+      where: { id: apiKeyId, userId, status: existing.status },
+      data: { status: 'revoked', isActive: false, revokedAt: new Date() },
+    });
+    if (changed.count !== 1) throw new Error('API key state changed; retry the operation');
+
+    await recordAuditEvent({
+      actorId: userId,
+      action: 'api_key_revoked',
+      resource: 'api_key',
+      resourceId: apiKeyId,
+      details: { name: existing.name, keyPrefix: existing.keyPrefix },
+      severity: 'HIGH',
+      outcome: 'success',
+      securityEventType: 'api_key_revoked',
+    }, tx);
+    return existing;
   });
 
-  if (!apiKey) {
-    throw new Error('API key not found');
-  }
-
-  await db.apiKey.update({
-    where: { id: apiKeyId },
-    data: { status: 'revoked', isActive: false, revokedAt: new Date() },
-  });
-
-  await logApiKeyEvent({
-    userId,
-    action: 'api_key_revoked',
-    apiKeyId,
-    details: `Revoked API key "${apiKey.name}" (${apiKey.keyPrefix})`,
-  });
-
-  // User-facing notification (deduped per key — a key can only be revoked once).
   await createNotificationOnce({
     userId,
     type: 'api_key_revoked',
@@ -531,67 +550,75 @@ export async function revokeApiKey(userId: string, apiKeyId: string): Promise<vo
 
 /** Delete an API key permanently */
 export async function deleteApiKey(userId: string, apiKeyId: string): Promise<void> {
-  const apiKey = await db.apiKey.findFirst({
-    where: { id: apiKeyId, userId },
-  });
+  await db.$transaction(async (tx) => {
+    const apiKey = await tx.apiKey.findFirst({ where: { id: apiKeyId, userId } });
+    if (!apiKey) throw new Error('API key not found');
 
-  if (!apiKey) {
-    throw new Error('API key not found');
-  }
+    const deleted = await tx.apiKey.deleteMany({ where: { id: apiKeyId, userId } });
+    if (deleted.count !== 1) throw new Error('API key state changed; retry the operation');
 
-  await db.apiKey.delete({
-    where: { id: apiKeyId },
-  });
-
-  await logApiKeyEvent({
-    userId,
-    action: 'api_key_deleted',
-    apiKeyId,
-    details: `Deleted API key "${apiKey.name}" (${apiKey.keyPrefix})`,
+    await recordAuditEvent({
+      actorId: userId,
+      action: 'api_key_deleted',
+      resource: 'api_key',
+      resourceId: apiKeyId,
+      details: { name: apiKey.name, keyPrefix: apiKey.keyPrefix },
+      severity: 'HIGH',
+      outcome: 'success',
+      securityEventType: 'api_key_deleted',
+    }, tx);
   });
 }
 
 /** Enable a disabled API key */
 export async function enableApiKey(userId: string, apiKeyId: string): Promise<void> {
-  const apiKey = await db.apiKey.findFirst({
-    where: { id: apiKeyId, userId },
-  });
+  await db.$transaction(async (tx) => {
+    const apiKey = await tx.apiKey.findFirst({ where: { id: apiKeyId, userId } });
+    if (!apiKey) throw new Error('API key not found');
+    if (apiKey.status === 'revoked') throw new Error('Cannot enable a revoked key');
+    if (apiKey.status === 'expired') throw new Error('Cannot enable an expired key');
 
-  if (!apiKey) throw new Error('API key not found');
-  if (apiKey.status === 'revoked') throw new Error('Cannot enable a revoked key');
-  if (apiKey.status === 'expired') throw new Error('Cannot enable an expired key');
+    const changed = await tx.apiKey.updateMany({
+      where: { id: apiKeyId, userId, status: apiKey.status },
+      data: { status: 'active', isActive: true },
+    });
+    if (changed.count !== 1) throw new Error('API key state changed; retry the operation');
 
-  await db.apiKey.update({
-    where: { id: apiKeyId },
-    data: { status: 'active', isActive: true },
-  });
-
-  await logApiKeyEvent({
-    userId,
-    action: 'api_key_enabled',
-    apiKeyId,
-    details: `Enabled API key "${apiKey.name}"`,
+    await recordAuditEvent({
+      actorId: userId,
+      action: 'api_key_enabled',
+      resource: 'api_key',
+      resourceId: apiKeyId,
+      details: { name: apiKey.name },
+      severity: 'MEDIUM',
+      outcome: 'success',
+      securityEventType: 'api_key_enabled',
+    }, tx);
   });
 }
 
 /** Disable an API key */
 export async function disableApiKey(userId: string, apiKeyId: string): Promise<void> {
-  const apiKey = await db.apiKey.findFirst({
-    where: { id: apiKeyId, userId },
-  });
+  await db.$transaction(async (tx) => {
+    const apiKey = await tx.apiKey.findFirst({ where: { id: apiKeyId, userId } });
+    if (!apiKey) throw new Error('API key not found');
 
-  if (!apiKey) throw new Error('API key not found');
+    const changed = await tx.apiKey.updateMany({
+      where: { id: apiKeyId, userId, status: apiKey.status },
+      data: { status: 'disabled', isActive: false },
+    });
+    if (changed.count !== 1) throw new Error('API key state changed; retry the operation');
 
-  await db.apiKey.update({
-    where: { id: apiKeyId },
-    data: { status: 'disabled', isActive: false },
-  });
-
-  await logApiKeyEvent({
-    userId,
-    action: 'api_key_disabled',
-    apiKeyId,
-    details: `Disabled API key "${apiKey.name}"`,
+    await recordAuditEvent({
+      actorId: userId,
+      action: 'api_key_disabled',
+      resource: 'api_key',
+      resourceId: apiKeyId,
+      details: { name: apiKey.name },
+      severity: 'HIGH',
+      outcome: 'success',
+      securityEventType: 'api_key_disabled',
+    }, tx);
   });
 }
 
@@ -606,54 +633,57 @@ export async function rotateApiKey(
   environment: string;
   rawKey: string;
 }> {
-  const oldKey = await db.apiKey.findFirst({
-    where: { id: apiKeyId, userId },
-  });
+  const rotated = await db.$transaction(async (tx) => {
+    const oldKey = await tx.apiKey.findFirst({ where: { id: apiKeyId, userId } });
+    if (!oldKey) throw new Error('API key not found');
+    if (oldKey.status === 'revoked') throw new Error('Cannot rotate a revoked key');
 
-  if (!oldKey) throw new Error('API key not found');
-  if (oldKey.status === 'revoked') throw new Error('Cannot rotate a revoked key');
+    const rawKey = generateRawKey(oldKey.environment as 'live' | 'test');
+    const keyPrefix = getKeyPrefix(rawKey);
+    const keyHash = hashKey(rawKey);
 
-  // Generate new key
-  const rawKey = generateRawKey(oldKey.environment as 'live' | 'test');
-  const keyPrefix = getKeyPrefix(rawKey);
-  const keyHash = hashKey(rawKey);
+    const changed = await tx.apiKey.updateMany({
+      where: { id: apiKeyId, userId, status: oldKey.status },
+      data: { status: 'revoked', isActive: false, revokedAt: new Date() },
+    });
+    if (changed.count !== 1) throw new Error('API key state changed; retry the operation');
 
-  // Invalidate old key
-  await db.apiKey.update({
-    where: { id: apiKeyId },
-    data: { status: 'revoked', isActive: false, revokedAt: new Date() },
-  });
+    const newKey = await tx.apiKey.create({
+      data: {
+        userId: oldKey.userId,
+        orgId: oldKey.orgId,
+        name: `${oldKey.name} (rotated)`,
+        keyPrefix,
+        keyHash,
+        environment: oldKey.environment,
+        scopes: oldKey.scopes,
+        status: 'active',
+        isActive: true,
+        expiresAt: oldKey.expiresAt,
+        rateLimitPerHour: oldKey.rateLimitPerHour,
+      },
+    });
 
-  // Create new key with same settings
-  const newKey = await db.apiKey.create({
-    data: {
-      userId: oldKey.userId,
-      orgId: oldKey.orgId,
-      name: `${oldKey.name} (rotated)`,
-      keyPrefix,
-      keyHash,
-      environment: oldKey.environment,
-      scopes: oldKey.scopes,
-      status: 'active',
-      isActive: true,
-      expiresAt: oldKey.expiresAt,
-      rateLimitPerHour: oldKey.rateLimitPerHour,
-    },
-  });
+    await recordAuditEvent({
+      actorId: userId,
+      action: 'api_key_rotated',
+      resource: 'api_key',
+      resourceId: newKey.id,
+      details: { oldApiKeyId: apiKeyId, newApiKeyId: newKey.id, name: oldKey.name },
+      severity: 'HIGH',
+      outcome: 'success',
+      securityEventType: 'api_key_rotated',
+    }, tx);
 
-  await logApiKeyEvent({
-    userId,
-    action: 'api_key_rotated',
-    apiKeyId: newKey.id,
-    details: `Rotated API key "${oldKey.name}" → new key "${newKey.name}" (${newKey.keyPrefix})`,
+    return { newKey, rawKey };
   });
 
   return {
-    id: newKey.id,
-    name: newKey.name,
-    keyPrefix: newKey.keyPrefix,
-    environment: newKey.environment,
-    rawKey, // Shown only once
+    id: rotated.newKey.id,
+    name: rotated.newKey.name,
+    keyPrefix: rotated.newKey.keyPrefix,
+    environment: rotated.newKey.environment,
+    rawKey: rotated.rawKey,
   };
 }
 
