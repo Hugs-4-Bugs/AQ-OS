@@ -1185,7 +1185,8 @@ export async function getExecutionHistory(
     // One extra grouped query attaches the per-run lead summary (batch
     // executions) without N+1 — legacy single-lead rows simply omit it.
     const leadCounts = await getLeadCountsForExecutions(
-      executions.map((e) => e.id)
+      executions.map((e) => e.id),
+      userId
     );
 
     return {
