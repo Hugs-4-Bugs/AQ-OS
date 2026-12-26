@@ -87,6 +87,50 @@ export interface UpdateMeetingParams {
   recordingUrl?: string;
 }
 
+/**
+ * Enforce parent-resource ownership for meeting links. Meetings are user-owned,
+ * but a lead/deal ID supplied by the caller must independently be accessible
+ * to that user or their current active workspace.
+ */
+export async function assertMeetingLinkedResourcesAccessible(
+  userId: string,
+  linked: { leadId?: string | null; dealId?: string | null }
+): Promise<void> {
+  const orgId = await getActiveWorkspaceIdForUser(userId);
+
+  if (linked.leadId) {
+    const lead = await db.lead.findFirst({
+      where: { id: linked.leadId, isActive: true, deletedAt: null },
+      select: { id: true, userId: true, orgId: true },
+    });
+    if (!lead || !canUserAccessLead(lead, { id: userId, orgId })) {
+      throw new Error('LEAD_ACCESS_DENIED');
+    }
+  }
+
+  if (linked.dealId) {
+    const deal = await db.deal.findFirst({
+      where: { id: linked.dealId },
+      select: {
+        id: true,
+        leadId: true,
+        lead: { select: { userId: true, orgId: true, isActive: true } },
+      },
+    });
+    if (
+      !deal ||
+      !deal.lead ||
+      !deal.lead.isActive ||
+      !canUserAccessLead(deal.lead, { id: userId, orgId })
+    ) {
+      throw new Error('DEAL_ACCESS_DENIED');
+    }
+    if (linked.leadId && deal.leadId !== linked.leadId) {
+      throw new Error('DEAL_LEAD_MISMATCH');
+    }
+  }
+}
+
 // ── Meeting Intent Detection ──────────────────────────────────────
 
 const INTENT_PATTERNS: Array<{
@@ -640,38 +684,7 @@ export async function createGoogleMeetMeeting(
 
   // A meeting may reference CRM resources only when the caller can access
   // the parent lead in their own account or current active workspace.
-  const activeOrgId = await getActiveWorkspaceIdForUser(userId);
-  if (leadId) {
-    const lead = await db.lead.findFirst({
-      where: { id: leadId, isActive: true, deletedAt: null },
-      select: { id: true, userId: true, orgId: true },
-    });
-    if (!lead || !canUserAccessLead(lead, { id: userId, orgId: activeOrgId })) {
-      throw new Error('LEAD_ACCESS_DENIED');
-    }
-  }
-
-  if (dealId) {
-    const deal = await db.deal.findFirst({
-      where: { id: dealId },
-      select: {
-        id: true,
-        leadId: true,
-        lead: { select: { userId: true, orgId: true, isActive: true } },
-      },
-    });
-    if (
-      !deal ||
-      !deal.lead ||
-      !deal.lead.isActive ||
-      !canUserAccessLead(deal.lead, { id: userId, orgId: activeOrgId })
-    ) {
-      throw new Error('DEAL_ACCESS_DENIED');
-    }
-    if (leadId && deal.leadId !== leadId) {
-      throw new Error('DEAL_LEAD_MISMATCH');
-    }
-  }
+  await assertMeetingLinkedResourcesAccessible(userId, { leadId, dealId });
 
   // FIX (2026-09-09): Real-time availability check against the user's
   // Google Calendar before scheduling. If the requested time conflicts
