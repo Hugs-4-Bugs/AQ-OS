@@ -191,3 +191,23 @@ Copy this block into the relevant phase section and fill every field before exit
 - **Next code priority:** complete the route/service ownership classification and write regression tests for the remaining genuinely tenant-scoped APIs; then address the audit-chain database-level concurrency/failure design and owner succession only against an explicit policy.
 - **Phase exit:** **NOT MET**. Do not merge PR #160 to develop or start Phase 2. Local Mac, live credentials/providers, production systems and the local database remain untouched.
 
+
+
+## Owner-locked execution rule — 2026-12-26
+
+- Canonical binding rule: [`docs/product/FINAL-EXECUTION-RULE.md`](FINAL-EXECUTION-RULE.md).
+- Root `AGENTS.md` now includes Part I §§48–49 requiring the full pre-action read, prohibiting assistant-added scope/interpretation, locking the exact ten-phase sequence, and preserving the exact Phase 1 priority list.
+- This rule applies before every AcquisitionOS action and before any project-file change, including a one-character edit.
+- Phase order remains: #150 → #151 → #152 → #153 → #154 → #155 → #156 → #157 → #158 → #159. No next phase starts until the current phase meets all issue acceptance criteria and exact-head required CI is green.
+- Phase 1 priority order is exactly:
+  1. P0 — Complete tenant/resource authorization audit.
+  2. P0 — Transactional audit logging and cross-instance consistency.
+  3. P0 — Owner transfer and last-owner protection.
+  4. P0 — PostgreSQL migration, concurrency and restore evidence.
+  5. P0 — Two-account browser and real invitation acceptance.
+  6. P1 — Live payment webhook reconciliation.
+  7. P1 — Final independent code review and acceptance.
+- The 228 route candidates remain an audit workload, not confirmed vulnerabilities.
+- Phase 1 remains **IN PROGRESS / NOT COMPLETE**; Phase 2–10 remain **NOT STARTED**. This governance update does not close a phase or authorize a merge.
+- Required pre-action reads: complete `AGENTS.md`, this rule, this ledger, master requirements, traceability, current-state and codebase manifests, current phase issue, and current PR/CI state.
+- No assistant-generated product scope or alternative interpretation is authorized. Stop and ask the owner if a source requirement is missing, ambiguous, or conflicting.
