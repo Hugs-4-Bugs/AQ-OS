@@ -13,6 +13,8 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
+import { canUserAccessLead } from '@/lib/lead-resolution';
+import { getActiveWorkspaceIdForUser } from '@/lib/workspace-context';
 import { getValidCalendarAccessToken } from '@/lib/google-oauth';
 import { sendEmail } from '@/lib/email';
 import { getAppUrl } from '@/lib/app-url';
@@ -634,6 +636,41 @@ export async function createGoogleMeetMeeting(
   }
   if (startDate < new Date()) {
     throw new Error('Cannot schedule meetings in the past.');
+  }
+
+  // A meeting may reference CRM resources only when the caller can access
+  // the parent lead in their own account or current active workspace.
+  const activeOrgId = await getActiveWorkspaceIdForUser(userId);
+  if (leadId) {
+    const lead = await db.lead.findFirst({
+      where: { id: leadId, isActive: true, deletedAt: null },
+      select: { id: true, userId: true, orgId: true },
+    });
+    if (!lead || !canUserAccessLead(lead, { id: userId, orgId: activeOrgId })) {
+      throw new Error('LEAD_ACCESS_DENIED');
+    }
+  }
+
+  if (dealId) {
+    const deal = await db.deal.findFirst({
+      where: { id: dealId },
+      select: {
+        id: true,
+        leadId: true,
+        lead: { select: { userId: true, orgId: true, isActive: true } },
+      },
+    });
+    if (
+      !deal ||
+      !deal.lead ||
+      !deal.lead.isActive ||
+      !canUserAccessLead(deal.lead, { id: userId, orgId: activeOrgId })
+    ) {
+      throw new Error('DEAL_ACCESS_DENIED');
+    }
+    if (leadId && deal.leadId !== leadId) {
+      throw new Error('DEAL_LEAD_MISMATCH');
+    }
   }
 
   // FIX (2026-09-09): Real-time availability check against the user's
