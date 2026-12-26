@@ -14,6 +14,7 @@
 
 import { db } from '@/lib/db';
 import { getActiveWorkspaceIdForUser } from '@/lib/workspace-context';
+import { canUserAccessLead } from '@/lib/lead-resolution';
 import { logAIAudit } from './ai-audit';
 import { AI_CONFIG } from './ai-provider';
 
@@ -58,6 +59,23 @@ export async function getRelevantMemory(
   type: 'session' | 'lead' | 'org' = 'lead'
 ): Promise<MemoryEntry | null> {
   const cacheKey = `memory:${userId}:${leadId || 'global'}:${type}`;
+
+  // Validate the parent lead before consulting the cache or its analysis.
+  // Cached workspace context must stop being visible after membership
+  // suspension or a change in lead ownership.
+  if (leadId) {
+    const [lead, orgId] = await Promise.all([
+      db.lead.findFirst({
+        where: { id: leadId, isActive: true },
+        select: { userId: true, orgId: true },
+      }),
+      getActiveWorkspaceIdForUser(userId),
+    ]);
+    if (!lead || !canUserAccessLead(lead, { id: userId, orgId })) {
+      memoryCache.delete(cacheKey);
+      return null;
+    }
+  }
 
   // Check cache
   if (type === 'org' && !(await getActiveWorkspaceIdForUser(userId))) {
@@ -172,6 +190,17 @@ export async function updateMemory(
   leadId: string,
   data: UpdateMemoryInput
 ): Promise<void> {
+  const [lead, orgId] = await Promise.all([
+    db.lead.findFirst({
+      where: { id: leadId, isActive: true },
+      select: { userId: true, orgId: true },
+    }),
+    getActiveWorkspaceIdForUser(userId),
+  ]);
+  if (!lead || !canUserAccessLead(lead, { id: userId, orgId })) {
+    throw new Error('LEAD_ACCESS_DENIED');
+  }
+
   const cacheKey = `memory:${userId}:${leadId}:lead`;
   const existing = memoryCache.get(cacheKey);
 
