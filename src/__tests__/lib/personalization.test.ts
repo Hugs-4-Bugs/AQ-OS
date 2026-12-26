@@ -421,6 +421,9 @@ beforeEach(() => {
   sim.state.leads.clear();
   sim.state.balance[USER] = START_BALANCE;
   primePersonalization();
+  mocks.db.$transaction.mockImplementation(
+    async (callback: (tx: unknown) => Promise<unknown>) => callback(mocks.db)
+  );
 });
 
 // ═══ PHASE 16 — per-lead intelligence ═══════════════════════════════
