@@ -120,15 +120,22 @@ export async function PATCH(
         return NextResponse.json({ error: 'Not authorized' }, { status: 403 });
       }
 
-      const reminder = await db.followUpReminder.update({
-        where: { id: reminderId },
+      // Bind the child mutation to the authorized parent in the database
+      // write itself. Checking reminder.leadId after an ID-only update is
+      // too late: it has already changed a foreign lead's reminder.
+      const updateResult = await db.followUpReminder.updateMany({
+        where: { id: reminderId, leadId },
         data: { completed: completed ?? true },
       });
-
-      // Defense in depth: the updated reminder must actually belong to
-      // the lead in the URL (both were previously unscoped).
-      if (reminder.leadId !== leadId) {
+      if (updateResult.count !== 1) {
         return NextResponse.json({ error: 'Not authorized' }, { status: 403 });
+      }
+
+      const reminder = await db.followUpReminder.findFirst({
+        where: { id: reminderId, leadId },
+      });
+      if (!reminder) {
+        return NextResponse.json({ error: 'Reminder not found' }, { status: 404 });
       }
 
       // Update lead.followUpAt to the next earliest pending reminder
