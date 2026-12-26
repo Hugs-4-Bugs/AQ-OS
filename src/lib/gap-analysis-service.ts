@@ -23,6 +23,7 @@
 
 import ZAI from 'z-ai-web-dev-sdk';
 import { db } from '@/lib/db';
+import { getActiveWorkspaceIdForUser } from '@/lib/workspace-context';
 import { deductCredits, refundCredits } from '@/lib/credit-service';
 import { sendNotification } from '@/lib/notification-engine';
 import { logAuditEvent } from '@/lib/lead-audit';
@@ -149,12 +150,8 @@ async function validateLeadAccess(leadId: string, userId: string): Promise<boole
   if (lead.userId === userId) return true;
 
   // Check org membership
-  const user = await db.user.findUnique({
-    where: { id: userId },
-    select: { orgId: true },
-  });
-
-  return !!(user?.orgId && lead.orgId && user.orgId === lead.orgId);
+  const orgId = await getActiveWorkspaceIdForUser(userId);
+  return !!(orgId && lead.orgId && orgId === lead.orgId);
 }
 
 // ═══════════════════════════════════════════════════════════════════
