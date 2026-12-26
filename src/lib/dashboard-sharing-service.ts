@@ -5,6 +5,7 @@
 
 import crypto from 'crypto';
 import { db } from '@/lib/db';
+import { getActiveWorkspaceIdForUser } from '@/lib/workspace-context';
 
 // ═══════════════════════════════════════════════════════════════════
 // TYPE DEFINITIONS
@@ -428,20 +429,13 @@ export async function checkShareAccess(
 
   // If orgSharing is true, check if the requesting user is in the same org
   if (share.orgSharing && requestingUserId) {
-    const creator = await db.user.findUnique({
-      where: { id: share.userId ?? '' },
-      select: { orgId: true },
-    });
+    const [creatorOrgId, requesterOrgId] = await Promise.all([
+      getActiveWorkspaceIdForUser(share.userId ?? ''),
+      getActiveWorkspaceIdForUser(requestingUserId),
+    ]);
 
-    if (creator?.orgId) {
-      const requester = await db.user.findUnique({
-        where: { id: requestingUserId },
-        select: { orgId: true },
-      });
-
-      if (requester?.orgId === creator.orgId) {
-        return { hasAccess: true, share: shareInfo };
-      }
+    if (creatorOrgId && requesterOrgId === creatorOrgId) {
+      return { hasAccess: true, share: shareInfo };
     }
   }
 
