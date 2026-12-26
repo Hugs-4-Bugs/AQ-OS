@@ -396,7 +396,7 @@ export async function executeWorkflowBatch(
 
     if (existingHit) {
       // Replay: report the persisted state of the SAME run.
-      const leadCount = await countLeadItems(existingHit.id);
+      const leadCount = await countLeadItems(existingHit.id, userId);
       return {
         executionId: existingHit.id,
         status: existingHit.status,
@@ -504,9 +504,9 @@ async function createLeadItems(executionId: string, leads: BatchLead[]): Promise
   }
 }
 
-async function countLeadItems(executionId: string): Promise<number> {
+async function countLeadItems(executionId: string, userId: string): Promise<number> {
   try {
-    return await db.workflowExecutionLead.count({ where: { executionId } });
+    return await db.workflowExecutionLead.count({ where: { executionId, execution: { workflow: { userId } } } });
   } catch {
     return 0;
   }
@@ -836,7 +836,7 @@ async function runBatchSteps(
   }
 
   // ── Terminal aggregation ──
-  const totals = await getLeadCounts(executionId);
+  const totals = await getLeadCounts(executionId, userId);
   succeeded = totals.completed;
   failed = totals.failed;
   skipped = totals.skipped;
@@ -1423,7 +1423,7 @@ export async function retryBatchExecution(
     return { success: false, error: `Cannot retry execution in '${execution.status}' status` };
   }
 
-  const counts = await getLeadCounts(executionId);
+  const counts = await getLeadCounts(executionId, userId);
   if (counts.failed === 0 && counts.skipped === 0) {
     return { success: false, error: 'Nothing to retry — no failed or skipped leads in this run' };
   }
