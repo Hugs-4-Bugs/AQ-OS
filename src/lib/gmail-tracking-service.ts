@@ -6,6 +6,7 @@
 
 import crypto from 'crypto';
 import { db } from '@/lib/db';
+import { getActiveWorkspaceIdForUser } from '@/lib/workspace-context';
 import { logUnsubscribeDetected, logBounceDetected } from './gmail-audit-service';
 
 // ===== TYPES =====
@@ -399,16 +400,12 @@ export async function checkUnsubscribeStatus(
     // Check if the unsubscribe belongs to this user or their org
     if (unsubscribe.userId && unsubscribe.userId !== userId) {
       // Check if same org
-      const user = await db.user.findUnique({
-        where: { id: userId },
-        select: { orgId: true },
-      });
-      const unsubUser = await db.user.findUnique({
-        where: { id: unsubscribe.userId },
-        select: { orgId: true },
-      });
+      const [userOrgId, unsubscribeOwnerOrgId] = await Promise.all([
+        getActiveWorkspaceIdForUser(userId),
+        getActiveWorkspaceIdForUser(unsubscribe.userId),
+      ]);
 
-      if (!user?.orgId || user.orgId !== unsubUser?.orgId) {
+      if (!userOrgId || userOrgId !== unsubscribeOwnerOrgId) {
         // Different org/user — still respect the unsubscribe
         // but don't expose details
         return { isUnsubscribed: true };
