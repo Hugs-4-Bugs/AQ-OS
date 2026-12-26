@@ -26,12 +26,15 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
+import type { Prisma } from '@prisma/client';
 import { createHash, randomBytes } from 'crypto';
 
 // ─── Types ───────────────────────────────────────────────────────────
 
 export type AuditSeverity = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
 export type AuditOutcome = 'success' | 'denied' | 'failed' | 'confirmed';
+
+type AuditLogClient = Pick<Prisma.TransactionClient, 'auditLog'>;
 
 export interface RecordAuditEventOptions {
   actorId: string;
@@ -188,18 +191,21 @@ function waitForAuditRetry(attempt: number): Promise<void> {
  * All security-relevant fields are included in the canonical event hash.
  * This function never exposes update or delete operations.
  */
-export async function recordAuditEvent(options: RecordAuditEventOptions): Promise<{ id: string; sequence: number; eventHash: string } | null> {
-  return enqueueWrite(async () => {
+export async function recordAuditEvent(
+  options: RecordAuditEventOptions,
+  client: AuditLogClient = db,
+): Promise<{ id: string; sequence: number; eventHash: string } | null> {
+  const write = async (): Promise<{ id: string; sequence: number; eventHash: string } | null> => {
     // Sanitize all inputs once; retries must preserve the exact event payload.
     const sanitizedDetails = options.details ? JSON.stringify(sanitizeObject(options.details)).slice(0, 4000) : null;
     const sanitizedBefore = options.beforeState ? JSON.stringify(sanitizeObject(options.beforeState)).slice(0, 4000) : null;
     const sanitizedAfter = options.afterState ? JSON.stringify(sanitizeObject(options.afterState)).slice(0, 4000) : null;
 
-    const maxAttempts = 6;
+    const maxAttempts = client === db ? 6 : 1;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
         // Re-read the latest committed chain head on every retry.
-        const lastEvent = await db.auditLog.findFirst({
+        const lastEvent = await client.auditLog.findFirst({
           where: { sequence: { not: null } },
           orderBy: { sequence: 'desc' },
           select: { sequence: true, eventHash: true },
@@ -232,7 +238,7 @@ export async function recordAuditEvent(options: RecordAuditEventOptions): Promis
           confirmed,
         });
 
-        const event = await db.auditLog.create({
+        const event = await client.auditLog.create({
           data: {
             userId: options.actorId,
             action: options.action,
@@ -257,6 +263,10 @@ export async function recordAuditEvent(options: RecordAuditEventOptions): Promis
 
         return { id: event.id, sequence, eventHash };
       } catch (error) {
+        // A transaction-scoped caller must fail its whole transaction when
+        // the audit write fails; the business mutation must not commit alone.
+        if (client !== db) throw error;
+
         if (isRetryableAuditWriteError(error) && attempt < maxAttempts - 1) {
           await waitForAuditRetry(attempt);
           continue;
@@ -273,7 +283,11 @@ export async function recordAuditEvent(options: RecordAuditEventOptions): Promis
     }
 
     return null;
-  });
+  };
+
+  // Keep default writers serialized within this process. Transaction-scoped
+  // writes execute on their caller's transaction client and roll back with it.
+  return client === db ? enqueueWrite(write) : write();
 }
 
 // ─── Audit Integrity Verification ────────────────────────────────────
