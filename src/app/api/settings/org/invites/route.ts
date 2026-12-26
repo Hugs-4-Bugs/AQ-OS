@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAuthUser, logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
+import { getAuthUser, getClientIp, getUserAgent } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { createInvitation, listOrgInvitations, sendInviteEmail, type InviteRole } from '@/lib/invite-lifecycle-service';
 import { toSafeWorkspaceInvitation } from '@/lib/workspace-invitation-presenter';
@@ -109,16 +109,8 @@ export async function POST(request: NextRequest) {
       email,
       role,
       invitedBy: authUser.id,
-    });
-
-    await logAuthEvent({
-      userId: authUser.id,
-      action: 'workspace_invitation_created',
-      details: JSON.stringify({ orgId: authUser.orgId, invitationId: invitation.id, email: invitation.email, role: invitation.role }),
       ipAddress: getClientIp(request),
       userAgent: getUserAgent(request),
-      resource: 'org_invitation',
-      resourceId: invitation.id,
     });
 
     const delivery = await sendInviteEmail(invitation.id);
