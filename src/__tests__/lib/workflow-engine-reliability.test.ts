@@ -100,6 +100,24 @@ function primeExecutionDoubles(opts?: { liveStatus?: string; finalStatus?: strin
     workflowId: 'wf_1',
     triggerData: null,
   }));
+  mocks.db.workflowExecution.findFirst.mockImplementation(async ({ where }: { where?: { id?: string; idempotencyKey?: string } }) => {
+    // Idempotency lookups return no prior execution unless a test overrides
+    // this mock. Live status/ownership queries resolve the current run row.
+    if (where?.idempotencyKey) return null;
+    if (where?.id) {
+      return {
+        id: where.id,
+        status: opts?.liveStatus ?? 'running',
+        retryCount: 0,
+        maxRetries: 3,
+        workflowId: 'wf_1',
+        currentStep: 0,
+        triggerData: null,
+        workflow: { userId: 'user_1', id: 'wf_1' },
+      };
+    }
+    return null;
+  });
   mocks.db.workflowExecution.update.mockResolvedValue({});
   mocks.db.workflowExecution.updateMany.mockResolvedValue({ count: 1 });
   mocks.db.workflowLog.create.mockResolvedValue({});
