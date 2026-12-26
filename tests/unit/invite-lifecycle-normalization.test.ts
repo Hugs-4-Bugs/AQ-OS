@@ -25,8 +25,9 @@ import { createInvitation } from '@/lib/invite-lifecycle-service';
 describe('createInvitation normalized duplicate protection', () => {
   const tx = {
     orgMember: { findMany: vi.fn() },
-    orgInvitation: { findMany: vi.fn(), create: vi.fn() },
+    orgInvitation: { count: vi.fn(), findMany: vi.fn(), create: vi.fn() },
     organization: { findUnique: vi.fn() },
+    auditLog: { findFirst: vi.fn(), create: vi.fn() },
   };
 
   beforeEach(() => {
@@ -38,7 +39,10 @@ describe('createInvitation normalized duplicate protection', () => {
     dbMock.$transaction.mockImplementation((callback: (client: typeof tx) => unknown) => callback(tx));
     tx.organization.findUnique.mockResolvedValue({ id: 'org-1', seatLimit: 5 });
     tx.orgMember.findMany.mockResolvedValue([]);
+    tx.orgInvitation.count.mockResolvedValue(0);
     tx.orgInvitation.findMany.mockResolvedValue([]);
+    tx.auditLog.findFirst.mockResolvedValue(null);
+    tx.auditLog.create.mockResolvedValue({ id: 'audit-event-1' });
     tx.orgInvitation.create.mockResolvedValue({
       id: 'invite-1',
       orgId: 'org-1',
