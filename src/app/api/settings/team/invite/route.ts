@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser, getClientIp, getUserAgent } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { createInvitation, sendInviteEmail } from '@/lib/invite-lifecycle-service';
+import { toSafeWorkspaceInvitation } from '@/lib/workspace-invitation-presenter';
 
 export async function GET(request: NextRequest) {
   try {
@@ -75,7 +76,7 @@ export async function POST(request: NextRequest) {
     const invitation = await createInvitation({
       orgId: authUser.orgId,
       email,
-      role,
+      role: role as 'admin' | 'member' | 'viewer',
       invitedBy: authUser.id,
       ipAddress: getClientIp(request),
       userAgent: getUserAgent(request),
