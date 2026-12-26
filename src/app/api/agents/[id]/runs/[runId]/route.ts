@@ -12,12 +12,12 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     if (!run) return NextResponse.json({ error: 'Run not found' }, { status: 404 });
 
     const memory = await db.agentMemory.findMany({
-      where: { runId: run.id },
+      where: { runId: run.id, userId: user.id },
       orderBy: { createdAt: 'asc' },
       take: 100,
     });
     const approvals = await db.agentApproval.findMany({
-      where: { runId: run.id },
+      where: { runId: run.id, userId: user.id },
       orderBy: { requestedAt: 'desc' },
     });
     return NextResponse.json({ run, memory, approvals });
