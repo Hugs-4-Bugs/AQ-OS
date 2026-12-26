@@ -1,3 +1,22 @@
+## Phase 1 P0-1 tenant/resource authorization audit — GitHub checkpoint 2026-12-26
+
+- **Status:** IN PROGRESS — NOT COMPLETE. This checkpoint records a verified subset of the tenant/resource audit; it does not mark P0-1 complete.
+- **Implementation branch/head:** `test` at `3f83354cba4d3fe3d5f479da2e742231f5d04814`.
+- **Base:** `develop` remains `f76726d76528b5dda0e238c78be7c160a4aee679`; no merge or deploy performed.
+- **Phase PR:** [#160](https://github.com/Hugs-4-Bugs/AQ-OS/pull/160), open and unmerged.
+- **Exact-head CI:** [run #51986987284](https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/51986987284) — SUCCESS on this exact SHA. TypeScript, ESLint, production build and the complete Vitest suite passed. Test result: **3,838 passed, 6 skipped; 227 test files passed, 2 skipped (229 total)**. The workspace-seat/audit-chain migration apply/rollback fixture and isolated HTTP integration DB preparation also passed. The fixture is disposable CI evidence, not production restore or PostgreSQL evidence.
+- **Forward-only tenant/resource fixes included in this source head:**
+  - `src/app/api/deals/[id]/route.ts` — deal PATCH lookup/write and lead-stage side effects remain bound to the authorized lead owner or same non-null workspace; `tests/unit/deal-child-tenant-isolation.test.ts`.
+  - `src/app/api/leads/[id]/reminders/route.ts` — reminder PATCH mutation is bound to both reminder ID and URL parent lead ID before any change; `tests/unit/reminder-child-tenant-isolation.test.ts`.
+  - `src/lib/meetings/meeting-orchestration-service.ts` — reply-driven meeting orchestration uses the existing owner-only execution lead resolver before calendar or meeting side effects; `tests/unit/meeting-orchestration-tenant-isolation.test.ts`.
+  - `src/lib/meetings/crm-sync.ts` — existing linked-resource access guard is enforced in the four CRM sync/completion/cancellation service entry points before linked CRM, meeting, audit or notification side effects; `tests/unit/meeting-crm-sync-tenant-isolation.test.ts`.
+  - `src/app/api/notifications/[id]/route.ts`, `src/app/api/notifications/[id]/read/route.ts`, `src/app/api/notifications/mark-read/route.ts`, and `src/lib/notification-engine.ts` — single-item mutations carry the authenticated owner predicate into the write itself; zero-row conditional writes do not emit subsequent audit/realtime side effects; `tests/unit/notification-tenant-isolation.test.ts`.
+- **Audit scope remains partial:** the 594 API route tree and 228 name-filtered candidates still require classification; 228 is a candidate workload, not 228 confirmed defects. A number of reviewed categories are correctly user-owned or have explicit public/share semantics and were left unchanged.
+- **Unresolved owner decision:** the tenant inventory's lead-export table allows optional workspace scope while its detailed note says lead exports should remain owner-only. Lead export behavior was not changed. The owner must resolve this conflict before that part of the inventory can be accepted.
+- **Other outstanding P0-1 evidence:** exhaustive classification of every workspace-owned API/service/cache/file/key/report/workflow/memory entry point; final current-head diff review; independent review of the latest final diff (the connected review service reported its usage limit); and the export-policy decision.
+- **Not verified here:** local Mac checkout/status or tests, authenticated two-account browser acceptance, real invitation email delivery, live payment/provider actions, PostgreSQL concurrency, production migration/restore, and production operation. No local checkout, database, environment file, secret, real email, payment or production resource was accessed or changed.
+- **Phase gate:** P0-1 remains IN PROGRESS; do not start P0-2 until the tenant/resource inventory and its decisions have been completed and evidenced. Phase 1 remains IN PROGRESS / NOT COMPLETE; Phase 2–10 remain NOT STARTED.
+
 ## Phase 1 GitHub checkpoint — 2026-12-14 (exact test branch head)
 
 - Branch: `test`; exact head: `c6be8e4616a6a5b0dad0cc464d3fc438df140471`.

@@ -1,3 +1,18 @@
+## Latest GitHub-only Phase 1 continuation checkpoint — 2026-12-26
+
+- **Implementation source:** GitHub `test` at `3f83354cba4d3fe3d5f479da2e742231f5d04814`.
+- **develop:** unchanged at `f76726d76528b5dda0e238c78be7c160a4aee679`.
+- **PR #160:** open, unmerged; **issue #150:** open. PR #161 remains a draft tenant-inventory document, not accepted as an exhaustive inventory.
+- **Exact-head CI:** [run #51986987284](https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/51986987284) SUCCESS on the exact source head. TypeScript, ESLint, production build and complete Vitest suite passed. Suite: **3,838 passed, 6 skipped; 227 test files passed, 2 skipped**. Disposable workspace-seat/audit-chain migration apply/rollback fixture and isolated HTTP integration DB preparation passed.
+- **Tenant/resource fixes newly verified on test:** deal PATCH parent scoping; lead-reminder child ID binding; owner-only reply-meeting orchestration; active-workspace linked-resource guard in meeting CRM sync; owner-scoped notification PATCH/DELETE/read/archive mutations and race-denial side-effect suppression. See the exact tests listed in the current Phase 1 ledger and requirements traceability.
+- **P0-1 is still PARTIAL.** The audit has not classified every workspace-owned route/service/cache/file/key/report/workflow/memory path. The 594-route API tree and 228 name-filtered candidates remain a review workload; the candidate count is not a vulnerability count.
+- **Unresolved policy decision:** the draft tenant inventory has contradictory lead-export ownership wording (resource table permits optional workspace scope; detailed note says owner-only). Export behavior has not been changed pending owner clarification.
+- **Independent review:** pending. The latest PR review service response reported the Codex usage limit; earlier resolved review threads predate this final source head.
+- **Phase 1 remains IN PROGRESS / NOT COMPLETE.** P0-2 audit-chain/transactional work has not started. Phase 2–10 remain NOT STARTED.
+- **Operational limitations:** local Mac checkout/status/tests, real two-account browser acceptance, live invitation delivery, live payment/provider reconciliation, PostgreSQL concurrency, production migration/restore and production operation are NOT VERIFIED. This checkpoint is GitHub-only; no local checkout, database, environment file, secret, real email, payment or production resource was accessed or modified.
+
+---
+
 ## Owner-locked execution rule — 2026-12-26
 
 The final owner-approved execution rule is now canonical at [docs/product/FINAL-EXECUTION-RULE.md](docs/product/FINAL-EXECUTION-RULE.md). Root `AGENTS.md` Part I §§48–49 makes it mandatory before every AcquisitionOS action and before any file/code change. The full pre-action read includes AGENTS, final rule, phase ledger, master requirements, traceability, current-state and codebase manifests, current phase issue, and current PR/CI state.

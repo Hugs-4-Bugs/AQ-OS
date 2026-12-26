@@ -127,3 +127,26 @@ Phase 1 is **in progress**, not complete. Exact source head `27e4c2b19d4d6f5c666
 
 Phase 1 remains **IN PROGRESS / NOT COMPLETE**. No merge or Phase 2 start until every blocking item has evidence.
 
+
+
+## Phase 1 P0-1 tenant/resource authorization audit — 2026-12-26
+
+| Resource boundary | Exact source and regression evidence | Status on `test` |
+|---|---|---|
+| Deal as a lead child | `src/app/api/deals/[id]/route.ts`; `tests/unit/deal-child-tenant-isolation.test.ts`; exact-head CI [#51986987284](https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/51986987284) | Implemented and automated-tested: parent lead owner/same non-null workspace predicate is applied to PATCH read/write and stage side effects. Standalone deals list remains owner-only. Not merged to develop. |
+| Lead follow-up reminder child | `src/app/api/leads/[id]/reminders/route.ts`; `tests/unit/reminder-child-tenant-isolation.test.ts`; exact-head CI #51986987284 | Implemented and automated-tested: PATCH uses both reminder ID and parent lead ID in the mutation; foreign child IDs cannot be changed through another lead's route. Not merged to develop. |
+| Reply-driven meeting orchestration | `src/lib/meetings/meeting-orchestration-service.ts`; `tests/unit/meeting-orchestration-tenant-isolation.test.ts`; exact-head CI #51986987284 | Implemented and automated-tested: the existing owner-only execution resolver runs before autonomy/calendar/meeting work. Not merged to develop. |
+| Meeting-to-CRM side effects | `src/lib/meetings/crm-sync.ts`; `tests/unit/meeting-crm-sync-tenant-isolation.test.ts`; exact-head CI #51986987284 | Implemented and automated-tested: existing linked-resource authorization runs before the four exported CRM sync/completion/cancellation paths write CRM or meeting side effects. Not merged to develop. |
+| Single-item notification mutations | `src/app/api/notifications/[id]/route.ts`, `src/app/api/notifications/[id]/read/route.ts`, `src/app/api/notifications/mark-read/route.ts`, `src/lib/notification-engine.ts`; `tests/unit/notification-tenant-isolation.test.ts`; exact-head CI #51986987284 | Implemented and automated-tested: owner ID remains in the database update/delete predicate; race-denied writes do not emit subsequent audit/realtime events. Not merged to develop. |
+
+### Current exact-head evidence
+
+- Implementation head: `3f83354cba4d3fe3d5f479da2e742231f5d04814` on `test`.
+- Actions [#51986987284](https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/51986987284): TypeScript/ESLint, production build and complete Vitest suite all SUCCESS; **3,838 passed, 6 skipped** across 229 files (227 passed, 2 skipped). Disposable migration apply/rollback and isolated HTTP integration DB preparation passed.
+- PR #160 remains open/unmerged; `develop` remains `f76726d76528b5dda0e238c78be7c160a4aee679`. This is test-branch evidence only.
+- The broader tenant/resource inventory remains PARTIAL. The 228 route candidates are a classification workload, not 228 confirmed vulnerabilities.
+- Lead export scope contains a conflict in the draft inventory (optional workspace scope in the resource table vs owner-only in the detailed note). No behavior was changed; owner decision is required.
+- Independent review of the latest final diff remains pending because the connected Codex review service reported its usage limit. Prior resolved review threads are not a review of this current head.
+- No local Mac, two-account browser, live email/payment, PostgreSQL concurrency, production restore or production verification is claimed.
+
+**Phase 1 P0-1 status: IN PROGRESS / NOT COMPLETE. Do not begin P0-2 until the remaining route/service classification and owner decision are completed.**
