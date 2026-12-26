@@ -5,6 +5,7 @@ import { revokeInvitation, changeInviteRole, sendInviteEmail, acceptInvitation, 
 import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
 import { deletePendingWorkspaceInvitation } from '@/lib/workspace-invitation-transaction';
 import { toSafeWorkspaceInvitation } from '@/lib/workspace-invitation-presenter';
+import { recordAuditEvent } from '@/lib/security/audit-chain';
 
 // ═══════════════════════════════════════════════════════════════════
 // GET /api/settings/org/invites/[id] — Get invitation details
@@ -123,14 +124,12 @@ export async function POST(
         }
 
         const invitation = await acceptInvitation(token, authUser.id);
-        await logAuthEvent({ userId: authUser.id, action: 'workspace_invitation_accepted', details: JSON.stringify({ orgId: invitation.orgId, invitationId: invitation.id }), ipAddress: getClientIp(request), userAgent: getUserAgent(request), resource: 'org_invitation', resourceId: invitation.id });
         return NextResponse.json({ invitation: toSafeWorkspaceInvitation(invitation), message: 'Invitation accepted successfully' });
       }
 
       case 'revoke': {
         // Admin/owner revoking the invitation
         await revokeInvitation(id, authUser.id);
-        await logAuthEvent({ userId: authUser.id, action: 'workspace_invitation_revoked', details: JSON.stringify({ invitationId: id }), ipAddress: getClientIp(request), userAgent: getUserAgent(request), resource: 'org_invitation', resourceId: id });
         return NextResponse.json({ message: 'Invitation revoked successfully' });
       }
 
@@ -177,7 +176,6 @@ export async function POST(
         }
 
         const invitation = await changeInviteRole(id, newRole, authUser.id);
-        await logAuthEvent({ userId: authUser.id, action: 'workspace_invitation_role_changed', details: JSON.stringify({ invitationId: id, role: newRole }), ipAddress: getClientIp(request), userAgent: getUserAgent(request), resource: 'org_invitation', resourceId: id });
         return NextResponse.json({ invitation: toSafeWorkspaceInvitation(invitation), message: `Role changed to ${newRole}` });
       }
 
@@ -253,9 +251,16 @@ export async function DELETE(
     await db.$transaction(async (tx) => {
       await assertActiveWorkspaceAdmin(tx, invitation.orgId, authUser.id);
       await deletePendingWorkspaceInvitation(tx, id, invitation.orgId);
+      await recordAuditEvent({
+        actorId: authUser.id,
+        action: 'workspace_invitation_deleted',
+        resource: 'org_invitation',
+        resourceId: id,
+        details: { invitationId: id, orgId: invitation.orgId },
+        ipAddress: getClientIp(request),
+        userAgent: getUserAgent(request),
+      }, tx);
     });
-
-    await logAuthEvent({ userId: authUser.id, action: 'workspace_invitation_deleted', details: JSON.stringify({ invitationId: id, orgId: invitation.orgId }), ipAddress: getClientIp(request), userAgent: getUserAgent(request), resource: 'org_invitation', resourceId: id });
     return NextResponse.json({ message: 'Invitation deleted successfully' });
   } catch (error) {
     if (error instanceof Error && error.message === 'INVITATION_NOT_PENDING') {
