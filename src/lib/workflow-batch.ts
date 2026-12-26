@@ -307,7 +307,7 @@ export async function executeWorkflowBatch(
     const createExecutionRecord = async (client: typeof db): Promise<void> => {
       if (options.idempotencyKey) {
         const found = await client.workflowExecution.findFirst({
-          where: { idempotencyKey: options.idempotencyKey, workflowId },
+          where: { idempotencyKey: options.idempotencyKey, workflowId, userId, workflow: { userId } },
           select: { id: true, status: true, currentStep: true },
         });
         if (found) {
@@ -374,7 +374,7 @@ export async function executeWorkflowBatch(
           (txErr as { code?: string }).code === 'P2002'
         ) {
           const winner = await db.workflowExecution.findFirst({
-            where: { idempotencyKey: options.idempotencyKey, workflowId },
+            where: { idempotencyKey: options.idempotencyKey, workflowId, userId, workflow: { userId } },
             select: { id: true, status: true, currentStep: true },
           });
           if (winner) {
@@ -410,7 +410,7 @@ export async function executeWorkflowBatch(
     const executionId = createdHit.id;
 
     // Per-lead child rows — the run's item ledger.
-    await createLeadItems(executionId, leads);
+    await createLeadItems(executionId, userId, leads);
 
     // Invalid definition: honest failure, no steps, no side effects.
     if (!stepLoad.ok) {
@@ -457,8 +457,8 @@ export async function executeWorkflowBatch(
       workflowId, executionId, workflowName: workflow.name, leadCount: leads.length,
     });
 
-    const finalExecution = await db.workflowExecution.findUnique({
-      where: { id: executionId },
+    const finalExecution = await db.workflowExecution.findFirst({
+      where: { id: executionId, userId, workflow: { userId } },
       select: { id: true, status: true, error: true, currentStep: true },
     });
 
@@ -483,7 +483,7 @@ export async function executeWorkflowBatch(
 
 /** Create the per-lead child rows (chunked; falls back to sequential creates
  * for test doubles without createMany). */
-async function createLeadItems(executionId: string, leads: BatchLead[]): Promise<void> {
+async function createLeadItems(executionId: string, userId: string, leads: BatchLead[]): Promise<void> {
   const rows = leads.map((lead) => ({
     executionId,
     leadId: lead.id,
@@ -492,16 +492,24 @@ async function createLeadItems(executionId: string, leads: BatchLead[]): Promise
     status: 'pending',
   }));
   const CHUNK = 500;
-  const createMany = (db.workflowExecutionLead as unknown as { createMany?: unknown }).createMany;
-  if (typeof createMany === 'function') {
-    for (let i = 0; i < rows.length; i += CHUNK) {
-      await db.workflowExecutionLead.createMany({ data: rows.slice(i, i + CHUNK) });
+  await db.$transaction(async (tx) => {
+    const parent = await tx.workflowExecution.findFirst({
+      where: { id: executionId, userId, workflow: { userId } },
+      select: { id: true },
+    });
+    if (!parent) throw new Error('Execution not found');
+
+    const createMany = (tx.workflowExecutionLead as unknown as { createMany?: unknown }).createMany;
+    if (typeof createMany === 'function') {
+      for (let i = 0; i < rows.length; i += CHUNK) {
+        await tx.workflowExecutionLead.createMany({ data: rows.slice(i, i + CHUNK) });
+      }
+      return;
     }
-    return;
-  }
-  for (const row of rows) {
-    await db.workflowExecutionLead.create({ data: row });
-  }
+    for (const row of rows) {
+      await tx.workflowExecutionLead.create({ data: row });
+    }
+  });
 }
 
 async function countLeadItems(executionId: string, userId: string): Promise<number> {
@@ -535,8 +543,8 @@ async function runBatchSteps(
   // Approval gate (same load as the engine's runSteps).
   let requiresApproval = false;
   try {
-    const wf = await db.workflowDefinition.findUnique({
-      where: { id: workflowId },
+    const wf = await db.workflowDefinition.findFirst({
+      where: { id: workflowId, userId },
       select: { requiresApproval: true },
     });
     requiresApproval = wf?.requiresApproval ?? false;
@@ -544,11 +552,11 @@ async function runBatchSteps(
     requiresApproval = false;
   }
 
-  const steps = await loadExecutionSteps(workflowId);
+  const steps = await loadExecutionSteps(workflowId, userId);
   const segmentStartedAtMs = runOptions.startedAtMs;
 
   const items = await db.workflowExecutionLead.findMany({
-    where: { executionId, status: 'pending' },
+    where: { executionId, status: 'pending', execution: { workflow: { userId } } },
     orderBy: { createdAt: 'asc' },
   });
 
@@ -564,16 +572,17 @@ async function runBatchSteps(
 
     // Mid-run cancel/pause (checked between leads).
     const liveStatus = await db.workflowExecution
-      .findUnique({ where: { id: executionId }, select: { status: true } })
+      .findFirst({ where: { id: executionId, workflowId, workflow: { userId } }, select: { status: true } })
       .catch(() => null);
     if (liveStatus?.status === 'cancelled' || liveStatus?.status === 'paused') break;
 
     const leadStartedAt = Date.now();
     const outcomes: LeadStepOutcome[] = [];
-    await db.workflowExecutionLead.update({
-      where: { id: item.id },
+    const started = await db.workflowExecutionLead.updateMany({
+      where: { id: item.id, executionId, execution: { workflow: { userId } }, status: 'pending' },
       data: { status: 'running', startedAt: new Date(), attempts: { increment: 1 }, stepSummary: null },
     });
+    if (started.count !== 1) continue;
     await emitWorkflowEvent('workflow_lead_started', userId, {
       executionId, leadId: item.leadId, leadName: item.leadName,
     });
@@ -618,7 +627,7 @@ async function runBatchSteps(
 
       // Honor mid-run cancellation and pause BEFORE each step.
       const stepStatus = await db.workflowExecution
-        .findUnique({ where: { id: executionId }, select: { status: true } })
+        .findFirst({ where: { id: executionId, workflowId, workflow: { userId } }, select: { status: true } })
         .catch(() => null);
       if (stepStatus?.status === 'cancelled' || stepStatus?.status === 'paused') {
         interruptedMidLead = true;
@@ -626,8 +635,8 @@ async function runBatchSteps(
       }
 
       // Overall progress (step-units across the whole run).
-      await db.workflowExecution.update({
-        where: { id: executionId },
+      await db.workflowExecution.updateMany({
+        where: { id: executionId, workflowId, workflow: { userId }, status: 'running' },
         data: { currentStep: totalCompletedSteps + completedInThisLead },
       }).catch(() => {});
 
@@ -674,7 +683,7 @@ async function runBatchSteps(
         if (!classification.retryable) break;
 
         const midStatus = await db.workflowExecution
-          .findUnique({ where: { id: executionId }, select: { status: true } })
+          .findFirst({ where: { id: executionId, workflowId, workflow: { userId } }, select: { status: true } })
           .catch(() => null);
         if (midStatus?.status === 'cancelled' || midStatus?.status === 'paused') {
           interruptedMidRetry = true;
@@ -774,15 +783,15 @@ async function runBatchSteps(
     if (interruptedMidLead) {
       // Persist this lead's partial progress so a later resume continues
       // from its last completed step; the item stays 'running'.
-      await db.workflowExecutionLead.update({
-        where: { id: item.id },
+      await db.workflowExecutionLead.updateMany({
+        where: { id: item.id, executionId, execution: { workflow: { userId } }, status: 'running' },
         data: { stepSummary: JSON.stringify(outcomes) },
       }).catch(() => {});
       break;
     } else if (leadFailed) {
       failed++;
-      await db.workflowExecutionLead.update({
-        where: { id: item.id },
+      await db.workflowExecutionLead.updateMany({
+        where: { id: item.id, executionId, execution: { workflow: { userId } }, status: 'running' },
         data: {
           status: 'failed',
           error: leadError,
@@ -795,8 +804,8 @@ async function runBatchSteps(
       // All steps of this lead completed (or were legitimately skipped by
       // its own condition branches).
       succeeded++;
-      await db.workflowExecutionLead.update({
-        where: { id: item.id },
+      await db.workflowExecutionLead.updateMany({
+        where: { id: item.id, executionId, execution: { workflow: { userId } }, status: 'running' },
         data: {
           status: 'completed',
           stepSummary: JSON.stringify(outcomes),
@@ -825,11 +834,11 @@ async function runBatchSteps(
 
   // Mark any never-started pending items when the run was interrupted.
   const finalStatus = await db.workflowExecution
-    .findUnique({ where: { id: executionId }, select: { status: true } })
+    .findFirst({ where: { id: executionId, workflowId, workflow: { userId } }, select: { status: true } })
     .catch(() => null);
   if (finalStatus?.status === 'cancelled' || finalStatus?.status === 'paused') {
     await db.workflowExecutionLead.updateMany({
-      where: { executionId, status: 'pending' },
+      where: { executionId, status: 'pending', execution: { workflow: { userId } } },
       data: { status: 'skipped', error: finalStatus.status === 'cancelled' ? 'Skipped — execution cancelled' : 'Skipped — execution paused' },
     }).catch(() => {});
     return; // the cancel/pause path owns the execution row's status
@@ -877,8 +886,8 @@ async function runBatchSteps(
     });
   }
 
-  await db.workflowExecution.update({
-    where: { id: executionId },
+  await db.workflowExecution.updateMany({
+    where: { id: executionId, workflowId, workflow: { userId }, status: 'running' },
     data: {
       status: terminal,
       error: summaryError,
@@ -912,9 +921,9 @@ async function runBatchSteps(
 }
 
 /** Load the steps for an execution's workflow via the shared loader. */
-async function loadExecutionSteps(workflowId: string): Promise<ValidatedStep[]> {
-  const workflow = await db.workflowDefinition.findUnique({
-    where: { id: workflowId },
+async function loadExecutionSteps(workflowId: string, userId: string): Promise<ValidatedStep[]> {
+  const workflow = await db.workflowDefinition.findFirst({
+    where: { id: workflowId, userId },
     include: { workflowSteps: { orderBy: { order: 'asc' } } },
   });
   if (!workflow) return [];
