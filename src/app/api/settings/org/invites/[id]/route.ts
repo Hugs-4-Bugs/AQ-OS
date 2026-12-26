@@ -123,13 +123,19 @@ export async function POST(
           return NextResponse.json({ error: 'Token is required for acceptance' }, { status: 400 });
         }
 
-        const invitation = await acceptInvitation(token, authUser.id);
+        const invitation = await acceptInvitation(token, authUser.id, {
+          ipAddress: getClientIp(request),
+          userAgent: getUserAgent(request),
+        });
         return NextResponse.json({ invitation: toSafeWorkspaceInvitation(invitation), message: 'Invitation accepted successfully' });
       }
 
       case 'revoke': {
         // Admin/owner revoking the invitation
-        await revokeInvitation(id, authUser.id);
+        await revokeInvitation(id, authUser.id, {
+          ipAddress: getClientIp(request),
+          userAgent: getUserAgent(request),
+        });
         return NextResponse.json({ message: 'Invitation revoked successfully' });
       }
 
@@ -175,7 +181,10 @@ export async function POST(
           return NextResponse.json({ error: 'Valid role is required (admin, member, viewer)' }, { status: 400 });
         }
 
-        const invitation = await changeInviteRole(id, newRole, authUser.id);
+        const invitation = await changeInviteRole(id, newRole, authUser.id, {
+          ipAddress: getClientIp(request),
+          userAgent: getUserAgent(request),
+        });
         return NextResponse.json({ invitation: toSafeWorkspaceInvitation(invitation), message: `Role changed to ${newRole}` });
       }
 
