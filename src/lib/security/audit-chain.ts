@@ -13,11 +13,11 @@
 //   recordAuditEvent() is append-only. No update/delete operations
 //   are exposed. Each event is hash-chained to the previous event.
 //
-// CONCURRENCY (BLOCKER 5):
-//   SQLite does not support true concurrent writes (SQLITE_BUSY).
-//   A serialized write queue ensures only one recordAuditEvent() call
-//   writes at a time. Concurrent callers queue and execute sequentially.
-//   This guarantees unique sequences + correct previousHash linking.
+// CONCURRENCY:
+//   The in-process queue reduces SQLite write contention. The database-level
+//   unique AuditLog.sequence index plus retry on collision protects writers
+//   across application instances sharing the same database. The queue alone
+//   is NOT a cross-process guarantee.
 //
 // TERMINAL DELETION:
 //   A hash chain stored only in the same database cannot prove that its
@@ -102,11 +102,9 @@ function sanitizeObject(obj: unknown): Record<string, unknown> {
 
 // ─── Concurrency: Serialized Write Queue (BLOCKER 5) ─────────────────
 //
-// SQLite does not support true concurrent writes. A serialized queue
-// ensures only one recordAuditEvent() call writes at a time. Concurrent
-// callers queue and execute sequentially with deterministic ordering.
-// This guarantees: unique sequences, correct previousHash, no forks,
-// no SQLITE_BUSY errors.
+// This queue serializes writers only within the current process. Cross-process
+// uniqueness and chain-head contention are handled by the database unique
+// sequence constraint and retry loop in recordAuditEvent().
 
 let writeQueue: Promise<any> = Promise.resolve();
 
