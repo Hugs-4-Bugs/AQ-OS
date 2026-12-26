@@ -11,8 +11,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     });
     if (!run) return NextResponse.json({ error: 'Run not found' }, { status: 404 });
 
+    // AgentMemory has no userId column. The parent run was already
+    // resolved with (runId, agentId, authenticated userId), so scope the
+    // child collection through its actual schema keys: runId + agentId.
     const memory = await db.agentMemory.findMany({
-      where: { runId: run.id, userId: user.id },
+      where: { runId: run.id, agentId: id },
       orderBy: { createdAt: 'asc' },
       take: 100,
     });
