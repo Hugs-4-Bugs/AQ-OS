@@ -166,84 +166,115 @@ function computeEventHash(payload: {
  * This function NEVER exposes update or delete operations.
  * Each event is hash-chained to the previous event for tamper detection.
  */
+function isRetryableAuditWriteError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const candidate = error as { code?: string; message?: string };
+  if (candidate.code === 'P2002' || candidate.code === 'P1008' || candidate.code === 'P2034') {
+    return true;
+  }
+  return /SQLITE_BUSY|database is locked|unique constraint/i.test(candidate.message || '');
+}
+
+function waitForAuditRetry(attempt: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 20 * (attempt + 1)));
+}
+
+/**
+ * Record an audit event — APPEND ONLY.
+ *
+ * The in-process queue reduces SQLite write contention. The database-level
+ * unique constraint on AuditLog.sequence is the cross-process guard: if two
+ * instances read the same previous sequence, only one insert can commit and
+ * the losing writer retries from the new chain head.
+ *
+ * All security-relevant fields are included in the canonical event hash.
+ * This function never exposes update or delete operations.
+ */
 export async function recordAuditEvent(options: RecordAuditEventOptions): Promise<{ id: string; sequence: number; eventHash: string } | null> {
   return enqueueWrite(async () => {
-    try {
-      // Sanitize all inputs
-      const sanitizedDetails = options.details ? JSON.stringify(sanitizeObject(options.details)).slice(0, 4000) : null;
-      const sanitizedBefore = options.beforeState ? JSON.stringify(sanitizeObject(options.beforeState)).slice(0, 4000) : null;
-      const sanitizedAfter = options.afterState ? JSON.stringify(sanitizeObject(options.afterState)).slice(0, 4000) : null;
+    // Sanitize all inputs once; retries must preserve the exact event payload.
+    const sanitizedDetails = options.details ? JSON.stringify(sanitizeObject(options.details)).slice(0, 4000) : null;
+    const sanitizedBefore = options.beforeState ? JSON.stringify(sanitizeObject(options.beforeState)).slice(0, 4000) : null;
+    const sanitizedAfter = options.afterState ? JSON.stringify(sanitizeObject(options.afterState)).slice(0, 4000) : null;
 
-      // Get the last audit event for chain linking
-      const lastEvent = await db.auditLog.findFirst({
-        where: { sequence: { not: null } },
-        orderBy: { sequence: 'desc' },
-        select: { sequence: true, eventHash: true },
-      });
+    const maxAttempts = 6;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      try {
+        // Re-read the latest committed chain head on every retry.
+        const lastEvent = await db.auditLog.findFirst({
+          where: { sequence: { not: null } },
+          orderBy: { sequence: 'desc' },
+          select: { sequence: true, eventHash: true },
+        });
 
-      const sequence = (lastEvent?.sequence ?? 0) + 1;
-      const previousHash = lastEvent?.eventHash || 'GENESIS';
-      const timestamp = new Date().toISOString();
-      const severity = options.severity || null;
-      const outcome = options.outcome || null;
-      const securityEventType = options.securityEventType || null;
-      const requestId = options.requestId || null;
-      const confirmed = options.confirmed ?? null;
+        const sequence = (lastEvent?.sequence ?? 0) + 1;
+        const previousHash = lastEvent?.eventHash || 'GENESIS';
+        const timestamp = new Date().toISOString();
+        const severity = options.severity || null;
+        const outcome = options.outcome || null;
+        const securityEventType = options.securityEventType || null;
+        const requestId = options.requestId || null;
+        const confirmed = options.confirmed ?? null;
 
-      // Compute event hash — ALL security-relevant fields included (BLOCKER 6)
-      const eventHash = computeEventHash({
-        sequence,
-        previousHash,
-        actorId: options.actorId,
-        action: options.action,
-        resource: options.resource || null,
-        resourceId: options.resourceId || null,
-        details: sanitizedDetails,
-        timestamp,
-        severity,
-        outcome,
-        securityEventType,
-        requestId,
-        beforeState: sanitizedBefore,
-        afterState: sanitizedAfter,
-        confirmed,
-      });
-
-      // Append the audit event
-      const event = await db.auditLog.create({
-        data: {
-          userId: options.actorId,
-          action: options.action,
-          details: sanitizedDetails,
-          ipAddress: options.ipAddress || null,
-          userAgent: options.userAgent || null,
-          resource: options.resource || null,
-          resourceId: options.resourceId || null,
-          // Phase 33 fields
+        const eventHash = computeEventHash({
           sequence,
           previousHash,
-          eventHash,
-          createdAt: new Date(timestamp),
+          actorId: options.actorId,
+          action: options.action,
+          resource: options.resource || null,
+          resourceId: options.resourceId || null,
+          details: sanitizedDetails,
+          timestamp,
           severity,
-          requestId,
           outcome,
+          securityEventType,
+          requestId,
           beforeState: sanitizedBefore,
           afterState: sanitizedAfter,
-          securityEventType,
           confirmed,
-        },
-      });
+        });
 
-      return { id: event.id, sequence, eventHash };
-    } catch (error) {
-      // NEVER crash the original operation because of audit logging failure.
-      console.error('[AuditChain] Failed to record audit event:', {
-        action: options.action,
-        actorId: options.actorId,
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return null;
+        const event = await db.auditLog.create({
+          data: {
+            userId: options.actorId,
+            action: options.action,
+            details: sanitizedDetails,
+            ipAddress: options.ipAddress || null,
+            userAgent: options.userAgent || null,
+            resource: options.resource || null,
+            resourceId: options.resourceId || null,
+            sequence,
+            previousHash,
+            eventHash,
+            createdAt: new Date(timestamp),
+            severity,
+            requestId,
+            outcome,
+            beforeState: sanitizedBefore,
+            afterState: sanitizedAfter,
+            securityEventType,
+            confirmed,
+          },
+        });
+
+        return { id: event.id, sequence, eventHash };
+      } catch (error) {
+        if (isRetryableAuditWriteError(error) && attempt < maxAttempts - 1) {
+          await waitForAuditRetry(attempt);
+          continue;
+        }
+
+        console.error('[AuditChain] Failed to record audit event:', {
+          action: options.action,
+          actorId: options.actorId,
+          attempts: attempt + 1,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return null;
+      }
     }
+
+    return null;
   });
 }
 
