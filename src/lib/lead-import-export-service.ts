@@ -4,6 +4,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
+import { getActiveWorkspaceIdForUser } from '@/lib/workspace-context';
 import { logAuditEvent } from '@/lib/lead-audit';
 import { checkDuplicate } from '@/lib/lead-dedup-service';
 import { aliasesFor } from '@/lib/countries';
@@ -250,16 +251,13 @@ async function getFilteredLeads(
   filters: LeadFilters,
   maxRows: number
 ): Promise<{ leads: Array<Record<string, unknown>>; truncated: boolean; totalMatching: number }> {
-  const user = await db.user.findUnique({
-    where: { id: userId },
-    select: { orgId: true },
-  });
+  const orgId = await getActiveWorkspaceIdForUser(userId);
 
   const where: Record<string, unknown> = { isActive: true };
 
-  // Tenant isolation — identical to GET /api/leads
-  if (user?.orgId) {
-    where.orgId = user.orgId;
+  // Tenant isolation — workspace scope requires a persisted active membership.
+  if (orgId) {
+    where.orgId = orgId;
   } else {
     where.userId = userId;
   }
