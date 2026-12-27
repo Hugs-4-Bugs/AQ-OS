@@ -1,3 +1,15 @@
+## 2026-12-27 — Phase 1 current-scale owner amendment and security verification
+
+- Owner amendment is recorded in `docs/product/FINAL-EXECUTION-RULE.md` §8 and `AGENTS.md` §50. PostgreSQL-specific migration/concurrency, cross-process audit sequencing and horizontal-scale/load evidence are marked **DEFERRED BY OWNER — SCALE READINESS**. Functional single-instance transaction integrity, supported-database data preservation, tenant/resource authorization, invitations, two-account acceptance, sandbox/test-mode payment verification where available, exact-head CI and independent review remain in scope.
+- `src/lib/ai/lead-analysis-engine.ts::analyzeLead`: owner-only `resolveLeadForExecution(userId, leadId)` now executes before `db.leadAnalysis.findUnique({ where: { leadId } })`. A fresh cache can no longer return before authorization.
+- Regression test: `tests/unit/lead-analysis-tenant-isolation.test.ts` covers foreign-tenant denial before cached analysis lookup and confirms authorized-owner cache-hit behavior.
+- Exact code head: `c4019895af3a82f7bc0e4a27066a8394fdb372d7`; exact-head CI [#52149138883](https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52149138883) **SUCCESS** — full Unit/integration tests, TypeScript/ESLint and production build.
+- `GET /api/ai/analysis/[leadId]` already checks `canUserAccessLead` before calling the lookup helper. `POST /api/meetings/[id]/prep` checks meeting ownership and linked lead/deal access before invoking the meeting assistant. These routes are not recorded as confirmed defects.
+- Remaining Phase 1 findings/decisions: lead-export role and owner-vs-workspace policy unresolved; owner-transfer/succession policy unresolved; complete 594-route/resource/caller inventory remains partial; single-instance transaction-aware audit call-site coverage remains to be completed; authenticated two-account browser/invitation acceptance and existing-local-checkout verification remain unverified; sandbox/test-mode payment verification depends on authorized credentials; fresh independent review of the current PR head is pending.
+- No local checkout, local database, live email, payment, production system, merge or deployment was accessed or changed. Phase 1 remains **IN PROGRESS / NOT COMPLETE**; Phase 2 remains **NOT STARTED**.
+
+---
+
 ## Phase 1 GitHub checkpoint — 2026-12-14 (exact test branch head)
 
 - Branch: `test`; exact head: `c6be8e4616a6a5b0dad0cc464d3fc438df140471`.
