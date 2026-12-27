@@ -1,3 +1,17 @@
+## Latest GitHub-only Phase 1 checkpoint — 2026-12-27
+
+- **Verified source head:** `c4019895af3a82f7bc0e4a27066a8394fdb372d7` on `test`.
+- **Exact source-head CI:** [#52149138883](https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52149138883) — SUCCESS. Full unit/integration suite, TypeScript/ESLint and production build all passed.
+- **Security fix:** `analyzeLead()` now resolves the lead using the existing owner-only execution resolver before reading cached `LeadAnalysis`. Regression coverage is in `tests/unit/lead-analysis-tenant-isolation.test.ts`.
+- **Reviewed safe paths:** the analysis GET endpoint validates `canUserAccessLead`; meeting preparation validates authenticated meeting ownership and linked lead/deal access before calling the meeting assistant.
+- **Owner scope:** the functional-first, current-scale amendment is recorded in `docs/product/FINAL-EXECUTION-RULE.md` §8 and `AGENTS.md` §50. PostgreSQL-specific concurrency/migration, cross-process audit sequencing and horizontal-scale/load proof are deferred to a later scale/readiness pass. Single-instance audit/transaction integrity, currently supported DB data preservation, all functional tenant/resource protections, invitations/two-account acceptance, sandbox payment tests where available, exact-head CI and independent review remain required.
+- **Still open:** Phase 1 P0-1 route/resource/caller inventory is partial (594 API route files; 228 old name-filtered candidates are not confirmed vulnerabilities); lead-export role/scope policy is unresolved; owner-transfer/succession policy is unresolved; single-instance audit transaction call-site classification is incomplete; local Mac and authenticated two-account browser acceptance are not verified; sandbox/test-mode payment verification depends on authorized credentials; new independent review of current PR head is pending.
+- **PR #160:** open and unmerged; **issue #150:** open. No merge, Phase 2 work, production database operation, live payment, actual email or deployment has occurred.
+- **Phase status:** Phase 1 **IN PROGRESS / NOT COMPLETE**. Phase 2–10 **NOT STARTED**.
+- This checkpoint is GitHub-only. The user's local checkout, local DB, environment files, secrets, real email recipients, payment accounts and production resources were not accessed.
+
+---
+
 ## Latest GitHub-only Phase 1 continuation checkpoint — 2026-12-26
 
 - **Current `test` branch head:** `d3ded3f9bba04cab9e220063029f24f8c4cad067` (documentation-only checkpoint; application source head remains `3f83354cba4d3fe3d5f479da2e742231f5d04814`).
