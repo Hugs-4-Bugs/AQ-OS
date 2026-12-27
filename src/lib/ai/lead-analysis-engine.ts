@@ -145,7 +145,15 @@ export async function analyzeLead(input: LeadAnalysisInput): Promise<LeadAnalysi
   const { leadId, userId, force } = input;
 
   try {
-    // 1. Check for existing recent analysis (unless forced)
+    // 1. Authorize the lead before reading its cached analysis or doing any work.
+    // Analysis execution is owner-scoped; a cache hit must not bypass that boundary.
+    const resolution = await resolveLeadForExecution(userId, leadId);
+    if (!resolution.ok) {
+      return { success: false, error: resolution.userMessage };
+    }
+    const lead = resolution.lead;
+
+    // 2. Check for existing recent analysis only after owner authorization.
     if (!force) {
       const existing = await db.leadAnalysis.findUnique({
         where: { leadId },
@@ -188,13 +196,6 @@ export async function analyzeLead(input: LeadAnalysisInput): Promise<LeadAnalysi
         }
       }
     }
-
-    // 2. Get lead data — single reliable owner-scoped resolution path
-    const resolution = await resolveLeadForExecution(userId, leadId);
-    if (!resolution.ok) {
-      return { success: false, error: resolution.userMessage };
-    }
-    const lead = resolution.lead;
 
     // 3. Check credit sufficiency
     const sufficiency = await checkCreditSufficiency(userId, ANALYSIS_CREDIT_COST);
