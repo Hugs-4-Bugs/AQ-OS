@@ -1,16 +1,16 @@
 {
   "$schema_note": "ACQUISITIONOS_CODEBASE_MANIFEST.json — integrity manifest per AGENTS.md section 6. Purpose: detect CURRENT CODE != OLD CODE before an agent continues from a stale workspace. Hashes are first-16-hex of SHA256 recorded at generation time.",
-  "generatedAtUTC": "2026-12-26T18:22:10.878Z",
-  "generatedByAgentSession": "Phase 1 P0-1 tenant/resource audit — exact test branch and documentation checkpoint",
+  "generatedAtUTC": "2026-12-27T18:09:46.634Z",
+  "generatedByAgentSession": "Phase 1 current-scale functional scope; lead analysis cache authorization fix and exact-head CI",
   "workspace": {
     "path": "/home/z/my-project",
     "branch": "test",
-    "headCommit": "d3ded3f9bba04cab9e220063029f24f8c4cad067",
-    "priorRecordedHead": "3f83354cba4d3fe3d5f479da2e742231f5d04814",
-    "direction": "FORWARD — documentation checkpoint after Phase 1 P0-1 source fixes; no rollback, no reset, no schema change",
-    "headCommitSubject": "docs(phase1): record tenant audit verification checkpoint",
-    "headCommitDateUTC": "2026-10-04T01:15:08Z",
-    "sourceOfTruth": "GitHub test branch. Current branch head is documentation-only; last application source commit is recorded as sourceImplementationHead. Local checkout not inspected."
+    "headCommit": "f9b417b5ac883f641a078c6908931e171645d0d0",
+    "priorRecordedHead": "d3ded3f9bba04cab9e220063029f24f8c4cad067",
+    "direction": "FORWARD — documentation and manifest checkpoint after verified Phase 1 security fix; no rollback, reset, schema change, production operation or local checkout access",
+    "headCommitSubject": "docs(state): record verified phase 1 security checkpoint",
+    "headCommitDateUTC": "2026-12-27T18:09:46.634Z",
+    "sourceOfTruth": "GitHub test branch. Source implementation head is recorded separately from documentation checkpoints. Local checkout not inspected."
   },
   "implementationMilestone": "AUDIT+IMPLEMENT: deductCredits/refundCredits idempotency write-path fixed; discovery resume-on-navigation (discovery-resume.ts + mount re-attach + poll failure cutoff); assistant durable conversation store (assistant-conversation-store.ts + restore + regenerate guard); Business Profiles end-to-end (BusinessProfile model additive, business_profiles entitlement free=1/starter=1/pro=3/elite=7, /api/business-profiles CRUD, settings section, discover profile-mode, workflow profileId association); workflow scheduler wired (/api/cron/workflow-scheduler + timezone-aware catch-up + stuck-run recovery + execute/duplicate entitlement + requiresApproval human-approval gate + starter limits); signup EXACTLY 50 credits + signup_reward ledger + onboarding +25 removed; personal context in workflow ai_outreach/outreach-sender/lead-outreach/sales-assistant; anti-fabrication prompt hardening; robots.txt compliance; prompt-injection sanitization; phone validation on leads API; gmail send lead-ownership; sequence AI sends draft-by-default; AI no longer auto-marks closed_lost; batch-research repaired against current schema",
   "criticalFeatureMarkers": {
@@ -353,7 +353,7 @@
     }
   },
   "latestGitHubImplementation": {
-    "updatedAtUTC": "2026-12-26",
+    "updatedAtUTC": "2026-12-27",
     "branch": "test",
     "baseDevelopCommit": "f76726d76528b5dda0e238c78be7c160a4aee679",
     "phase": 1,
@@ -387,12 +387,14 @@
       "src/app/api/notifications/[id]/read/route.ts",
       "src/app/api/notifications/mark-read/route.ts",
       "src/lib/notification-engine.ts",
-      "tests/unit/notification-tenant-isolation.test.ts"
+      "tests/unit/notification-tenant-isolation.test.ts",
+      "src/lib/ai/lead-analysis-engine.ts",
+      "tests/unit/lead-analysis-tenant-isolation.test.ts"
     ],
     "verification": {
       "typescript": "PASS_EXACT_HEAD",
       "eslint": "PASS_EXACT_HEAD",
-      "fullVitest": "PASS_EXACT_HEAD_3838_PASSED_6_SKIPPED",
+      "fullVitest": "PASS_EXACT_HEAD",
       "productionBuild": "PASS_EXACT_HEAD",
       "workspaceSeatAndAuditChainMigrationFixture": "PASS_CI_DISPOSABLE_DATABASE",
       "isolatedHttpIntegrationDbPreparation": "PASS_CI",
@@ -401,136 +403,161 @@
       "realInviteEmail": "PENDING",
       "livePaymentWebhooks": "PENDING",
       "twoAccountBrowserAcceptance": "PENDING",
-      "localMacCheckout": "NOT_ACCESSED"
+      "localMacCheckout": "NOT_ACCESSED",
+      "exactHead": "c4019895af3a82f7bc0e4a27066a8394fdb372d7",
+      "exactHeadCiRun": 52149138883,
+      "exactHeadCiConclusion": "SUCCESS",
+      "exactHeadCiUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52149138883",
+      "localBrowserAcceptance": "PENDING"
     },
     "notes": [
       "Invitation links are delivered through existing Resend/SMTP infrastructure and never returned by the delivery helper or logged.",
       "Invitation creation remains successful when email delivery fails; response explicitly reports emailSent=false and invitation can be resent.",
       "Normalized member and pending-invite duplicate checks run inside seat-reservation transactions.",
       "Expected invitation acceptance failures map to 4xx; unknown infrastructure failures remain 500.",
-      "No live email was sent; no schema or database changes were made."
+      "No live email was sent; no schema or database changes were made.",
+      "2026-12-27: analyzeLead authorizes the lead with resolveLeadForExecution before reading a cached LeadAnalysis; regression tests cover foreign-tenant denial before cache lookup and authorized-owner cache hits.",
+      "Exact source-head CI #52149138883 passed the full unit/integration suite, TypeScript/ESLint and production build on c4019895af3a82f7bc0e4a27066a8394fdb372d7.",
+      "Owner scope amendment: PostgreSQL-specific concurrency/migration, cross-process audit sequencing and horizontal-scale/load proof are deferred to a later scale/readiness pass. Functional current-scale acceptance remains required.",
+      "No local Mac, live invitation email, live payment, production database, production restore, merge or deployment was accessed or performed."
     ],
-    "implementationSourceHead": "1ddaea628fe3edd2ad7ea4219f0f3829d38e391e",
-    "lastDocumentationCheckpoint": "f90b76f0a091ddccfc9be8a1a99166d845b00be3",
-    "exactHead": "d3ded3f9bba04cab9e220063029f24f8c4cad067",
+    "implementationSourceHead": "c4019895af3a82f7bc0e4a27066a8394fdb372d7",
+    "lastDocumentationCheckpoint": "f9b417b5ac883f641a078c6908931e171645d0d0",
+    "exactHead": "c4019895af3a82f7bc0e4a27066a8394fdb372d7",
     "pullRequest": 160,
-    "ciRun": 51988338052,
+    "ciRun": 52149138883,
     "ciConclusion": "SUCCESS",
     "outstandingGates": [
-      "Complete tenant isolation classification/tests across workspace-owned APIs and service entry points",
-      "Audit-event completeness, transactional failure handling and multi-process sequence integrity",
-      "Explicit owner-transfer/last-owner policy and concurrent tests",
-      "Production-like additive migration/backfill and restore rehearsal",
-      "PostgreSQL concurrency verification",
-      "Live invitation email and payment provider reconciliation where required",
-      "Two-account browser acceptance",
-      "Final exact-head documentation/release traceability"
+      "Complete tenant/resource classification and tests for every in-scope resource/service boundary",
+      "Resolve lead-export role and owner-vs-workspace policy, then enforce and test the approved rule",
+      "Complete single-instance transactional audit call-site review; required security audit writes must roll back the business mutation on failure",
+      "Record owner decision for transfer/succession; preserve and test immutable-owner/last-owner behavior",
+      "Verify additive migration/backfill and data preservation against the current supported database using a non-destructive existing-checkout workflow",
+      "Complete authenticated two-account browser invitation acceptance",
+      "Run authorized sandbox/test-mode payment webhook verification if test credentials are available",
+      "Receive independent review of current PR head and address findings",
+      "Complete user's local checkout/app verification and final issue/PR acceptance"
     ],
     "discussions": "Repository Discussions disabled; track decisions in PR #160 and issue #150",
     "note": "GitHub-only source and CI evidence. No local Mac checkout/database/secrets or production provider/resource was accessed. Phase 2–10 are separate issues #151–#159 and not started.",
     "audit": {
-      "tenantResourceInventory": "PARTIAL — continued classification and focused fixes; not accepted",
+      "tenantResourceInventory": "PARTIAL",
       "inventoryDocument": "docs/security/PHASE1-TENANT-ISOLATION-INVENTORY.md",
       "inventoryPr": 161,
       "candidateApiRouteCount": 228,
       "totalApiRouteCount": 594,
-      "auditEventAtomicity": "NOT_PROVEN — P0-2 remains next priority after P0-1 completes",
-      "auditChainMultiInstanceSafety": "NOT_PROVEN — process-local sequencing is insufficient evidence",
-      "ownerTransferLastOwnerPolicy": "NOT_ACCEPTED",
-      "exactHead": "d3ded3f9bba04cab9e220063029f24f8c4cad067",
-      "ciRun": 51988338052,
-      "leadExportPolicy": "OWNER_DECISION_REQUIRED — draft inventory resource table and detailed note conflict; no behavior changed",
+      "auditEventAtomicity": "INCOMPLETE_SINGLE_INSTANCE_CALLSITE_REVIEW",
+      "auditChainMultiInstanceSafety": "DEFERRED_BY_OWNER_SCALE_READINESS",
+      "ownerTransferLastOwnerPolicy": "OWNER_DECISION_REQUIRED; current code protects immutable owner and blocks deletion of an account that owns an organization",
+      "exactHead": "c4019895af3a82f7bc0e4a27066a8394fdb372d7",
+      "ciRun": 52149138883,
+      "leadExportPolicy": "OWNER_DECISION_REQUIRED — workspace export vs owner-only scope and role permission not settled",
       "independentlyReviewedLatestHead": false,
       "sourceImplementationHead": "3f83354cba4d3fe3d5f479da2e742231f5d04814",
-      "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/51988338052"
+      "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52149138883",
+      "aiLeadAnalysisCacheAuthorization": "FIXED_AND_TESTED_ON_EXACT_SOURCE_HEAD",
+      "postgresConcurrency": "DEFERRED_BY_OWNER_SCALE_READINESS",
+      "currentDatabaseDataPreservation": "PENDING_EXISTING_CHECKOUT_VERIFICATION",
+      "productionRestore": "NOT_PERFORMED_OR_AUTHORIZED"
     },
     "pullRequests": {
       "phase1": 160,
       "tenantInventory": 161,
       "aiVerification": 149
     },
-    "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/51988338052",
-    "sourceImplementationHead": "3f83354cba4d3fe3d5f479da2e742231f5d04814",
+    "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52149138883",
+    "sourceImplementationHead": "c4019895af3a82f7bc0e4a27066a8394fdb372d7",
     "documentationCheckpointHead": "d3ded3f9bba04cab9e220063029f24f8c4cad067"
   },
   "latestPhaseExecutionCheckpoint": {
-    "recordedAt": "2026-12-26",
+    "recordedAt": "2026-12-27",
     "repository": "Hugs-4-Bugs/AQ-OS",
     "implementationBranch": "test",
     "pullRequest": 160,
     "baseBranch": "develop",
     "baseHead": "f76726d76528b5dda0e238c78be7c160a4aee679",
-    "implementationHead": "3f83354cba4d3fe3d5f479da2e742231f5d04814",
-    "exactHead": "d3ded3f9bba04cab9e220063029f24f8c4cad067",
-    "ciRun": 51988338052,
+    "implementationHead": "c4019895af3a82f7bc0e4a27066a8394fdb372d7",
+    "exactHead": "c4019895af3a82f7bc0e4a27066a8394fdb372d7",
+    "ciRun": 52149138883,
     "ciConclusion": "SUCCESS",
-    "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/51988338052",
+    "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52149138883",
     "phase1": "IN_PROGRESS_NOT_COMPLETE",
     "phase2": "NOT_STARTED",
     "inventoryPR": 161,
     "tenantIsolationInventory": "PARTIAL",
     "localMacVerification": "NOT_ACCESSED",
-    "exactHeadTestSummary": {
-      "testFilesPassed": 227,
-      "testFilesSkipped": 2,
-      "testsPassed": 3838,
-      "testsSkipped": 6
-    },
+    "exactHeadTestSummary": "Full Vitest unit/integration suite passed; CI summary not independently copied from workflow log in this checkpoint.",
     "outstandingGates": [
-      "Complete tenant/resource route and service inventory classification and owner decision on lead-export scope",
-      "Audit-event completeness, transactional failure handling and multi-process sequence integrity",
-      "Explicit owner-transfer/last-owner policy and concurrent tests",
-      "Production-like additive migration/backfill and restore rehearsal",
-      "PostgreSQL concurrency verification",
-      "Live invitation email and payment provider reconciliation where required",
-      "Two-account browser acceptance",
-      "Independent review of latest exact final diff",
-      "Final documentation/traceability and exact-head CI checkpoint"
+      "Complete tenant/resource classification and tests for every in-scope resource/service boundary",
+      "Resolve lead-export role and owner-vs-workspace policy, then enforce and test the approved rule",
+      "Complete single-instance transactional audit call-site review; required security audit writes must roll back the business mutation on failure",
+      "Record owner decision for transfer/succession; preserve and test immutable-owner/last-owner behavior",
+      "Verify additive migration/backfill and data preservation against the current supported database using a non-destructive existing-checkout workflow",
+      "Complete authenticated two-account browser invitation acceptance",
+      "Run authorized sandbox/test-mode payment webhook verification if test credentials are available",
+      "Receive independent review of current PR head and address findings",
+      "Complete user's local checkout/app verification and final issue/PR acceptance"
     ],
-    "note": "GitHub-only source and CI evidence; no local Mac checkout/database/secrets, real providers, two-account browser or production system accessed.",
-    "documentationCheckpointHead": "d3ded3f9bba04cab9e220063029f24f8c4cad067"
+    "scaleDeferrals": [
+      "PostgreSQL-specific migration/concurrency proof — DEFERRED BY OWNER — SCALE READINESS",
+      "Cross-process/multi-instance audit sequence guarantees — DEFERRED BY OWNER — SCALE READINESS",
+      "Horizontal-scale/load proof — DEFERRED BY OWNER — SCALE READINESS"
+    ],
+    "ownerPolicyDecisions": [
+      "Lead-export role and owner-vs-workspace scope",
+      "Owner-transfer/succession behavior"
+    ],
+    "note": "GitHub-only source and CI evidence. No local Mac checkout/database/secrets, two-account browser, live email/payment, production restore or production operation accessed."
   },
   "latestVerifiedState": {
     "phase": "Phase 1 — workspace foundations, RBAC, seats",
     "status": "IN PROGRESS — NOT COMPLETE",
-    "exactHead": "d3ded3f9bba04cab9e220063029f24f8c4cad067",
-    "ciRun": 51988338052,
-    "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/51988338052",
+    "exactHead": "c4019895af3a82f7bc0e4a27066a8394fdb372d7",
+    "ciRun": 52149138883,
+    "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52149138883",
     "result": "SUCCESS",
-    "tests": {
-      "testFilesPassed": 227,
-      "testFilesSkipped": 2,
-      "testsPassed": 3838,
-      "testsSkipped": 6
-    },
     "verified": [
-      "Complete Vitest unit/integration suite",
+      "Full Vitest unit/integration suite",
       "TypeScript and ESLint",
       "Production build",
-      "Workspace-seat and audit-chain disposable migration apply/rollback fixture",
-      "Isolated HTTP integration database preparation",
-      "Central session authentication revalidates active persisted OrgMember membership",
-      "Messaging aggregate tenant scope regression",
-      "Analytics benchmark active membership regression",
-      "Settings roster active membership regression",
-      "Deal child PATCH is scoped to the authorized parent lead",
-      "Lead reminder child mutation is bound to the URL parent lead",
-      "Reply-driven meeting orchestration resolves leads through the owner-only execution resolver",
-      "Meeting CRM sync validates linked resources before CRM/meeting side effects",
-      "Single-item notification mutations retain the owner predicate in database writes"
+      "Owner-only lead resolution now precedes cached AI lead-analysis lookup",
+      "Regression: foreign tenant denied before cached LeadAnalysis query",
+      "Regression: authorized owner still receives fresh cached analysis without credits",
+      "GET AI analysis already applies canUserAccessLead before lookup",
+      "Meeting prep route constrains meeting to authenticated user and checks linked lead/deal access",
+      "Previous tenant/child-resource fixes recorded in the preceding Phase 1 checkpoints"
     ],
     "pending": [
-      "Complete tenant/resource classification and unresolved lead-export ownership policy",
-      "Audit-event completeness, transactional failure handling and multi-process sequence integrity",
-      "Explicit owner-transfer/last-owner policy and concurrent tests",
-      "Production-like additive migration/backfill and restore rehearsal",
-      "PostgreSQL concurrency verification",
-      "Live invitation email and payment provider reconciliation where required",
-      "Two-account browser acceptance",
-      "Independent review of the latest exact diff",
-      "Local Mac verification"
+      "Complete tenant/resource classification and tests for every in-scope resource/service boundary",
+      "Resolve lead-export role and owner-vs-workspace policy, then enforce and test the approved rule",
+      "Complete single-instance transactional audit call-site review; required security audit writes must roll back the business mutation on failure",
+      "Record owner decision for transfer/succession; preserve and test immutable-owner/last-owner behavior",
+      "Verify additive migration/backfill and data preservation against the current supported database using a non-destructive existing-checkout workflow",
+      "Complete authenticated two-account browser invitation acceptance",
+      "Run authorized sandbox/test-mode payment webhook verification if test credentials are available",
+      "Receive independent review of current PR head and address findings",
+      "Complete user's local checkout/app verification and final issue/PR acceptance"
     ],
-    "sourceImplementationHead": "3f83354cba4d3fe3d5f479da2e742231f5d04814"
+    "deferredByOwner": {
+      "tenantResourceInventory": "PARTIAL",
+      "inventoryDocument": "docs/security/PHASE1-TENANT-ISOLATION-INVENTORY.md",
+      "inventoryPr": 161,
+      "candidateApiRouteCount": 228,
+      "totalApiRouteCount": 594,
+      "auditEventAtomicity": "INCOMPLETE_SINGLE_INSTANCE_CALLSITE_REVIEW",
+      "auditChainMultiInstanceSafety": "DEFERRED_BY_OWNER_SCALE_READINESS",
+      "ownerTransferLastOwnerPolicy": "OWNER_DECISION_REQUIRED; current code protects immutable owner and blocks deletion of an account that owns an organization",
+      "exactHead": "c4019895af3a82f7bc0e4a27066a8394fdb372d7",
+      "ciRun": 52149138883,
+      "leadExportPolicy": "OWNER_DECISION_REQUIRED — workspace export vs owner-only scope and role permission not settled",
+      "independentlyReviewedLatestHead": false,
+      "sourceImplementationHead": "3f83354cba4d3fe3d5f479da2e742231f5d04814",
+      "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52149138883",
+      "aiLeadAnalysisCacheAuthorization": "FIXED_AND_TESTED_ON_EXACT_SOURCE_HEAD",
+      "postgresConcurrency": "DEFERRED_BY_OWNER_SCALE_READINESS",
+      "currentDatabaseDataPreservation": "PENDING_EXISTING_CHECKOUT_VERIFICATION",
+      "productionRestore": "NOT_PERFORMED_OR_AUTHORIZED"
+    }
   },
   "recentChanges": [
     "tests/integration/workspace-invitation-lifecycle.test.ts — mocked Prisma/service API contract coverage; no live provider or DB claim",
@@ -539,12 +566,15 @@
     "src/lib/meetings/meeting-orchestration-service.ts + tests/unit/meeting-orchestration-tenant-isolation.test.ts — owner-only lead resolution verified on exact-head CI 51986987284",
     "src/lib/meetings/crm-sync.ts + tests/unit/meeting-crm-sync-tenant-isolation.test.ts — linked-resource guard verified on exact-head CI 51986987284",
     "notification API routes + src/lib/notification-engine.ts + tests/unit/notification-tenant-isolation.test.ts — owner-scoped single-item mutations verified on exact-head CI 51986987284",
-    "Documentation checkpoint d3ded3f9bba04cab9e220063029f24f8c4cad067 — phase ledger, requirements traceability, current state and codebase manifest; verified by exact-head CI #51988338052"
+    "Documentation checkpoint d3ded3f9bba04cab9e220063029f24f8c4cad067 — phase ledger, requirements traceability, current state and codebase manifest; verified by exact-head CI #51988338052",
+    "src/lib/ai/lead-analysis-engine.ts + tests/unit/lead-analysis-tenant-isolation.test.ts — authorize the lead before cached analysis lookup; exact-head CI #52149138883 SUCCESS on c4019895af3a82f7bc0e4a27066a8394fdb372d7",
+    "docs/product/FINAL-EXECUTION-RULE.md §8 + AGENTS.md §50 — owner-approved current-scale Phase 1 scope amendment",
+    "docs/product/PHASE-EXECUTION-LEDGER.md, docs/product/REQUIREMENTS-TRACEABILITY.md and ACQUISITIONOS_CURRENT_STATE.md — updated current Phase 1 security/functional checkpoint"
   ],
   "governanceRule": {
     "canonicalDocument": "docs/product/FINAL-EXECUTION-RULE.md",
-    "enforcedBy": "AGENTS.md Part I §§48–49",
-    "lockedOn": "2026-12-26",
+    "enforcedBy": "AGENTS.md Part I §§48–50",
+    "lockedOn": "2026-12-26; current-scale owner clarification 2026-12-27",
     "preActionReadRequired": true,
     "noAssistantAddedScope": true,
     "strictPhaseOrder": [
@@ -565,13 +595,14 @@
     "phases2to10": "NOT_STARTED",
     "phase1PriorityOrder": [
       "P0 Complete tenant/resource authorization audit",
-      "P0 Transactional audit logging and cross-instance consistency",
-      "P0 Owner transfer and last-owner protection",
-      "P0 PostgreSQL migration, concurrency and restore evidence",
-      "P0 Two-account browser and real invitation acceptance",
-      "P1 Live payment webhook reconciliation",
+      "P0 Single-instance transactional audit logging; cross-instance consistency deferred by owner",
+      "P0 Owner transfer and last-owner protection; transfer/succession policy decision still required",
+      "P0 Current supported-database migration and data-preservation verification; PostgreSQL-specific migration/concurrency deferred by owner",
+      "P0 Two-account browser and invitation acceptance",
+      "P1 Sandbox/test-mode payment webhook functional verification where authorized; live payment not authorized",
       "P1 Final independent code review and acceptance"
     ],
-    "ownerRule": "Do not add, reinterpret, reorder, or omit requirements. Stop and ask if ambiguous or conflicting."
+    "ownerRule": "Do not add, reinterpret, reorder, or omit requirements. Owner's dated functional-first clarification narrows only explicit scale-specific proof; unresolved product decisions require owner input.",
+    "currentScaleOwnerClarification": "Functional secure operation at current scale; scale-only PostgreSQL, cross-process and horizontal load proof deferred to scale/readiness pass."
   }
 }
