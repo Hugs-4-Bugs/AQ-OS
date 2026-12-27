@@ -756,3 +756,19 @@ The exact current Phase 1 priority list is:
 Do not reorder this list or add assistant-originated requirements. The 228 route candidates are an audit workload, not 228 confirmed vulnerabilities.
 
 No Phase N+1 work is permitted until every acceptance criterion for Phase N is met and exact-head required CI is green. All existing merge, local verification, and release approval requirements remain in force.
+
+
+---
+
+## 50. Owner-approved Phase 1 current-scale clarification (2026-12-27)
+
+The owner-approved scope amendment is recorded in `docs/product/FINAL-EXECUTION-RULE.md` §8 and in Phase 1 issue #150. It is binding for the current Phase 1 pass.
+
+- Phase 1 must deliver functional, secure operation at the product's current scale. Horizontal scaling is not a current Phase 1 prerequisite.
+- Retain tenant/resource authorization, personal/workspace privacy boundaries, single-instance transactional audit integrity, immutable-owner/last-owner protection, invitation lifecycle correctness and two-account acceptance, supported-database migration/data preservation, sandbox/test-mode payment verification where authorized, regression tests, independent review and exact-head CI.
+- Defer PostgreSQL-specific migration/concurrency proof, cross-process/multi-instance audit sequencing, and horizontal-scaling/load proof to a later scale/readiness pass. Record them as `DEFERRED BY OWNER — SCALE READINESS`; never report them as passed or implemented.
+- This scope clarification does not decide lead-export role/scope policy or owner-transfer/succession policy. Those remain owner decisions. Do not guess or change behavior.
+- No production database operation, destructive restore, live payment, real email, merge, or deployment is authorized by this clarification.
+- Phase 2 remains blocked until Phase 1's retained functional acceptance criteria pass, exact-head CI is green, required local/two-account browser verification is recorded, and final independent review/owner acceptance are complete.
+
+This section is a dated, narrowly-scoped owner amendment to the original Phase 1 priority list in §49. It does not alter the ten-phase sequence or the sequential phase gate.
