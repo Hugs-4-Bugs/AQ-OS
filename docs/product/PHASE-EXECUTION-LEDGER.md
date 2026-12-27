@@ -1,3 +1,20 @@
+## Phase 1 owner-scope and security checkpoint — 2026-12-27
+
+- **Phase status:** IN PROGRESS — NOT COMPLETE. Phase 2 remains NOT STARTED. No merge or deployment is authorized.
+- **Owner scope amendment:** [FINAL-EXECUTION-RULE.md §8](docs/product/FINAL-EXECUTION-RULE.md) and [AGENTS.md §50](../../AGENTS.md) record the owner's functional-first, current-scale direction. PostgreSQL-specific migration/concurrency, cross-process audit sequencing and horizontal-scale/load proof are **DEFERRED BY OWNER — SCALE READINESS**. Single-instance transaction integrity, current-database data preservation, functional authorization, invitations, local/two-account acceptance, sandbox payment verification where available, exact-head CI and independent review remain required.
+- **Security fix committed:** `c4019895af3a82f7bc0e4a27066a8394fdb372d7` moves `resolveLeadForExecution(userId, leadId)` before the cached `LeadAnalysis` lookup in `src/lib/ai/lead-analysis-engine.ts`. A denied lead request now returns before the cache is read; the authorized owner's fresh-cache, zero-credit behavior is preserved.
+- **Regression coverage:** `tests/unit/lead-analysis-tenant-isolation.test.ts` verifies denial before a fresh cached analysis can be read/returned, and verifies the owner cache-hit behavior and authorization-before-cache call order.
+- **Exact source-head CI:** [run #52149138883](https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52149138883) — **SUCCESS** on `c4019895af3a82f7bc0e4a27066a8394fdb372d7`: complete Unit and integration tests, TypeScript and lint, and Production build all completed successfully. This is GitHub CI evidence for the code head; local Mac/browser/live-provider evidence is not implied.
+- **Review state:** all three previously-existing inline PR #160 review threads are resolved. A fresh `@codex review` was requested for the current PR head; a new independent review response has not yet been received.
+- **Meeting-path correction:** `POST /api/meetings/[id]/prep` constrains meeting lookup by the authenticated user and checks linked lead/deal access before invoking meeting preparation. This path is classified as guarded, not as a confirmed cached-analysis vulnerability.
+- **P0-1 remains partial:** the full 594-route API/service inventory is not classified. The 228 path-name candidates remain a review workload, not 228 confirmed vulnerabilities.
+- **Unresolved owner policies:** bulk lead-export role/scope (owner-only vs active-workspace) remains unresolved; owner transfer/succession policy remains unresolved. Do not change either behavior by inference.
+- **Functional P0-1 work still required:** complete resource/caller classification and regression coverage; audit single-instance transaction-aware audit call sites and ensure required security audit writes fail the business transaction rather than silently returning null; settle and implement the owner-approved export and owner-lifecycle policy; complete two-account authenticated browser invitation acceptance and existing-checkout verification; run available sandbox/test-mode payment webhook checks; complete final independent review and evidence mapping.
+- **Database safety:** retain additive migration/backfill and data-preservation checks against the currently supported database. No production migration, destructive restore, live payment, real email, merge or deployment has been performed or authorized.
+- **Audit chain note:** transaction-scoped `recordAuditEvent(..., tx)` already propagates failures so the caller transaction can roll back. The default non-transactional writer uses a process-local queue and can return null after persistent failure. Multi-process sequencing is deferred by owner; functional call-site/transaction classification is still open. Do not claim P0-2 accepted or start its phase work before P0-1 exits.
+
+---
+
 ## Phase 1 P0-1 tenant/resource authorization audit — GitHub checkpoint 2026-12-26
 
 - **Status:** IN PROGRESS — NOT COMPLETE. This checkpoint records a verified subset of the tenant/resource audit; it does not mark P0-1 complete.
