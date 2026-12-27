@@ -90,4 +90,39 @@ Update this section only from newly verified GitHub evidence. Never preserve sta
 
 ---
 
+## 8. Owner scope clarification — 2026-12-27 (functional-first, current scale)
+
+The product owner has explicitly clarified that Phase 1 is to establish **functional, secure operation at the product's current scale**. Horizontal scaling is not a Phase 1 release prerequisite.
+
+This dated owner clarification narrows only the scale-specific evidence in the original Phase 1 priority list. It does not reorder the remaining Phase 1 work, waive functional security or data-integrity requirements, or authorize Phase 2 before Phase 1 is accepted.
+
+### Retain as Phase 1 functional acceptance
+
+- Complete tenant/resource authorization and privacy-boundary review, including personal-vs-workspace scope, parent/child authorization, exports/downloads, API keys, reports, files, RAG and memory paths.
+- Transactional audit integrity for security-sensitive mutations: a required audit event and its business mutation must succeed or roll back together. Current single-instance behavior must fail closed where the operation requires a durable audit event.
+- Preserve owner immutability and prevent removal/deactivation of the last effective owner. Whether an ownership-transfer feature is required remains an explicit product-policy decision; do not infer it from this clarification.
+- Invitation lifecycle correctness and authenticated two-account invitation acceptance.
+- Additive migration/backfill and data-preservation checks against the currently supported application database, without destructive operations.
+- Payment webhook functional verification in a sandbox/test mode when the authorized test credentials and provider environment are available. No live payment is authorized by this clarification.
+- Regression tests, complete diff review, independent review, exact-head CI and accurate requirement/issue traceability.
+
+### Defer to a later scale/readiness pass
+
+- PostgreSQL concurrency and PostgreSQL-specific migration proof when PostgreSQL is adopted as the target production database.
+- Cross-process/multi-instance audit-sequence guarantees beyond the single-instance functional requirement.
+- Multi-instance, horizontal-scaling and load/throughput proof.
+
+These deferrals must be recorded as **DEFERRED BY OWNER — SCALE READINESS**, not as implemented, tested, passed, or as silently deleted requirements. They must not be used to waive current-database data preservation, single-instance transaction rollback, append-only audit integrity, or functional authorization.
+
+### Still blocked by explicit policy or environment evidence
+
+- Lead-export owner-vs-workspace scope and role access remain unresolved until the owner records one policy.
+- Owner-transfer/succession behavior remains unresolved; existing immutable-owner protection and blocking owner account deletion do not prove that a transfer feature is required or intentionally unsupported.
+- The authenticated two-account browser acceptance and local database/app verification must still be performed in the existing local checkout. GitHub CI or mocked tests are not substitutes.
+- Live invitation delivery, production payments, production database operations and deployment remain unauthorized unless separately approved.
+
+### Phase gate
+
+Phase 1 remains **IN PROGRESS / NOT COMPLETE** until the retained functional acceptance and exact-head verification pass. Phase 2 issue #151 remains **NOT STARTED**. This clarification alone does not close issue #150, approve PR #160, authorize a merge, or authorize a release.
+
 **Final owner command:** Read this rule first before every AcquisitionOS task. Follow the requirements exactly. Complete Phase 1, then Phase 2, then Phase 3, and continue in order through Phase 10. Do not use assistant-generated ideas to alter the requirements. If something is unclear, stop and ask.
