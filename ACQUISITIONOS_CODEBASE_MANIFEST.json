@@ -1,16 +1,16 @@
 {
   "$schema_note": "ACQUISITIONOS_CODEBASE_MANIFEST.json — integrity manifest per AGENTS.md section 6. Purpose: detect CURRENT CODE != OLD CODE before an agent continues from a stale workspace. Hashes are first-16-hex of SHA256 recorded at generation time.",
-  "generatedAtUTC": "2026-12-27T18:09:46.634Z",
-  "generatedByAgentSession": "Phase 1 current-scale functional scope; lead analysis cache authorization fix and exact-head CI",
+  "generatedAtUTC": "2026-12-28T05:45:23.689Z",
+  "generatedByAgentSession": "Phase 1 owner delivery-priority clarification and local verification evidence checkpoint (2026-12-28)",
   "workspace": {
     "path": "/home/z/my-project",
     "branch": "test",
-    "headCommit": "f9b417b5ac883f641a078c6908931e171645d0d0",
-    "priorRecordedHead": "d3ded3f9bba04cab9e220063029f24f8c4cad067",
-    "direction": "FORWARD — documentation and manifest checkpoint after verified Phase 1 security fix; no rollback, reset, schema change, production operation or local checkout access",
-    "headCommitSubject": "docs(state): record verified phase 1 security checkpoint",
-    "headCommitDateUTC": "2026-12-27T18:09:46.634Z",
-    "sourceOfTruth": "GitHub test branch. Source implementation head is recorded separately from documentation checkpoints. Local checkout not inspected."
+    "headCommit": "57147022b753c488133f9461609fb0654c48fd78",
+    "priorRecordedHead": "a5da576176f15261960ad158389f67cbb22caae3",
+    "direction": "FORWARD — documentation-only owner delivery-priority and local verification checkpoint; no application source/database schema changes, merge, production operation or deployment",
+    "headCommitSubject": "docs(traceability): record owner delivery-priority rule",
+    "headCommitDateUTC": "2026-12-28T05:45:23.689Z",
+    "sourceOfTruth": "GitHub test branch. This checkpoint records documentation updates; source implementation head and local verification head are separate. Local checkout may lag the latest documentation head."
   },
   "implementationMilestone": "AUDIT+IMPLEMENT: deductCredits/refundCredits idempotency write-path fixed; discovery resume-on-navigation (discovery-resume.ts + mount re-attach + poll failure cutoff); assistant durable conversation store (assistant-conversation-store.ts + restore + regenerate guard); Business Profiles end-to-end (BusinessProfile model additive, business_profiles entitlement free=1/starter=1/pro=3/elite=7, /api/business-profiles CRUD, settings section, discover profile-mode, workflow profileId association); workflow scheduler wired (/api/cron/workflow-scheduler + timezone-aware catch-up + stuck-run recovery + execute/duplicate entitlement + requiresApproval human-approval gate + starter limits); signup EXACTLY 50 credits + signup_reward ledger + onboarding +25 removed; personal context in workflow ai_outreach/outreach-sender/lead-outreach/sales-assistant; anti-fabrication prompt hardening; robots.txt compliance; prompt-injection sanitization; phone validation on leads API; gmail send lead-ownership; sequence AI sends draft-by-default; AI no longer auto-marks closed_lost; batch-research repaired against current schema",
   "criticalFeatureMarkers": {
@@ -353,7 +353,7 @@
     }
   },
   "latestGitHubImplementation": {
-    "updatedAtUTC": "2026-12-27",
+    "updatedAtUTC": "2026-12-28",
     "branch": "test",
     "baseDevelopCommit": "f76726d76528b5dda0e238c78be7c160a4aee679",
     "phase": 1,
@@ -403,12 +403,16 @@
       "realInviteEmail": "PENDING",
       "livePaymentWebhooks": "PENDING",
       "twoAccountBrowserAcceptance": "PENDING",
-      "localMacCheckout": "NOT_ACCESSED",
+      "localMacCheckout": "PARTIAL_FAILED_ON_PRIOR_HEAD_cfc9b427; documentation head advanced after local run",
       "exactHead": "c4019895af3a82f7bc0e4a27066a8394fdb372d7",
       "exactHeadCiRun": 52149138883,
       "exactHeadCiConclusion": "SUCCESS",
       "exactHeadCiUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52149138883",
-      "localBrowserAcceptance": "PENDING"
+      "localBrowserAcceptance": "PENDING",
+      "localTestSummary": "3838 passed, 2 failed, 6 skipped; signup SMTP 535 and empty-string provider env var test failure; Node v26.7.0",
+      "localTypeScript": "4_GENERATED_NEXT_TYPES_ERRORS",
+      "localEslint": "0_ERRORS_19_WARNINGS",
+      "localBuild": "COMPLETED_WITH_TYPESCRIPT_VALIDATION_SKIPPED_IGNORE_BUILD_ERRORS_TRUE; local standalone included .env and db/custom.db"
     },
     "notes": [
       "Invitation links are delivered through existing Resend/SMTP infrastructure and never returned by the delivery helper or logged.",
@@ -419,10 +423,14 @@
       "2026-12-27: analyzeLead authorizes the lead with resolveLeadForExecution before reading a cached LeadAnalysis; regression tests cover foreign-tenant denial before cache lookup and authorized-owner cache hits.",
       "Exact source-head CI #52149138883 passed the full unit/integration suite, TypeScript/ESLint and production build on c4019895af3a82f7bc0e4a27066a8394fdb372d7.",
       "Owner scope amendment: PostgreSQL-specific concurrency/migration, cross-process audit sequencing and horizontal-scale/load proof are deferred to a later scale/readiness pass. Functional current-scale acceptance remains required.",
-      "No local Mac, live invitation email, live payment, production database, production restore, merge or deployment was accessed or performed."
+      "No local Mac, live invitation email, live payment, production database, production restore, merge or deployment was accessed or performed.",
+      "2026-12-28: owner delivery priority recorded in FINAL-EXECUTION-RULE §8 and AGENTS §50 — meet approved client/user requirements securely at current scale; avoid speculative scaling/perfectionism without demonstrated need; no acceptance criterion is waived.",
+      "Owner-provided local verification on cfc9b427b67463f9e52dafa6b79a17f11802717b: Vitest 3838 passed/2 failed/6 skipped; one failure was SMTP 535 on signup, another was caused by blank provider env vars in the test invocation. TypeScript found 4 generated .next/types errors; ESLint 0 errors/19 warnings; production build completed while ignoreBuildErrors=true skipped type validation. Node v26.7.0 differs from CI Node 20.",
+      "Local dev startup loaded .env and env-safeguard created .env.backup; clean-standalone copied .env and db/custom.db into .next/standalone. No deployment is evidenced. Do not upload/commit/deploy this local standalone artifact.",
+      "Signup log showed logAuthEvent JSON.parse failing on plain-text details and swallowing the error; record this within existing Phase 1 transactional-audit work."
     ],
     "implementationSourceHead": "c4019895af3a82f7bc0e4a27066a8394fdb372d7",
-    "lastDocumentationCheckpoint": "f9b417b5ac883f641a078c6908931e171645d0d0",
+    "lastDocumentationCheckpoint": "57147022b753c488133f9461609fb0654c48fd78",
     "exactHead": "c4019895af3a82f7bc0e4a27066a8394fdb372d7",
     "pullRequest": 160,
     "ciRun": 52149138883,
@@ -467,10 +475,10 @@
     },
     "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52149138883",
     "sourceImplementationHead": "c4019895af3a82f7bc0e4a27066a8394fdb372d7",
-    "documentationCheckpointHead": "d3ded3f9bba04cab9e220063029f24f8c4cad067"
+    "documentationCheckpointHead": "57147022b753c488133f9461609fb0654c48fd78"
   },
   "latestPhaseExecutionCheckpoint": {
-    "recordedAt": "2026-12-27",
+    "recordedAt": "2026-12-28",
     "repository": "Hugs-4-Bugs/AQ-OS",
     "implementationBranch": "test",
     "pullRequest": 160,
@@ -485,8 +493,8 @@
     "phase2": "NOT_STARTED",
     "inventoryPR": 161,
     "tenantIsolationInventory": "PARTIAL",
-    "localMacVerification": "NOT_ACCESSED",
-    "exactHeadTestSummary": "Full Vitest unit/integration suite passed; CI summary not independently copied from workflow log in this checkpoint.",
+    "localMacVerification": "PARTIAL_FAILED_ON_cfc9b427; Vitest 3838 passed/2 failed/6 skipped; TypeScript 4 generated-route-type errors; ESLint 0 errors/19 warnings; build completed with type validation skipped; Node v26.7.0 differs from CI Node 20",
+    "exactHeadTestSummary": "Prior GitHub source-head CI passed on c4019895af3a82f7bc0e4a27066a8394fdb372d7. Local tests on cfc9b427 had 2 failures and 4 generated route type errors. New documentation checkpoint awaits exact-head CI.",
     "outstandingGates": [
       "Complete tenant/resource classification and tests for every in-scope resource/service boundary",
       "Resolve lead-export role and owner-vs-workspace policy, then enforce and test the approved rule",
@@ -507,7 +515,7 @@
       "Lead-export role and owner-vs-workspace scope",
       "Owner-transfer/succession behavior"
     ],
-    "note": "GitHub-only source and CI evidence. No local Mac checkout/database/secrets, two-account browser, live email/payment, production restore or production operation accessed."
+    "note": "GitHub-only source and CI evidence. No local Mac checkout/database/secrets, two-account browser, live email/payment, production restore or production operation accessed. Owner delivery priority 2026-12-28: explicit client/user requirements securely at current scale; avoid speculative perfectionism; no acceptance/security criteria waived. Local evidence and artifact safety observations are recorded in ACQUISITIONOS_CURRENT_STATE.md."
   },
   "latestVerifiedState": {
     "phase": "Phase 1 — workspace foundations, RBAC, seats",
@@ -603,6 +611,7 @@
       "P1 Final independent code review and acceptance"
     ],
     "ownerRule": "Do not add, reinterpret, reorder, or omit requirements. Owner's dated functional-first clarification narrows only explicit scale-specific proof; unresolved product decisions require owner input.",
-    "currentScaleOwnerClarification": "Functional secure operation at current scale; scale-only PostgreSQL, cross-process and horizontal load proof deferred to scale/readiness pass."
+    "currentScaleOwnerClarification": "Functional secure operation at current scale; scale-only PostgreSQL, cross-process and horizontal load proof deferred to scale/readiness pass.",
+    "ownerDeliveryPriority": "Satisfy explicit approved client/user requirements securely and functionally at current scale. Avoid speculative scale/perfectionism/broad refactoring without demonstrated need. This never waives functional requirements, authorization, privacy, data integrity, regression coverage or evidence gates."
   }
 }
