@@ -340,6 +340,47 @@ export async function isProviderAvailable(userId: string, provider: string): Pro
 }
 
 /**
+ * Promote a BYOK credential to active only after an explicit successful
+ * validation request. The state change and audit event commit together.
+ */
+export async function markProviderValidated(params: {
+  userId: string;
+  provider: string;
+}): Promise<void> {
+  await db.$transaction(async (tx) => {
+    const existing = await tx.userAIProvider.findUnique({
+      where: { userId_provider: { userId: params.userId, provider: params.provider } },
+      select: { id: true, status: true },
+    });
+    if (!existing) return;
+
+    const validatedAt = new Date();
+    const changed = await tx.userAIProvider.updateMany({
+      where: { userId: params.userId, provider: params.provider },
+      data: {
+        status: 'active',
+        lastValidatedAt: validatedAt,
+        lastValidationError: null,
+      },
+    });
+    if (changed.count > 0) {
+      await recordCredentialAudit(tx, {
+        actorId: params.userId,
+        action: 'ai_provider_credential_validated',
+        resourceId: existing.id,
+        details: {
+          provider: params.provider,
+          previousStatus: existing.status,
+          status: 'active',
+        },
+        severity: 'HIGH',
+        securityEventType: 'ai_provider_credential_validated',
+      });
+    }
+  });
+}
+
+/**
  * Mark a provider's credential as invalid (e.g., after a 401 from the provider).
  */
 export async function markProviderInvalid(params: {
