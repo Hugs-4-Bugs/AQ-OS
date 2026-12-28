@@ -777,3 +777,17 @@ Deliver the explicit, approved client/user requirements as a secure, reliable an
 - Phase 2 remains blocked until Phase 1's retained functional acceptance criteria pass, exact-head CI is green, required local/two-account browser verification is recorded, and final independent review/owner acceptance are complete.
 
 This section is a dated, narrowly-scoped owner amendment to the original Phase 1 priority list in §49. It does not alter the ten-phase sequence or the sequential phase gate.
+
+
+## 51. Owner-authorized Phase 2 early-start exception — 2026-12-28
+
+The product owner explicitly instructed: "now proceed to next phase" after the Phase 1 acceptance blockers had been reported. This is a narrow, explicit owner exception to the otherwise strict sequential start gate in §§48–50 and the canonical final execution rule.
+
+- **Phase 1 / issue #150 remains IN PROGRESS — NOT COMPLETE / NOT ACCEPTED.** No outstanding Phase 1 requirement is marked complete, waived, or deleted by this exception.
+- **Phase 2 / issue #151 is authorized to begin on GitHub test** while the Phase 1 acceptance record remains open. Record this as an owner-authorized early start, not as evidence that Phase 1 exited.
+- The Phase 1 blockers remain tracked and must be reported honestly. The early start does not authorize a merge, deployment, production operation, or closure of issue #150 / PR #160.
+- **Phase 3–10 remain NOT STARTED.** No further phase may start from this exception. Phase 3 is blocked until Phase 2 meets its own requirements and exact-head verification.
+- Keep Phase 1 and Phase 2 evidence separately traceable. Do not use Phase 2 progress to erase, reclassify, or conceal Phase 1 gaps.
+- Continue to use the single test branch, preserve the existing checkout and uncommitted work, and retain all explicit approval requirements for merge/release.
+
+This dated owner exception changes only permission to commence Phase 2. It does not change Phase 1 requirements, acceptance standards, repository safety rules, or release approvals.
