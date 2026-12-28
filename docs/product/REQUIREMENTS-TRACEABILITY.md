@@ -1,3 +1,5 @@
+- Owner delivery-priority clarification (2026-12-28): satisfy approved client/user requirements securely at current scale; avoid speculative scaling/perfectionism without demonstrated need. No security, privacy, data-integrity, testing or acceptance criterion is waived.
+
 ## 2026-12-27 — Phase 1 current-scale owner amendment and security verification
 
 - Owner amendment is recorded in `docs/product/FINAL-EXECUTION-RULE.md` §8 and `AGENTS.md` §50. PostgreSQL-specific migration/concurrency, cross-process audit sequencing and horizontal-scale/load evidence are marked **DEFERRED BY OWNER — SCALE READINESS**. Functional single-instance transaction integrity, supported-database data preservation, tenant/resource authorization, invitations, two-account acceptance, sandbox/test-mode payment verification where available, exact-head CI and independent review remain in scope.
