@@ -43,6 +43,7 @@ import { withAuth } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
 import {
   resolveProviderApiKeyForValidation,
+  markProviderValidated,
   markProviderInvalid,
 } from '@/lib/ai/user-ai-provider-service';
 import {
@@ -217,14 +218,7 @@ export async function POST(request: NextRequest) {
     // Step 4 — persist UserAIProvider status update (when user-scoped).
     if (source === 'user') {
       if (valid) {
-        await db.userAIProvider.updateMany({
-          where: { userId: user.id, provider },
-          data: {
-            status: 'active',
-            lastValidatedAt: new Date(),
-            lastValidationError: null,
-          },
-        });
+        await markProviderValidated({ userId: user.id, provider });
       } else if (!validationBlocked) {
         await markProviderInvalid({
           userId: user.id,
