@@ -1,7 +1,7 @@
 {
   "$schema_note": "ACQUISITIONOS_CODEBASE_MANIFEST.json — integrity manifest per AGENTS.md section 6. Purpose: detect CURRENT CODE != OLD CODE before an agent continues from a stale workspace. Hashes are first-16-hex of SHA256 recorded at generation time.",
-  "generatedAtUTC": "2026-12-28T05:45:23.689Z",
-  "generatedByAgentSession": "Phase 1 owner delivery-priority clarification and local verification evidence checkpoint (2026-12-28)",
+  "generatedAtUTC": "2026-12-28T14:15:00.000Z",
+  "generatedByAgentSession": "Owner-authorized Phase 2 early start and BYOK fallback hardening (2026-12-28)",
   "workspace": {
     "path": "/home/z/my-project",
     "branch": "test",
@@ -357,9 +357,10 @@
     "branch": "test",
     "baseDevelopCommit": "f76726d76528b5dda0e238c78be7c160a4aee679",
     "phase": 1,
-    "status": "IN_PROGRESS_NOT_ACCEPTED",
+    "status": "PHASE_1_OPEN_PHASE_2_IN_PROGRESS_OWNER_EXCEPTION",
     "trackingIssues": [
-      150
+      150,
+      151
     ],
     "implementationFiles": [
       "src/lib/workspace-invitation-email.ts",
@@ -475,47 +476,51 @@
     },
     "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52149138883",
     "sourceImplementationHead": "c4019895af3a82f7bc0e4a27066a8394fdb372d7",
-    "documentationCheckpointHead": "57147022b753c488133f9461609fb0654c48fd78"
+    "documentationCheckpointHead": "57147022b753c488133f9461609fb0654c48fd78",
+    "phase2": {
+      "issue": 151,
+      "status": "IN_PROGRESS_OWNER_AUTHORIZED_EARLY_START",
+      "sourceCommit": "a7e397a0d1c90c7933490609da62556686cf22ec",
+      "testCommit": "d1e618349bc1138eb8701d9b8cd9cfbf31a9209f",
+      "implementationFiles": [
+        "src/lib/ai/user-ai-provider-service.ts"
+      ],
+      "testFiles": [
+        "tests/unit/agent-encryption.test.ts"
+      ],
+      "verifiedBySourceInspection": [
+        "Existing per-user BYOK AES-256-GCM encrypted storage is present",
+        "Provider credentials are passed through request-scoped runtime options in inspected orchestrator/agent paths",
+        "Inspected AI orchestration/provider paths do not mutate process.env with per-user credentials",
+        "Inactive/invalid saved BYOK rows now fail closed instead of falling through to platform keys"
+      ],
+      "pending": [
+        "Managed credential explicit opt-in plus plan entitlement enforcement",
+        "Resolve owner-approved managed credential entitlement-to-plan mapping",
+        "Workspace/user credential ownership boundaries",
+        "Encryption key configuration and key rotation",
+        "Credential connect/rotate/revoke audit events with atomic failure semantics",
+        "Provider usage attribution, cost/budget ceiling and provider-specific request limits",
+        "Orchestrator and agent-runtime cross-tenant concurrency tests",
+        "Secret scanning and full log/diagnostic redaction tests",
+        "Exact-head CI, local verification and independent review"
+      ],
+      "exactHeadCI": "PENDING"
+    }
   },
   "latestPhaseExecutionCheckpoint": {
     "recordedAt": "2026-12-28",
     "repository": "Hugs-4-Bugs/AQ-OS",
     "implementationBranch": "test",
-    "pullRequest": 160,
-    "baseBranch": "develop",
-    "baseHead": "f76726d76528b5dda0e238c78be7c160a4aee679",
-    "implementationHead": "c4019895af3a82f7bc0e4a27066a8394fdb372d7",
-    "exactHead": "c4019895af3a82f7bc0e4a27066a8394fdb372d7",
-    "ciRun": 52149138883,
-    "ciConclusion": "SUCCESS",
-    "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52149138883",
-    "phase1": "IN_PROGRESS_NOT_COMPLETE",
-    "phase2": "NOT_STARTED",
-    "inventoryPR": 161,
-    "tenantIsolationInventory": "PARTIAL",
-    "localMacVerification": "PARTIAL_FAILED_ON_cfc9b427; Vitest 3838 passed/2 failed/6 skipped; TypeScript 4 generated-route-type errors; ESLint 0 errors/19 warnings; build completed with type validation skipped; Node v26.7.0 differs from CI Node 20",
-    "exactHeadTestSummary": "Prior GitHub source-head CI passed on c4019895af3a82f7bc0e4a27066a8394fdb372d7. Local tests on cfc9b427 had 2 failures and 4 generated route type errors. New documentation checkpoint awaits exact-head CI.",
-    "outstandingGates": [
-      "Complete tenant/resource classification and tests for every in-scope resource/service boundary",
-      "Resolve lead-export role and owner-vs-workspace policy, then enforce and test the approved rule",
-      "Complete single-instance transactional audit call-site review; required security audit writes must roll back the business mutation on failure",
-      "Record owner decision for transfer/succession; preserve and test immutable-owner/last-owner behavior",
-      "Verify additive migration/backfill and data preservation against the current supported database using a non-destructive existing-checkout workflow",
-      "Complete authenticated two-account browser invitation acceptance",
-      "Run authorized sandbox/test-mode payment webhook verification if test credentials are available",
-      "Receive independent review of current PR head and address findings",
-      "Complete user's local checkout/app verification and final issue/PR acceptance"
-    ],
-    "scaleDeferrals": [
-      "PostgreSQL-specific migration/concurrency proof — DEFERRED BY OWNER — SCALE READINESS",
-      "Cross-process/multi-instance audit sequence guarantees — DEFERRED BY OWNER — SCALE READINESS",
-      "Horizontal-scale/load proof — DEFERRED BY OWNER — SCALE READINESS"
-    ],
-    "ownerPolicyDecisions": [
-      "Lead-export role and owner-vs-workspace scope",
-      "Owner-transfer/succession behavior"
-    ],
-    "note": "GitHub-only source and CI evidence. No local Mac checkout/database/secrets, two-account browser, live email/payment, production restore or production operation accessed. Owner delivery priority 2026-12-28: explicit client/user requirements securely at current scale; avoid speculative perfectionism; no acceptance/security criteria waived. Local evidence and artifact safety observations are recorded in ACQUISITIONOS_CURRENT_STATE.md."
+    "phase1": "IN_PROGRESS_NOT_ACCEPTED",
+    "phase1Issue": 150,
+    "phase2": "IN_PROGRESS_OWNER_AUTHORIZED_EARLY_START",
+    "phase2Issue": 151,
+    "sourceCommit": "a7e397a0d1c90c7933490609da62556686cf22ec",
+    "testCommit": "d1e618349bc1138eb8701d9b8cd9cfbf31a9209f",
+    "phase3to10": "NOT_STARTED",
+    "mergeAuthorized": false,
+    "deploymentAuthorized": false
   },
   "latestVerifiedState": {
     "phase": "Phase 1 — workspace foundations, RBAC, seats",
@@ -612,6 +617,15 @@
     ],
     "ownerRule": "Do not add, reinterpret, reorder, or omit requirements. Owner's dated functional-first clarification narrows only explicit scale-specific proof; unresolved product decisions require owner input.",
     "currentScaleOwnerClarification": "Functional secure operation at current scale; scale-only PostgreSQL, cross-process and horizontal load proof deferred to scale/readiness pass.",
-    "ownerDeliveryPriority": "Satisfy explicit approved client/user requirements securely and functionally at current scale. Avoid speculative scale/perfectionism/broad refactoring without demonstrated need. This never waives functional requirements, authorization, privacy, data integrity, regression coverage or evidence gates."
+    "ownerDeliveryPriority": "Satisfy explicit approved client/user requirements securely and functionally at current scale. Avoid speculative scale/perfectionism/broad refactoring without demonstrated need. This never waives functional requirements, authorization, privacy, data integrity, regression coverage or evidence gates.",
+    "phaseGateOverride": {
+      "recordedAt": "2026-12-28",
+      "ownerInstruction": "now proceed to next phase",
+      "phase1": "IN_PROGRESS_NOT_ACCEPTED",
+      "phase2": "IN_PROGRESS_OWNER_AUTHORIZED_EARLY_START",
+      "phases3to10": "NOT_STARTED",
+      "mergeOrDeploymentAuthorized": false,
+      "scope": "Only authorization to commence Phase 2 while Phase 1 acceptance remains open; no Phase 1 requirements waived."
+    }
   }
 }
