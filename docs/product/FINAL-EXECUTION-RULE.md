@@ -136,3 +136,16 @@ These deferrals must be recorded as **DEFERRED BY OWNER — SCALE READINESS**, n
 Phase 1 remains **IN PROGRESS / NOT COMPLETE** until the retained functional acceptance and exact-head verification pass. Phase 2 issue #151 remains **NOT STARTED**. This clarification alone does not close issue #150, approve PR #160, authorize a merge, or authorize a release.
 
 **Final owner command:** Read this rule first before every AcquisitionOS task. Follow the requirements exactly. Complete Phase 1, then Phase 2, then Phase 3, and continue in order through Phase 10. Do not use assistant-generated ideas to alter the requirements. If something is unclear, stop and ask.
+
+
+## 9. Owner-authorized Phase 2 early-start exception — 2026-12-28
+
+The product owner explicitly instructed the project to proceed to the next phase after the Phase 1 blockers were reported. This is a narrow exception to §§3, 5 and 8: Phase 2 issue #151 may begin on branch test while Phase 1 remains open.
+
+- Phase 1 / issue #150 remains **IN PROGRESS / NOT COMPLETE / NOT ACCEPTED**. No Phase 1 criterion is waived, completed by inference, or removed.
+- Phase 2 / issue #151 is **IN PROGRESS — OWNER-AUTHORIZED EARLY START**. Track its implementation and evidence independently from Phase 1.
+- This exception does not authorize merging PR #160, merging any Phase 2 changes, deploying, or performing production operations. Existing approvals remain required.
+- Phases 3–10 remain **NOT STARTED**. No further phase may begin until Phase 2 is accepted under its own requirements and exact-head CI gate.
+- Phase 1 outstanding blockers remain visible and must not be hidden by Phase 2 progress.
+
+This dated exception changes only the permission to commence Phase 2. It does not mark Phase 1 complete or alter any security, privacy, data-integrity, testing, review or release criterion.
