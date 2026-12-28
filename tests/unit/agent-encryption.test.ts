@@ -436,11 +436,12 @@ describe('UserAIProvider resolution order', () => {
     process.env.OPENAI_API_KEY = 'sk-platform-key-12345';
     const { encryptCredential } = await import('@/lib/crypto/encryption');
     const userKey = 'sk-user-key-for-validation';
+    const encryptedCredential = encryptCredential(userKey);
     mockDb.userAIProvider.findUnique.mockResolvedValue({
       id: 'uap-pending',
       userId: 'user-1',
       provider: 'openai',
-      encryptedCredential: encryptCredential(userKey),
+      encryptedCredential,
       status: 'inactive',
     });
 
@@ -452,7 +453,7 @@ describe('UserAIProvider resolution order', () => {
     await expect(resolveProviderApiKeyForValidation('user-1', 'openai')).resolves.toEqual({
       apiKey: userKey,
       source: 'user',
-      credentialVersion: createHash('sha256').update(mockDb.userAIProvider.findUnique.mock.results[0].value.encryptedCredential).digest('hex'),
+      credentialVersion: createHash('sha256').update(encryptedCredential).digest('hex'),
     });
     await expect(resolveProviderApiKey('user-1', 'openai')).rejects.toThrow(/credential is inactive/i);
     delete process.env.OPENAI_API_KEY;
