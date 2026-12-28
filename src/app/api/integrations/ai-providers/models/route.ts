@@ -39,6 +39,7 @@ import {
   discoverModelsForProvider,
   getCachedDiscoveredModels,
 } from '@/lib/ai/model-discovery';
+import { sanitizeProviderDiagnostic } from '@/lib/ai/provider-secret-redaction';
 
 export const dynamic = 'force-dynamic';
 
@@ -64,7 +65,7 @@ export async function GET(request: NextRequest) {
         exercisedCredential: result.exercisedCredential,
         models: result.models,
         message: result.message,
-        ...(result.error ? { error: result.error } : {}),
+        ...(result.error ? { error: sanitizeProviderDiagnostic(result.error) } : {}),
       });
     }
 
