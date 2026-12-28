@@ -265,7 +265,11 @@ describe('UserAIProvider resolution order', () => {
     });
 
     expect(mockDb.userAIProvider.updateMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { userId: 'user-1', provider: 'openai' },
+      where: expect.objectContaining({
+        userId: 'user-1',
+        provider: 'openai',
+        encryptedCredential: 'cipher-v1',
+      }),
       data: expect.objectContaining({ status: 'active', lastValidatedAt: expect.any(Date) }),
     }));
     expect(mockRecordAuditEvent).toHaveBeenCalledWith(
