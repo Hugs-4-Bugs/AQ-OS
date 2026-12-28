@@ -134,6 +134,32 @@ describe('POST /api/integrations/ai-providers/validate', () => {
     });
   });
 
+  it('redacts credentials echoed by model discovery errors in the validation response', async () => {
+    const leaked = 'sk-proj-012345678901234567890123456789';
+    mockDiscoverModels.mockResolvedValueOnce({
+      provider: 'openai',
+      source: 'live',
+      models: [],
+      message: 'Live discovery failed',
+      error: `HTTP 401 invalid API key token=${leaked}`,
+      exercisedCredential: true,
+    });
+
+    const response = await POST(request('openai'));
+    const data = await response.json();
+
+    expect(data.valid).toBe(false);
+    expect(data.failureCategory).toBe('credential_rejected');
+    expect(data.error).not.toContain(leaked);
+    expect(data.error).toContain('[REDACTED]');
+    expect(mockMarkProviderInvalid).toHaveBeenCalledWith({
+      userId: 'user-1',
+      provider: 'openai',
+      error: `HTTP 401 invalid API key token=${leaked}`,
+      credentialVersion: 'byok-version-1',
+    });
+  });
+
   it('uses the configured Z-AI SDK gateway instead of requiring ZAI_API_KEY', async () => {
     mockDiscoverModels.mockResolvedValue({
       provider: 'z-ai', source: 'catalog', models: [catalogModel],
