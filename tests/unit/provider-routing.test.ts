@@ -137,7 +137,7 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
 
   it('redacts credentials echoed in provider failures before returning them', async () => {
     setEnv('OPENAI_API_KEY', 'configured-test-key');
-    const leaked = ['sk-proj', '012345678901234567890123456789'].join('-');
+    const leaked = `sk-proj-${'e'.repeat(30)}`;
     const bearer = ['Bearer', ['another', 'secret', 'token'].join('-')].join(' ');
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(
       new Error([`HTTP 401 invalid credential token=${leaked}`, bearer].join(' ')),
