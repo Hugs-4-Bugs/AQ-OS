@@ -101,6 +101,7 @@ export async function POST(request: NextRequest) {
     // Z-AI is a platform SDK gateway, not a conventional API-key provider.
     let source: 'user' | 'platform' = 'platform';
     let apiKey: string | null = null;
+    let credentialVersion: string | undefined;
     if (provider === 'z-ai') {
       const gateway = readZaiGatewayConfigStatus();
       if (!gateway.resolved || !gateway.hasToken) {
@@ -120,6 +121,7 @@ export async function POST(request: NextRequest) {
         const resolved = await resolveProviderApiKeyForValidation(user.id, provider);
         apiKey = resolved.apiKey;
         source = resolved.source;
+        credentialVersion = resolved.credentialVersion;
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         const resp: ValidateResponse = {
@@ -218,7 +220,7 @@ export async function POST(request: NextRequest) {
     // Step 4 — persist UserAIProvider status update (when user-scoped).
     if (source === 'user') {
       if (valid) {
-        await markProviderValidated({ userId: user.id, provider });
+        await markProviderValidated({ userId: user.id, provider, credentialVersion });
       } else if (!validationBlocked) {
         await markProviderInvalid({
           userId: user.id,
