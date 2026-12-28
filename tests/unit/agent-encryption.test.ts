@@ -9,6 +9,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { createHash } from 'crypto';
 
 // ── Mock Prisma ──────────────────────────────────────────────────────
 
@@ -252,11 +253,16 @@ describe('UserAIProvider resolution order', () => {
     mockDb.userAIProvider.findUnique.mockResolvedValueOnce({
       id: 'uap-1',
       status: 'inactive',
+      encryptedCredential: 'cipher-v1',
     });
     mockDb.userAIProvider.updateMany.mockResolvedValueOnce({ count: 1 });
 
     const { markProviderValidated } = await import('@/lib/ai/user-ai-provider-service');
-    await markProviderValidated({ userId: 'user-1', provider: 'openai' });
+    await markProviderValidated({
+      userId: 'user-1',
+      provider: 'openai',
+      credentialVersion: createHash('sha256').update('cipher-v1').digest('hex'),
+    });
 
     expect(mockDb.userAIProvider.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { userId: 'user-1', provider: 'openai' },
@@ -275,6 +281,24 @@ describe('UserAIProvider resolution order', () => {
       }),
       mockDb,
     );
+  });
+
+  it('does not activate a credential if it was rotated while validation was in flight', async () => {
+    mockDb.userAIProvider.findUnique.mockResolvedValueOnce({
+      id: 'uap-1',
+      status: 'inactive',
+      encryptedCredential: 'new-cipher-v2',
+    });
+
+    const { markProviderValidated } = await import('@/lib/ai/user-ai-provider-service');
+    await markProviderValidated({
+      userId: 'user-1',
+      provider: 'openai',
+      credentialVersion: createHash('sha256').update('old-cipher-v1').digest('hex'),
+    });
+
+    expect(mockDb.userAIProvider.updateMany).not.toHaveBeenCalled();
+    expect(mockRecordAuditEvent).not.toHaveBeenCalled();
   });
 
   it('audits provider invalidation in the same transaction without persisting raw error details to the audit', async () => {
