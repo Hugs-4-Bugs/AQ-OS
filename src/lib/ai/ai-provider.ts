@@ -18,6 +18,7 @@ import { readZaiGatewayConfigStatus } from './zai-gateway-config';
 import { getCircuitBreaker, BreakerOpenError } from '@/lib/resilience/circuit-breaker';
 import { hasConsent } from '@/lib/compliance/consent-enforcement';
 import { warn as logWarn } from '@/lib/logger';
+import { sanitizeProviderDiagnostic } from '@/lib/ai/provider-secret-redaction';
 
 // ===== TYPES =====
 
@@ -814,7 +815,7 @@ export async function executeAICompletion(
           retries: totalRetries,
         };
       } catch (error) {
-        lastError = error instanceof Error ? error.message : 'Unknown error';
+        lastError = sanitizeProviderDiagnostic(error instanceof Error ? error.message : 'Unknown error');
         const latencyMs = Date.now() - startTime;
 
         const failureSummary = summarizeProviderFailure(error);
