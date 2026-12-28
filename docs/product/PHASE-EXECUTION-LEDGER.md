@@ -1,3 +1,26 @@
+## Phase 2 provider-control-plane progress — 2026-12-28
+
+- **Phase status:** IN PROGRESS — OWNER-AUTHORIZED EARLY START. Phase 1 / issue #150 remains IN PROGRESS — NOT COMPLETE / NOT ACCEPTED under the narrow owner exception; no Phase 1 requirement has been waived. Phase 3–10 remain NOT STARTED.
+- **Implementation/test head before this documentation checkpoint:** `070955f607cae6507d4968f7efe4763782a9352a` on `test`. PR #160 remains open and unmerged. Current exact-head CI run [#52316343410](https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52316343410) was queued/pending at checkpoint time; no CI pass is claimed.
+- **BYOK resolver:** `src/lib/ai/user-ai-provider-service.ts` now treats any saved per-user BYOK row as authoritative. Inactive, invalid and undecryptable saved credentials fail closed; they cannot silently switch execution or provider-settings availability to a platform key.
+- **Provider status projection:** `src/app/api/integrations/ai-providers/route.ts` uses the same availability resolver as execution, avoiding a UI/API state that says a platform key is available when a failed BYOK row blocks it.
+- **Credential lifecycle:** new/replaced BYOK rows are stored as inactive with no validation timestamp. Only the explicit validation path may resolve an inactive saved key; normal inference stays blocked until a successful validation promotes the exact same encrypted credential version to active. The credential fingerprint is rechecked transactionally so a delayed validation result cannot activate a newer replacement.
+- **Atomic audit:** connect/replace, preference changes, disconnect, successful validation and invalidation now write actor-attributed audit events inside the same Prisma transaction as the associated state mutation. Audit failure aborts the mutation. Audit payloads contain provider/state metadata and masked hints, not raw API keys.
+- **Stale-result protection:** both successful and failed provider responses are bound to the encrypted credential version they used. An old call cannot activate or invalidate a newly rotated credential.
+- **Diagnostics:** common provider key/bearer/token/secret/URL-credential patterns are redacted before provider failure text is returned from central AI execution, returned by the provider validation API, or stored as provider health diagnostics. Added focused unit tests.
+- **Automated tests added/expanded:** `tests/unit/agent-encryption.test.ts`, `tests/unit/ai-provider-validation-route.test.ts`, `tests/unit/ai-provider-configuration-route.test.ts`, `tests/unit/provider-routing.test.ts`, and `tests/unit/provider-secret-redaction.test.ts`. Tests cover inactive/invalid BYOK fail-closed behavior, per-user resolution, credential validation/activation, stale validation and stale invalidation after key replacement, atomic audit rollback, route availability projection, and diagnostic redaction. Results are pending exact-head CI.
+- **Source-review evidence:** per-user AES-GCM credential storage and masked API projection already existed. The inspected orchestration/agent call paths pass request-scoped credentials and do not mutate `process.env` with per-user secrets. Provider usage/credit tracking exists in parts of the codebase but does not yet provide a complete provider-cost control plane.
+- **Remaining Phase 2 acceptance blockers:**
+  1. Managed platform credential access still lacks a specified user opt-in and plan-entitlement mapping. Existing environment credentials can be selected when no BYOK row exists; do not infer which plans may spend platform funds or invent the opt-in policy.
+  2. `UserAIProvider` is user-scoped; workspace-shared credential ownership, admin visibility, role rights and lifecycle are not specified/implemented.
+  3. `src/lib/crypto/encryption.ts` still has AUTH/JWT/static fallback key behavior. Dedicated key configuration and rotation/key-ring/migration must be resolved against existing ciphertext. Production/local secret configuration has not been accessed; do not break decryption by simply changing the key.
+  4. `recordTokenUsage()` / `AiCostRecord` are not wired into the central provider execution path. Current model pricing is a small legacy table, unknown models use an average estimate, and `checkBudgetAlert()` is alert-only/post-record. No reliable provider/model cost ledger or pre-call hard spend ceiling is established. Do not claim the existing $10/day and $200/month alert defaults enforce spend.
+  5. Provider-specific quotas/limits and authenticated cross-tenant concurrency evidence at orchestration and agent-runtime boundaries remain to be completed/reconciled with the existing rate/credit services.
+  6. Exact-head CI, local verification, complete diff review and independent review remain pending.
+- **No live provider credential validation, paid model request, production secret access, production change, merge or deployment was performed.** A validation endpoint can issue a real provider call when invoked; it was not invoked in this implementation session.
+
+---
+
 ## Owner-authorized Phase 2 early-start exception — 2026-12-28
 
 - **Owner instruction:** proceed to the next phase after Phase 1 blockers were reported. This is recorded as a narrow exception to the strict sequential start gate, not as a Phase 1 acceptance.
