@@ -189,3 +189,21 @@ Phase 1 remains **IN PROGRESS / NOT COMPLETE**. No merge or Phase 2 start until 
 | Safe diagnostics and secret redaction | provider failure classifier, logger, validation endpoints | Partial: validation error length is capped and provider-failure logs summarize classes; full secret-scan/log-redaction coverage remains open. |
 
 **Phase 2 status:** IN PROGRESS — OWNER-AUTHORIZED EARLY START. Phase 1 remains IN PROGRESS / NOT ACCEPTED; this traceability entry does not imply Phase 1 completion or authorize merge/deployment.
+
+
+## Phase 2 provider-control-plane evidence update — 2026-12-28
+
+| Requirement | Current source / test anchors | State at `test` head `070955f607cae6507d4968f7efe4763782a9352a` |
+|---|---|---|
+| BYOK encryption, masked projection and user-scoped storage | `src/lib/crypto/encryption.ts`; `src/lib/ai/user-ai-provider-service.ts`; `/api/integrations/ai-providers` | Existing per-user AES-GCM storage/hint masking; dedicated encryption key and rotation/legacy ciphertext plan remain unresolved. |
+| No silent platform fallback after saved BYOK failure | `src/lib/ai/user-ai-provider-service.ts`; `tests/unit/agent-encryption.test.ts`; `tests/unit/ai-provider-configuration-route.test.ts` | Implemented on test; inactive/invalid/corrupt BYOK rows block platform fallback in runtime and status projection. |
+| Explicit validation before enabling a new BYOK key | `src/lib/ai/user-ai-provider-service.ts`; `src/lib/ai/model-discovery.ts`; `/api/integrations/ai-providers/validate`; `ai-providers-panel.tsx` | Implemented on test; saved keys begin inactive; explicit validation alone can use pending credential and promote only after successful test. |
+| Stale credential rotation race protection | `markProviderValidated`, `markProviderInvalid`; `tests/unit/agent-encryption.test.ts` | Source/test implemented: validation success/failure is bound to exact encrypted credential fingerprint. |
+| Credential lifecycle audit | `recordCredentialAudit`; `src/lib/security/audit-chain.ts`; `tests/unit/agent-encryption.test.ts` | Source/test implemented for connect/replace, preferences, disconnect, activation and invalidation; audit insert shares the mutation transaction and failure propagates. |
+| Request-scoped execution/no per-user env mutation | `src/lib/ai/ai-provider.ts`; `src/lib/ai/orchestrator.ts`; `src/lib/ai/agent-runtime.ts`; `tests/unit/provider-routing.test.ts`; `tests/unit/multi-model-orchestration.test.ts` | Request-scoped credential option exists and is used in inspected paths; current two-user provider routing test exists. More execution-boundary concurrency proof remains pending. |
+| Managed credentials explicit opt-in and entitlement | `resolveProviderApiKey`; `src/lib/entitlement-service.ts` | NOT COMPLETE. Plan mapping and user opt-in policy are not specified; no entitlement decision inferred. |
+| Workspace-level credential ownership | `UserAIProvider` Prisma model and provider routes | User-scoped only; workspace credential sharing/roles/admin policy not specified or implemented. |
+| Provider usage and hard cost budgets | `src/lib/ai-cost-tracker.ts`; `src/lib/ai/ai-provider.ts`; `AiCostRecord`, `UsageTracking`, `ModelInvocation` | INCOMPLETE: cost ledger is not connected to central provider calls; legacy/partial model prices and post-record alerting do not establish a pre-call hard spend ceiling. |
+| Safe provider diagnostics | `src/lib/ai/provider-secret-redaction.ts`; `src/lib/ai/ai-provider.ts`; validation route; `tests/unit/provider-secret-redaction.test.ts`, `tests/unit/provider-routing.test.ts`, `tests/unit/ai-provider-validation-route.test.ts` | Source/test added: common provider keys, bearer tokens and URL credentials are redacted before result/API/health persistence. Exact-head CI pending. |
+
+**Phase 2 status:** IN PROGRESS — OWNER-AUTHORIZED EARLY START. Exact-head CI run #52316343410 was pending/queued at this checkpoint. Phase 1 remains IN PROGRESS / NOT ACCEPTED. No merge or deployment is authorized.
