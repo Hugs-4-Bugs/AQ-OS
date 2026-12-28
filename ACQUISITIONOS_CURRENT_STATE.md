@@ -1,3 +1,39 @@
+## Phase 2 expanded provider-call audit — 2026-12-28
+
+- **Audited branch head:** `68701e64b1ed0a37ddb6a808da271d5675dbc467`; the exact-head source/test suite passed CI run [#52329217480](https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52329217480). The previous documentation head `68701e64b1ed0a37ddb6a808da271d5675dbc467` passed exact-head CI [#52331445491](https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52331445491).
+- **Known lower bound: 42 direct model-completion callsites outside the canonical provider adapter, across 23 files.** This resulted from a path-filtered static scan of 209 AI-related API route candidates and 190 AI/service/library candidates. It is not a claim that every source file in the repository was scanned.
+- **29 library callsites across 12 files:**
+  - `src/lib/ai/meeting-assistant.ts` — 1
+  - `src/lib/autonomous-outreach-engine.ts` — 3
+  - `src/lib/autonomous-outreach.ts` — 1
+  - `src/lib/calendar/calendar-service.ts` — 1
+  - `src/lib/competitor-intelligence-service.ts` — 12
+  - `src/lib/gap-analysis-service.ts` — 1
+  - `src/lib/lead-discovery-service.ts` — 3
+  - `src/lib/lead-enrichment-service.ts` — 1
+  - `src/lib/reply-intelligence.ts` — 2
+  - `src/lib/screenshot-service.ts` — 1
+  - `src/lib/vector-search-service.ts` — 1
+  - `src/lib/workflow-executor.ts` — 2
+- **13 API-route callsites across 11 files:**
+  - `src/app/api/autonomous/campaign/parse/route.ts` — 1
+  - `src/app/api/calendar/ai-book/route.ts` — 1
+  - `src/app/api/discovery/parse-intent/route.ts` — 1
+  - `src/app/api/leads/[id]/analyze-website/route.ts` — 1
+  - `src/app/api/leads/[id]/analyze/route.ts` — 1
+  - `src/app/api/leads/[id]/deals/route.ts` — 1
+  - `src/app/api/leads/[id]/explain-scores/route.ts` — 1
+  - `src/app/api/leads/[id]/outreach/route.ts` — 2
+  - `src/app/api/leads/discover/suggestions/route.ts` — 1
+  - `src/app/api/sales-assistant/route.ts` — 2
+  - `src/app/api/workflows/ai-generate/route.ts` — 1
+- The intended Z-AI direct completion inside `src/lib/ai/ai-provider.ts` is the canonical platform adapter and is excluded from the bypass count. The separate platform SDK `web_search` / `page_reader` tool invocations are also not counted as chat completions, but remain platform-tool/credential-spend paths that must be governed.
+- **Conclusion:** universal BYOK-first routing and a single enforced platform-managed spend/opt-in boundary are **NOT COMPLETE**. Provider-omitted calls in the central abstraction still retain a legacy fallback chain beginning with Z-AI; the 42 listed direct calls bypass central provider routing entirely.
+- **Do not mass-rewrite these calls by guessing.** The product has no owner-approved default BYOK provider rule for users with multiple active keys and no explicit platform-managed credential opt-in/eligible-plan mapping. Choosing Z-AI for every call could consume platform funds without explicit consent; choosing an arbitrary BYOK key could execute under a provider/model the user did not select.
+- Existing per-user credit/entitlement checks, retries, concurrency bounds and stop conditions are not removed. They prevent uncontrolled spend and execution; bypassing them would make the product less safe, not more complete.
+- This audit is static source evidence only. No live AI call, provider-key validation, paid inference or production environment was accessed.
+
+
 ## Phase 2 provider-routing audit — 2026-12-28 (latest verified implementation head)
 
 - **Exact source/test head:** `60fdbbba17a66baa663c5fd5de302318434029f6` on `test`.

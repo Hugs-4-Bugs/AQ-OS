@@ -270,6 +270,15 @@ Concurrency note from the same server config: `OLLAMA_NUM_PARALLEL=1` and `OLLAM
 
 ## 14. Current known implementation boundaries
 
+### 2026-12-28 extended direct-model-call audit
+
+A path-filtered static scan across 209 AI-related API route candidates and 190 AI/service/library candidates found **at least 42 direct chat-completion callsites outside the canonical provider adapter across 23 files** (29 library callsites / 12 files; 13 route callsites / 11 files). The exact per-file breakdown is recorded in `ACQUISITIONOS_CURRENT_STATE.md` and `docs/product/PHASE-EXECUTION-LEDGER.md`. This scan is broad but not an exhaustive scan of every repository source file.
+
+The Z-AI completion inside `src/lib/ai/ai-provider.ts` is the canonical adapter and excluded from the count. Platform SDK web-search/page-reader calls remain separate and are not counted as chat completions. Provider-omitted central calls still use a legacy fallback chain beginning with Z-AI; the direct callsites bypass the central credential resolver. Thus **universal BYOK-first routing is not complete**.
+
+Safe conversion is blocked on an owner-approved default-provider policy for multi-key users and explicit platform-managed credential opt-in/eligible-plan mapping. Do not silently substitute a provider or incur platform-funded requests. Existing credits, plan checks, rate/agent concurrency bounds and stop conditions remain safeguards and must not be removed to simulate unlimited capacity.
+
+
 ### 2026-12-28 provider-routing audit — test branch evidence
 
 - Exact reviewed source/test head: `60fdbbba17a66baa663c5fd5de302318434029f6`; exact-head CI [#52329217480](https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52329217480) passed the full Vitest suite, TypeScript/ESLint and production build.

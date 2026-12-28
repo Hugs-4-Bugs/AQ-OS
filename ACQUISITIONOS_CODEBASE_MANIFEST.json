@@ -1,16 +1,16 @@
 {
   "$schema_note": "ACQUISITIONOS_CODEBASE_MANIFEST.json — integrity manifest per AGENTS.md section 6. Purpose: detect CURRENT CODE != OLD CODE before an agent continues from a stale workspace. Hashes are first-16-hex of SHA256 recorded at generation time.",
-  "generatedAtUTC": "2026-12-28T15:57:42.748Z",
-  "generatedByAgentSession": "Phase 2 explicit-provider BYOK boundary, fail-closed/concurrent tenant tests, direct-provider bypass audit and exact-head CI verification",
+  "generatedAtUTC": "2026-12-28T16:12:51.605Z",
+  "generatedByAgentSession": "Phase 2 extended direct provider completion audit; refreshed routing bypass lower bound and CI evidence",
   "workspace": {
     "path": "/home/z/my-project",
     "branch": "test",
-    "headCommit": "60fdbbba17a66baa663c5fd5de302318434029f6",
-    "priorRecordedHead": "57147022b753c488133f9461609fb0654c48fd78",
-    "direction": "FORWARD — Phase 2 provider routing source/test changes verified on GitHub test; a follow-on documentation checkpoint records current blockers. No local checkout/database, production secret, paid-provider operation, merge or deployment.",
-    "headCommitSubject": "test(ai): prove concurrent saved BYOK tenant isolation",
-    "headCommitDateUTC": "2026-12-28T15:45:26Z",
-    "sourceOfTruth": "GitHub test branch. Exact source/test head and CI are recorded separately from the later documentation commit; local checkout remains unverified and may lag."
+    "headCommit": "68701e64b1ed0a37ddb6a808da271d5675dbc467",
+    "priorRecordedHead": "60fdbbba17a66baa663c5fd5de302318434029f6",
+    "direction": "FORWARD — extended static audit of AI-related route and service callsites, updating exact source/test and doc verification; no provider credentials, local checkout/database, merge or deployment.",
+    "headCommitSubject": "docs(ai): record provider-routing audit and Phase 2 evidence",
+    "headCommitDateUTC": "2026-12-28T15:57:59Z",
+    "sourceOfTruth": "GitHub test branch; latest exact source/test head and CI recorded separately from this documentation-only follow-on."
   },
   "implementationMilestone": "AUDIT+IMPLEMENT: deductCredits/refundCredits idempotency write-path fixed; discovery resume-on-navigation (discovery-resume.ts + mount re-attach + poll failure cutoff); assistant durable conversation store (assistant-conversation-store.ts + restore + regenerate guard); Business Profiles end-to-end (BusinessProfile model additive, business_profiles entitlement free=1/starter=1/pro=3/elite=7, /api/business-profiles CRUD, settings section, discover profile-mode, workflow profileId association); workflow scheduler wired (/api/cron/workflow-scheduler + timezone-aware catch-up + stuck-run recovery + execute/duplicate entitlement + requiresApproval human-approval gate + starter limits); signup EXACTLY 50 credits + signup_reward ledger + onboarding +25 removed; personal context in workflow ai_outreach/outreach-sender/lead-outreach/sales-assistant; anti-fabrication prompt hardening; robots.txt compliance; prompt-injection sanitization; phone validation on leads API; gmail send lead-ownership; sequence AI sends draft-by-default; AI no longer auto-marks closed_lost; batch-research repaired against current schema",
   "criticalFeatureMarkers": {
@@ -541,13 +541,16 @@
     "phase1Issue": 150,
     "phase2": "IN_PROGRESS_OWNER_AUTHORIZED_EARLY_START",
     "phase2Issue": 151,
-    "implementationAndTestHead": "60fdbbba17a66baa663c5fd5de302318434029f6",
+    "implementationAndTestHead": "68701e64b1ed0a37ddb6a808da271d5675dbc467",
     "exactHeadCiRun": 52329217480,
     "exactHeadCiConclusion": "SUCCESS",
     "exactHeadCiUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52329217480",
     "phase3to10": "NOT_STARTED",
     "mergeAuthorized": false,
-    "deploymentAuthorized": false
+    "deploymentAuthorized": false,
+    "documentationHead": "68701e64b1ed0a37ddb6a808da271d5675dbc467",
+    "documentationCiRun": 52331445491,
+    "documentationCiConclusion": "SUCCESS"
   },
   "latestVerifiedState": {
     "phase": "Phase 1 — workspace foundations, RBAC, seats",
@@ -728,24 +731,61 @@
     }
   },
   "latestPhase2Audit": {
-    "sourceTestHead": "60fdbbba17a66baa663c5fd5de302318434029f6",
-    "ciRun": 52329217480,
-    "ciConclusion": "SUCCESS",
-    "directChatCompletionBypassCount": 10,
-    "directBypassFiles": [
+    "sourceTestHead": "68701e64b1ed0a37ddb6a808da271d5675dbc467",
+    "sourceTestCiRun": 52329217480,
+    "sourceTestCiConclusion": "SUCCESS",
+    "previousDocumentationHead": "68701e64b1ed0a37ddb6a808da271d5675dbc467",
+    "previousDocumentationCiRun": 52331445491,
+    "previousDocumentationCiConclusion": "SUCCESS",
+    "scope": {
+      "aiRelatedApiRouteCandidatesScanned": 209,
+      "aiServiceLibraryCandidatesScanned": 190,
+      "repositoryWideExhaustive": false
+    },
+    "directCompletionBypassesOutsideCanonicalProviderAdapter": 42,
+    "directCompletionBypassesByArea": {
+      "library": 29,
+      "apiRoutes": 13
+    },
+    "affectedFiles": [
+      "src/lib/ai/meeting-assistant.ts",
       "src/lib/autonomous-outreach-engine.ts",
       "src/lib/autonomous-outreach.ts",
+      "src/lib/calendar/calendar-service.ts",
+      "src/lib/competitor-intelligence-service.ts",
+      "src/lib/gap-analysis-service.ts",
       "src/lib/lead-discovery-service.ts",
       "src/lib/lead-enrichment-service.ts",
-      "src/lib/reply-intelligence.ts"
+      "src/lib/reply-intelligence.ts",
+      "src/lib/screenshot-service.ts",
+      "src/lib/vector-search-service.ts",
+      "src/lib/workflow-executor.ts",
+      "src/app/api/autonomous/campaign/parse/route.ts",
+      "src/app/api/calendar/ai-book/route.ts",
+      "src/app/api/discovery/parse-intent/route.ts",
+      "src/app/api/leads/[id]/analyze-website/route.ts",
+      "src/app/api/leads/[id]/analyze/route.ts",
+      "src/app/api/leads/[id]/deals/route.ts",
+      "src/app/api/leads/[id]/explain-scores/route.ts",
+      "src/app/api/leads/[id]/outreach/route.ts",
+      "src/app/api/leads/discover/suggestions/route.ts",
+      "src/app/api/sales-assistant/route.ts",
+      "src/app/api/workflows/ai-generate/route.ts"
     ],
-    "universalBYOKRouting": "NOT_COMPLETE — provider-omitted calls still start legacy fallback at Z-AI",
+    "universalBYOKRouting": "NOT_COMPLETE — provider-omitted central calls use legacy fallback beginning with Z-AI; direct completions bypass central resolver",
     "platformManagedOptIn": "OWNER_DECISION_REQUIRED",
     "defaultProviderSelection": "OWNER_DECISION_REQUIRED",
+    "webSearchPageReaderSDKCalls": "SEPARATE PLATFORM TOOL CALLS NOT INCLUDED IN CHAT COMPLETION COUNT",
     "localVerification": "PENDING",
     "independentReview": "PENDING",
     "liveProviderValidation": "NOT_PERFORMED",
     "mergeAuthorized": false,
     "deploymentAuthorized": false
+  },
+  "latestDocumentationCheckpointPending": {
+    "parentSourceTestHead": "68701e64b1ed0a37ddb6a808da271d5675dbc467",
+    "pendingCommit": true,
+    "requiredExactHeadCI": true,
+    "note": "The next documentation-only commit updates the audit lower bound to 42 direct completion bypasses outside the canonical adapter; earlier documentation checkpoint CI had passed."
   }
 }

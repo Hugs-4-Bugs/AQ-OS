@@ -1,3 +1,18 @@
+## Latest Phase 2 provider-call audit — `test` @ 68701e64b1ed0a37ddb6a808da271d5675dbc467
+
+- Source/test head CI [#52329217480](https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52329217480): **SUCCESS** (Vitest, TypeScript/ESLint, production build).
+- Prior documentation head `68701e64b1ed0a37ddb6a808da271d5675dbc467` CI [#52331445491](https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52331445491): **SUCCESS** (all 3 jobs).
+- Path-filtered static scan covered 209 AI-related API route candidates and 190 AI/service/library candidates. It identified **at least 42 direct chat-completion callsites outside the canonical provider adapter across 23 files**: 29 in 12 library files and 13 in 11 API-route files. The full file/count list is recorded in the current-state checkpoint and Phase Execution Ledger.
+- The canonical `src/lib/ai/ai-provider.ts` Z-AI completion adapter is expected and is not included in the bypass count. Separate `web_search` / `page_reader` SDK calls are also not included in the chat-completion count, but still use platform tooling.
+- Explicit-provider BYOK resolution at `executeAICompletion` is implemented/tested for selected non-Z-AI providers. Inactive/invalid/corrupt saved rows fail closed; tests prove platform-key precedence and concurrent two-user isolation.
+- **Universal BYOK routing remains incomplete:** provider-omitted calls retain a legacy fallback chain beginning with Z-AI, while the listed direct completions bypass central routing.
+- The product still lacks owner-approved default-provider selection for multiple connected BYOK providers and explicit opt-in/eligible-plan rules for platform-managed spend. Do not guess or silently charge platform funds.
+- Existing credits, entitlement checks and execution limits remain in place; they are safeguards, not removable test friction. Current spend alerts are not hard pre-call cost ceilings.
+- Phase 1 / #150 remains **IN PROGRESS / NOT ACCEPTED**. Phase 2 / #151 remains **IN PROGRESS — OWNER-AUTHORIZED EARLY START**. Phase 3–10 remain **NOT STARTED**. PR #160 remains open and unmerged.
+- No live provider call, local verification, production data/secret access, merge or deployment occurred.
+
+The earlier provider-call audit below is a historical narrower scan; use this count and file inventory as the current known lower bound.
+
 ## Latest Phase 2 evidence — test @ 60fdbbba17a66baa663c5fd5de302318434029f6 — 2026-12-28
 
 - Exact-head CI [#52329217480](https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52329217480) **SUCCESS**: full Vitest unit/integration suite, TypeScript/ESLint and production build.
