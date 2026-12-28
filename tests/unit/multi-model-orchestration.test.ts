@@ -257,6 +257,48 @@ describe('model routing', () => {
     expect(req.messages[0].content).toBe('analyze');
   });
 
+  it('isolates two concurrent users across orchestration credential resolution', async () => {
+    const observed: Array<{ userId: string; provider: string; credential?: string }> = [];
+    mockExecuteAICompletion.mockImplementation(async (
+      req: { config?: { provider?: string; model?: string } },
+      userId: string,
+      _actionType: string,
+      options?: { credential?: string }
+    ) => {
+      observed.push({
+        userId,
+        provider: req.config?.provider || 'unspecified',
+        credential: options?.credential,
+      });
+      await new Promise(resolve => setTimeout(resolve, 5));
+      return completionFromSpec(req);
+    });
+
+    const [resultA, resultB] = await Promise.all([
+      orchestrateModelCalls({
+        specs: [{ provider: 'openai', model: 'gpt-test' }],
+        mode: 'PARALLEL',
+        basePrompt: 'concurrent tenant isolation',
+        context: { ...CTX, userId: 'user-A', executionId: 'exec-A', workflowId: 'wf-A' },
+      }),
+      orchestrateModelCalls({
+        specs: [{ provider: 'openai', model: 'gpt-test' }],
+        mode: 'PARALLEL',
+        basePrompt: 'concurrent tenant isolation',
+        context: { ...CTX, userId: 'user-B', executionId: 'exec-B', workflowId: 'wf-B' },
+      }),
+    ]);
+
+    expect(resultA.success).toBe(true);
+    expect(resultB.success).toBe(true);
+    expect(observed).toHaveLength(2);
+    expect(observed).toEqual(expect.arrayContaining([
+      { userId: 'user-A', provider: 'openai', credential: 'test-secret-user-A-openai' },
+      { userId: 'user-B', provider: 'openai', credential: 'test-secret-user-B-openai' },
+    ]));
+    expect(process.env.OPENAI_API_KEY).toBeUndefined();
+  });
+
   it('resolves a separate request-scoped credential for every configured provider slot', async () => {
     await orchestrateModelCalls({
       specs: [
