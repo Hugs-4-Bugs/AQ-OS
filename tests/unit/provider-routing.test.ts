@@ -58,10 +58,15 @@ vi.mock('@/lib/ai/zai-gateway-config', () => ({
   readZaiGatewayConfigStatus: () => ({ token: 'mock-token', baseUrl: 'mock' }),
 }));
 
-// Mock db so recordUsage doesn't throw
+// Mock the provider row lookup while retaining the real credential resolver.
+// This exercises the same per-user BYOK lookup used in production.
+const mockUserProviderFindUnique = vi.hoisted(() => vi.fn().mockResolvedValue(null));
+
+// Mock db so usage recording and provider lookup are deterministic.
 vi.mock('@/lib/db', () => ({
   db: {
     usageTracking: { upsert: vi.fn().mockResolvedValue({}) },
+    userAIProvider: { findUnique: mockUserProviderFindUnique },
   },
 }));
 
@@ -72,6 +77,7 @@ vi.mock('@/lib/compliance/consent-enforcement', () => ({
 }));
 
 import { executeAICompletion } from '@/lib/ai/ai-provider';
+import { encryptCredential } from '@/lib/crypto/encryption';
 import { _resetAllBreakers } from '@/lib/resilience/circuit-breaker';
 import { db } from '@/lib/db';
 
@@ -90,6 +96,8 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
     mockRequireConsent.mockResolvedValue(undefined);
     vi.mocked(db.usageTracking.upsert).mockClear();
     vi.mocked(db.usageTracking.upsert).mockResolvedValue({} as never);
+    mockUserProviderFindUnique.mockReset();
+    mockUserProviderFindUnique.mockResolvedValue(null);
     // Clear all provider keys before each test
     setEnv('OPENAI_API_KEY', undefined);
     setEnv('ANTHROPIC_API_KEY', undefined);
@@ -234,6 +242,57 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
     const init = fetchSpy.mock.calls[0][1] as RequestInit;
     expect((init.headers as Record<string, string>)['x-goog-api-key']).toBe('per-user-secret');
     expect(String(fetchSpy.mock.calls[0][0])).not.toContain('per-user-secret');
+    fetchSpy.mockRestore();
+  });
+
+  it('uses the saved BYOK credential at the central execution boundary', async () => {
+    const userKey = 'user-owned-gemini-key';
+    mockUserProviderFindUnique.mockResolvedValueOnce({
+      status: 'active',
+      encryptedCredential: encryptCredential(userKey),
+    });
+
+    setEnv('GEMINI_API_KEY', 'platform-managed-key');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        candidates: [{ content: { parts: [{ text: 'BYOK response' }] } }],
+        usageMetadata: { promptTokenCount: 2, candidatesTokenCount: 2 },
+        modelVersion: 'gemini-test',
+      }),
+    } as Response);
+
+    const result = await executeAICompletion({
+      messages,
+      config: { provider: 'gemini', model: 'gemini-test', retries: 0 },
+    }, 'user-byok', 'central-byok-resolution');
+
+    expect(result.success, result.error).toBe(true);
+    expect(mockUserProviderFindUnique).toHaveBeenCalledWith({
+      where: { userId_provider: { userId: 'user-byok', provider: 'gemini' } },
+    });
+    const init = fetchSpy.mock.calls[0][1] as RequestInit;
+    expect((init.headers as Record<string, string>)['x-goog-api-key']).toBe(userKey);
+    expect((init.headers as Record<string, string>)['x-goog-api-key']).not.toBe('platform-managed-key');
+    fetchSpy.mockRestore();
+  });
+
+  it('fails closed when an inactive saved BYOK row exists, even if a platform key is configured', async () => {
+    mockUserProviderFindUnique.mockResolvedValueOnce({
+      status: 'inactive',
+      encryptedCredential: encryptCredential('pending-user-gemini-key'),
+    });
+
+    setEnv('GEMINI_API_KEY', 'platform-managed-key');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const result = await executeAICompletion({
+      messages,
+      config: { provider: 'gemini', model: 'gemini-test', retries: 0 },
+    }, 'user-pending', 'inactive-byok-fail-closed');
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('inactive');
+    expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
   });
 
