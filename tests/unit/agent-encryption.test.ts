@@ -350,6 +350,25 @@ describe('UserAIProvider resolution order', () => {
     );
   });
 
+  it('does not invalidate a newer BYOK credential after a stale provider failure', async () => {
+    mockDb.userAIProvider.findUnique.mockResolvedValueOnce({
+      id: 'uap-1',
+      status: 'active',
+      encryptedCredential: 'new-cipher-v2',
+    });
+
+    const { markProviderInvalid } = await import('@/lib/ai/user-ai-provider-service');
+    await markProviderInvalid({
+      userId: 'user-1',
+      provider: 'openai',
+      error: '401 unauthorized',
+      credentialVersion: createHash('sha256').update('old-cipher-v1').digest('hex'),
+    });
+
+    expect(mockDb.userAIProvider.updateMany).not.toHaveBeenCalled();
+    expect(mockRecordAuditEvent).not.toHaveBeenCalled();
+  });
+
   it('does not commit a new credential when its required audit write fails', async () => {
     mockDb.userAIProvider.upsert.mockResolvedValueOnce({
       id: 'uap-pending',
