@@ -12,14 +12,22 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mock Prisma ──────────────────────────────────────────────────────
 
+const mockRecordAuditEvent = vi.hoisted(() => vi.fn().mockResolvedValue({
+  id: 'audit-event-1',
+  sequence: 1,
+  eventHash: 'test-hash',
+}));
+
 const mockDb = {
   userAIProvider: {
     upsert: vi.fn(),
     findUnique: vi.fn(),
     findMany: vi.fn(),
     deleteMany: vi.fn(),
+    update: vi.fn(),
     updateMany: vi.fn(),
   },
+  $transaction: vi.fn(async (callback: (tx: unknown) => unknown) => callback(mockDb)),
   agent: {
     create: vi.fn(),
     findFirst: vi.fn(),
@@ -49,6 +57,10 @@ const mockDb = {
 };
 
 vi.mock('@/lib/db', () => ({ db: mockDb }));
+
+vi.mock('@/lib/security/audit-chain', () => ({
+  recordAuditEvent: mockRecordAuditEvent,
+}));
 
 // Mock the AI provider (so agent runtime doesn't make real API calls)
 vi.mock('@/lib/ai/ai-provider', () => ({
@@ -161,6 +173,42 @@ describe('UserAIProvider resolution order', () => {
       create: expect.objectContaining({ status: 'inactive', lastValidatedAt: null }),
       update: expect.objectContaining({ status: 'inactive', lastValidatedAt: null }),
     }));
+    expect(mockDb.$transaction).toHaveBeenCalledTimes(1);
+    expect(mockRecordAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actorId: 'user-1',
+        action: 'ai_provider_credential_connected',
+        details: expect.objectContaining({
+          provider: 'openai',
+          validationStatus: 'inactive',
+        }),
+      }),
+      mockDb,
+    );
+    expect(JSON.stringify(mockRecordAuditEvent.mock.calls)).not.toContain('sk-user-secret-123');
+  });
+
+  it('does not commit a new credential when its required audit write fails', async () => {
+    mockDb.userAIProvider.upsert.mockResolvedValueOnce({
+      id: 'uap-pending',
+      userId: 'user-1',
+      provider: 'openai',
+      credentialHint: 'sk-u***cret',
+      modelPreferences: '{}',
+      status: 'inactive',
+      lastValidatedAt: null,
+      lastValidationError: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    mockRecordAuditEvent.mockRejectedValueOnce(new Error('audit write failed'));
+
+    const { connectUserAIProvider } = await import('@/lib/ai/user-ai-provider-service');
+    await expect(connectUserAIProvider({
+      userId: 'user-1',
+      provider: 'openai',
+      apiKey: 'sk-user-secret-123',
+    })).rejects.toThrow('audit write failed');
   });
 
   it('falls back to platform env when user has no credential', async () => {
