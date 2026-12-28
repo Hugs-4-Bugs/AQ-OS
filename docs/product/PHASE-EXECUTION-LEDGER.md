@@ -1,3 +1,16 @@
+## Owner-authorized Phase 2 early-start exception — 2026-12-28
+
+- **Owner instruction:** proceed to the next phase after Phase 1 blockers were reported. This is recorded as a narrow exception to the strict sequential start gate, not as a Phase 1 acceptance.
+- **Phase 1 / #150:** IN PROGRESS — NOT COMPLETE / NOT ACCEPTED. Tenant/resource audit, single-instance audit transaction review, explicit owner policy decisions, existing database-preservation verification, two-account browser acceptance, payment sandbox verification where available, and fresh independent review remain outstanding as previously recorded.
+- **Phase 2 / #151:** IN PROGRESS — OWNER-AUTHORIZED EARLY START. Work is authorized on test; this does not authorize merge or deployment.
+- **Phase 3–10:** NOT STARTED. Phase 3 remains blocked until Phase 2 exits under its own acceptance criteria and exact-head CI.
+- **Phase 2 initial source audit:** current code already contains encrypted per-user BYOK storage, request-scoped credential parameters, no per-user process.env mutation in the inspected execution paths, provider discovery, model preferences and masked API responses. The resolver still allowed an inactive/invalid saved BYOK row to fall through to a platform environment key. Fixed forward on test at source commit a7e397a0d1c90c7933490609da62556686cf22ec; regression tests added at d1e618349bc1138eb8701d9b8cd9cfbf31a9209f. The fix makes any existing saved BYOK row authoritative: non-active rows now fail closed, and availability checks report them unavailable even when a platform key exists.
+- **Still open in Phase 2:** explicit managed-credential opt-in plus entitlement enforcement; user/workspace credential ownership boundaries; encryption-key fallback/rotation review; credential lifecycle audit coverage; provider usage attribution and cost/budget ceilings; provider-specific limits and safe diagnostics; cross-tenant concurrent execution tests at actual orchestration/agent call sites; final review, local checks and exact-head CI.
+- **Policy discipline:** the plan/entitlement mapping for platform-managed AI credentials is not defined by issue #151 or the canonical entitlement matrix. Do not guess which plans should receive platform-paid credentials. Keep managed credential access fail-closed until an owner-approved entitlement mapping is established.
+- **No phase or release gate is inferred as passed from source inspection alone.**
+
+---
+
 ## Phase 1 owner-scope and security checkpoint — 2026-12-27
 
 - **Phase status:** IN PROGRESS — NOT COMPLETE. Phase 2 remains NOT STARTED. No merge or deployment is authorized.
