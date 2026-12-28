@@ -418,7 +418,7 @@ export async function markProviderInvalid(params: {
       where: { userId: params.userId, provider: params.provider },
       data: {
         status: 'invalid',
-        lastValidationError: params.error.slice(0, 500),
+        lastValidationError: sanitizeProviderDiagnostic(params.error),
       },
     });
     if (changed.count > 0) {
@@ -462,6 +462,15 @@ async function recordCredentialAudit(
   if (!event) {
     throw new Error('Required AI provider credential audit event was not persisted');
   }
+}
+
+function sanitizeProviderDiagnostic(value: string): string {
+  return value
+    .replace(/Bearer\\s+[^\\s,;]+/gi, 'Bearer [REDACTED]')
+    .replace(/\\b(?:sk-(?:proj-|ant-[a-z0-9]+-|or-v1-)?[a-zA-Z0-9_-]{12,}|AIza[a-zA-Z0-9_-]{20,}|gsk_[a-zA-Z0-9_-]{12,})\\b/g, '[REDACTED]')
+    .replace(/((?:api[_-]?key|token|secret)\\s*[:=]\\s*)[^\\s,;"']+/gi, '$1[REDACTED]')
+    .replace(/([?&](?:api[_-]?key|token|secret)=)[^&#\\s]+/gi, '$1[REDACTED]')
+    .slice(0, 500);
 }
 
 function toApiShape(row: {
