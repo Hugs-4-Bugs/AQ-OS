@@ -248,6 +248,35 @@ describe('UserAIProvider resolution order', () => {
     );
   });
 
+  it('audits successful provider validation and activation in the same transaction', async () => {
+    mockDb.userAIProvider.findUnique.mockResolvedValueOnce({
+      id: 'uap-1',
+      status: 'inactive',
+    });
+    mockDb.userAIProvider.updateMany.mockResolvedValueOnce({ count: 1 });
+
+    const { markProviderValidated } = await import('@/lib/ai/user-ai-provider-service');
+    await markProviderValidated({ userId: 'user-1', provider: 'openai' });
+
+    expect(mockDb.userAIProvider.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { userId: 'user-1', provider: 'openai' },
+      data: expect.objectContaining({ status: 'active', lastValidatedAt: expect.any(Date) }),
+    }));
+    expect(mockRecordAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actorId: 'user-1',
+        action: 'ai_provider_credential_validated',
+        resourceId: 'uap-1',
+        details: expect.objectContaining({
+          provider: 'openai',
+          previousStatus: 'inactive',
+          status: 'active',
+        }),
+      }),
+      mockDb,
+    );
+  });
+
   it('audits provider invalidation in the same transaction without persisting raw error details to the audit', async () => {
     mockDb.userAIProvider.findUnique.mockResolvedValueOnce({
       id: 'uap-1',
