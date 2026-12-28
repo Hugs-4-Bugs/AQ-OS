@@ -1,3 +1,25 @@
+## Phase 2 provider-routing audit — 2026-12-28 (latest verified implementation head)
+
+- **Exact source/test head:** `60fdbbba17a66baa663c5fd5de302318434029f6` on `test`.
+- **Exact-head CI:** [run #52329217480](https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52329217480) — **SUCCESS** on this exact SHA: full Vitest unit/integration suite, TypeScript + ESLint, and production build.
+- **Phase gates:** Phase 1 / issue #150 remains **IN PROGRESS — NOT COMPLETE / NOT ACCEPTED**. Phase 2 / issue #151 remains **IN PROGRESS — OWNER-AUTHORIZED EARLY START**. Phases 3–10 remain **NOT STARTED**. PR #160 is open and unmerged; no merge/deployment/production approval is implied.
+- **New central-boundary fix:** `src/lib/ai/ai-provider.ts::executeAICompletion` resolves the saved per-user BYOK credential for an explicitly selected non-Z-AI provider when the caller did not already pass a request-scoped credential. A saved inactive/invalid/corrupt row remains authoritative and fails closed rather than falling through to an environment key.
+- **Regression evidence:** `tests/unit/provider-routing.test.ts` now covers explicit-provider BYOK taking precedence over a configured platform environment key, inactive BYOK blocking the call, and two concurrent users receiving their own different saved credentials at the central execution boundary. It also asserts no platform Gemini environment key is mutated. The latest exact-head CI run above passed.
+- **Z-AI distinction:** user-supplied Z-AI keys and Z-AI per-user model preferences are rejected by `user-ai-provider-service.ts`; the repository defines Z-AI as a platform SDK gateway, not a BYOK API-key adapter. This does **not** establish that a user has opted into platform-funded inference.
+- **Important remaining call-path gap:** the current resolver is not a universal BYOK-first routing policy. When `request.config.provider` is omitted, the legacy fallback chain begins with `z-ai`; that can use the platform gateway before any saved conventional provider key is considered. A targeted scan also found **10 direct `zai.chat.completions.create()` callsites in five legacy service files** that bypass `executeAICompletion`:
+  - `src/lib/autonomous-outreach-engine.ts` — company research, reply classification, stage validation.
+  - `src/lib/autonomous-outreach.ts` — outreach generation.
+  - `src/lib/lead-discovery-service.ts` — evidence enrichment, sub-locality generation, lead extraction.
+  - `src/lib/lead-enrichment-service.ts` — lead data extraction.
+  - `src/lib/reply-intelligence.ts` — full reply analysis and intent classification.
+  These are unresolved acceptance blockers, not claimed fixes. Direct Z-AI web-search/page-reader tool invocations also remain platform-SDK calls. Do not label the overall product BYOK-complete.
+- **Policy needed before safe conversion:** the app has no approved default-provider rule for a user with multiple active BYOK providers, and platform-managed provider opt-in/plan entitlement mapping is not specified. Do not pick an arbitrary provider or silently continue platform spend. These paths need an owner-approved selection/consent contract first.
+- **Remaining Phase 2 blockers:** workspace-shared credential ownership/role/lifecycle; dedicated encryption key and safe key-rotation/legacy-cipher migration; token/provider/model usage attribution; trustworthy provider/model pricing and pre-call hard spend ceilings; provider-specific limits; additional cross-tenant orchestration/agent tests; independent review; local checkout and authenticated browser verification.
+- **Usage/cost truth:** existing `UsageTracking` records request counts, not the actual provider/model/token split. `recordTokenUsage()` / `AiCostRecord` are not wired into central provider execution; the legacy price map and average fallback are not suitable as billing truth. The existing $10/day and $200/month settings are post-record alert defaults, not hard pre-call ceilings.
+- **Verification boundary:** no live provider validation, paid inference, production secret/database access, local Mac checkout test, authenticated two-account browser flow, merge or deployment was performed. CI is mock/automated verification only and does not prove V4/V5/V6 live behavior.
+
+This checkpoint supersedes older pending-CI statements below; earlier checkpoints are retained as historical records.
+
 ## Phase 2 provider-control-plane progress — 2026-12-28
 
 - **Phase status:** IN PROGRESS — OWNER-AUTHORIZED EARLY START. Phase 1 / issue #150 remains IN PROGRESS — NOT COMPLETE / NOT ACCEPTED under the narrow owner exception; no Phase 1 requirement has been waived. Phase 3–10 remain NOT STARTED.

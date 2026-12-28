@@ -1,3 +1,15 @@
+## Latest Phase 2 evidence — test @ 60fdbbba17a66baa663c5fd5de302318434029f6 — 2026-12-28
+
+- Exact-head CI [#52329217480](https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52329217480) **SUCCESS**: full Vitest unit/integration suite, TypeScript/ESLint and production build.
+- Explicit-provider execution now resolves user BYOK at the central `executeAICompletion` boundary; inactive/invalid/corrupt saved rows fail closed. Tests prove platform-env precedence, fail-closed inactive credentials and concurrent two-user credential isolation.
+- Z-AI is a platform SDK gateway, not a per-user BYOK provider; user-supplied Z-AI credentials/preferences are rejected.
+- **Not complete:** 10 direct `zai.chat.completions.create()` callsites remain across `autonomous-outreach-engine.ts`, `autonomous-outreach.ts`, `lead-discovery-service.ts`, `lead-enrichment-service.ts` and `reply-intelligence.ts`. In addition, provider-omitted `executeAICompletion` calls retain a legacy fallback chain that tries Z-AI first. These may bypass saved BYOK selection and have not been converted because the owner has not set the default-provider policy or platform-spend opt-in/entitlement rule.
+- Credential workspace-sharing policy, dedicated encryption-key rotation/migration, actual provider/model/token usage ledger, verified prices, pre-call spend ceilings, provider-specific quotas, additional orchestration/agent concurrency proof and independent review remain open.
+- Phase 1 / #150 remains **IN PROGRESS / NOT ACCEPTED**. Phase 2 / #151 remains **IN PROGRESS — OWNER-AUTHORIZED EARLY START**. Phase 3–10 remain **NOT STARTED**. PR #160 is open/unmerged.
+- No live paid-provider call, real validation, production secret/data access, local Mac run, browser acceptance, merge or deployment occurred.
+
+The older matrix/checkpoints below are historical snapshots and must not be read as a newer status than this section.
+
 - Owner delivery-priority clarification (2026-12-28): satisfy approved client/user requirements securely at current scale; avoid speculative scaling/perfectionism without demonstrated need. No security, privacy, data-integrity, testing or acceptance criterion is waived.
 
 ## 2026-12-27 — Phase 1 current-scale owner amendment and security verification

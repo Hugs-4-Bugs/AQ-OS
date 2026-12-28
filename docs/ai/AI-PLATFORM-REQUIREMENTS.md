@@ -270,6 +270,17 @@ Concurrency note from the same server config: `OLLAMA_NUM_PARALLEL=1` and `OLLAM
 
 ## 14. Current known implementation boundaries
 
+### 2026-12-28 provider-routing audit — test branch evidence
+
+- Exact reviewed source/test head: `60fdbbba17a66baa663c5fd5de302318434029f6`; exact-head CI [#52329217480](https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52329217480) passed the full Vitest suite, TypeScript/ESLint and production build.
+- For explicitly selected non-Z-AI providers, `executeAICompletion` now resolves the user's saved BYOK credential at the central boundary if no request-scoped credential was already supplied. Inactive/invalid/corrupt saved rows fail closed. Two-user parallel credential isolation and platform-env precedence are covered by passing tests.
+- Z-AI is a platform SDK gateway, not a user-key BYOK adapter; user-supplied Z-AI credentials/preferences are rejected.
+- The app still lacks a universal BYOK-first route: provider-omitted calls use a fallback chain with Z-AI first. A targeted service scan found 10 direct chat-completion bypasses across autonomous outreach, discovery, enrichment and reply intelligence. Direct web-search/page-reader tool calls also remain on the platform SDK. These are open Phase 2 acceptance gaps.
+- The missing policy is substantive: no approved default-provider selection exists for users with multiple active BYOK providers, and no explicit platform-managed spend opt-in/plan-entitlement mapping is defined. Do not infer provider preference or platform-spend consent.
+- Usage/cost attribution remains incomplete: the current central usage record is request-count based; the token-cost recorder is not wired into it, pricing is legacy/partial, and configured daily/monthly budget alerts are post-record alerts rather than pre-call ceilings.
+- Phase 1 remains open/not accepted; Phase 2 remains owner-authorized early-start/in progress; this work is on `test`, not merged. CI success is automated evidence only; no live provider, local browser or production operation was performed.
+
+
 - Provider, routing, model-discovery, agent-runtime, memory, evidence and prompt-management source modules exist on develop.
 - PR #140 is merged into develop (merge commit 684339e3d60d4f05b03143f2b8d5d9ce1c60eeae); live E/F/G remain pending.
 - PR #143 is closed as superseded. Its observability changes were integrated forward and merged through PR #146 at 96719caff4659074d84fd5eaa6feb7a7313c2b35; the representative load test remains pending.

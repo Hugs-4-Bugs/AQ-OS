@@ -1,16 +1,16 @@
 {
   "$schema_note": "ACQUISITIONOS_CODEBASE_MANIFEST.json — integrity manifest per AGENTS.md section 6. Purpose: detect CURRENT CODE != OLD CODE before an agent continues from a stale workspace. Hashes are first-16-hex of SHA256 recorded at generation time.",
-  "generatedAtUTC": "2026-12-28T14:36:00.000Z",
-  "generatedByAgentSession": "Phase 2 BYOK lifecycle, audit, stale-credential and diagnostic redaction work (owner-authorized early start)",
+  "generatedAtUTC": "2026-12-28T15:57:42.748Z",
+  "generatedByAgentSession": "Phase 2 explicit-provider BYOK boundary, fail-closed/concurrent tenant tests, direct-provider bypass audit and exact-head CI verification",
   "workspace": {
     "path": "/home/z/my-project",
     "branch": "test",
-    "headCommit": "57147022b753c488133f9461609fb0654c48fd78",
-    "priorRecordedHead": "a5da576176f15261960ad158389f67cbb22caae3",
-    "direction": "FORWARD — documentation-only owner delivery-priority and local verification checkpoint; no application source/database schema changes, merge, production operation or deployment",
-    "headCommitSubject": "docs(traceability): record owner delivery-priority rule",
-    "headCommitDateUTC": "2026-12-28T05:45:23.689Z",
-    "sourceOfTruth": "GitHub test branch. This checkpoint records documentation updates; source implementation head and local verification head are separate. Local checkout may lag the latest documentation head."
+    "headCommit": "60fdbbba17a66baa663c5fd5de302318434029f6",
+    "priorRecordedHead": "57147022b753c488133f9461609fb0654c48fd78",
+    "direction": "FORWARD — Phase 2 provider routing source/test changes verified on GitHub test; a follow-on documentation checkpoint records current blockers. No local checkout/database, production secret, paid-provider operation, merge or deployment.",
+    "headCommitSubject": "test(ai): prove concurrent saved BYOK tenant isolation",
+    "headCommitDateUTC": "2026-12-28T15:45:26Z",
+    "sourceOfTruth": "GitHub test branch. Exact source/test head and CI are recorded separately from the later documentation commit; local checkout remains unverified and may lag."
   },
   "implementationMilestone": "AUDIT+IMPLEMENT: deductCredits/refundCredits idempotency write-path fixed; discovery resume-on-navigation (discovery-resume.ts + mount re-attach + poll failure cutoff); assistant durable conversation store (assistant-conversation-store.ts + restore + regenerate guard); Business Profiles end-to-end (BusinessProfile model additive, business_profiles entitlement free=1/starter=1/pro=3/elite=7, /api/business-profiles CRUD, settings section, discover profile-mode, workflow profileId association); workflow scheduler wired (/api/cron/workflow-scheduler + timezone-aware catch-up + stuck-run recovery + execute/duplicate entitlement + requiresApproval human-approval gate + starter limits); signup EXACTLY 50 credits + signup_reward ledger + onboarding +25 removed; personal context in workflow ai_outreach/outreach-sender/lead-outreach/sales-assistant; anti-fabrication prompt hardening; robots.txt compliance; prompt-injection sanitization; phone validation on leads API; gmail send lead-ownership; sequence AI sends draft-by-default; AI no longer auto-marks closed_lost; batch-research repaired against current schema",
   "criticalFeatureMarkers": {
@@ -541,9 +541,10 @@
     "phase1Issue": 150,
     "phase2": "IN_PROGRESS_OWNER_AUTHORIZED_EARLY_START",
     "phase2Issue": 151,
-    "implementationAndTestHead": "070955f607cae6507d4968f7efe4763782a9352a",
-    "exactHeadCiRun": 52316343410,
-    "exactHeadCiConclusion": "PENDING",
+    "implementationAndTestHead": "60fdbbba17a66baa663c5fd5de302318434029f6",
+    "exactHeadCiRun": 52329217480,
+    "exactHeadCiConclusion": "SUCCESS",
+    "exactHeadCiUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52329217480",
     "phase3to10": "NOT_STARTED",
     "mergeAuthorized": false,
     "deploymentAuthorized": false
@@ -653,5 +654,98 @@
       "mergeOrDeploymentAuthorized": false,
       "scope": "Only authorization to commence Phase 2 while Phase 1 acceptance remains open; no Phase 1 requirements waived."
     }
+  },
+  "lastDocumentationCheckpoint": "60fdbbba17a66baa663c5fd5de302318434029f6",
+  "sourceImplementationHead": "60fdbbba17a66baa663c5fd5de302318434029f6",
+  "exactHead": "60fdbbba17a66baa663c5fd5de302318434029f6",
+  "ciRun": 52329217480,
+  "ciConclusion": "SUCCESS",
+  "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52329217480",
+  "phase2": {
+    "issue": 151,
+    "status": "IN_PROGRESS_OWNER_AUTHORIZED_EARLY_START",
+    "implementationAndTestHead": "60fdbbba17a66baa663c5fd5de302318434029f6",
+    "changes": [
+      "BYOK saved row is authoritative for explicitly selected non-Z-AI providers; inactive/invalid/corrupt rows fail closed",
+      "provider settings status matches the same resolver",
+      "new/replaced BYOK remains inactive until explicit successful validation",
+      "validation activation/invalidation is bound to encrypted credential SHA-256 version",
+      "credential lifecycle mutations write actor-attributed audit events transactionally",
+      "provider diagnostics are redacted at central completion, API response and health persistence boundaries",
+      "central executeAICompletion resolves BYOK for explicit provider selections when no request-scoped credential was supplied",
+      "Z-AI is excluded from per-user BYOK; user-supplied Z-AI credentials and preferences are rejected"
+    ],
+    "changedFiles": [
+      "src/lib/ai/user-ai-provider-service.ts",
+      "src/lib/ai/model-discovery.ts",
+      "src/lib/ai/ai-provider.ts",
+      "src/lib/ai/agent-runtime.ts",
+      "src/lib/ai/provider-secret-redaction.ts",
+      "src/app/api/integrations/ai-providers/route.ts",
+      "src/app/api/integrations/ai-providers/validate/route.ts",
+      "src/app/api/integrations/ai-providers/models/route.ts",
+      "src/components/dashboard/ai-providers-panel.tsx",
+      "tests/unit/agent-encryption.test.ts",
+      "tests/unit/ai-provider-validation-route.test.ts",
+      "tests/unit/ai-provider-configuration-route.test.ts",
+      "tests/unit/ai-provider-models-route.test.ts",
+      "tests/unit/provider-routing.test.ts",
+      "tests/unit/provider-secret-redaction.test.ts"
+    ],
+    "tests": [
+      "tests/unit/agent-encryption.test.ts",
+      "tests/unit/ai-provider-validation-route.test.ts",
+      "tests/unit/ai-provider-configuration-route.test.ts",
+      "tests/unit/ai-provider-models-route.test.ts",
+      "tests/unit/provider-routing.test.ts",
+      "tests/unit/provider-secret-redaction.test.ts",
+      "tests/unit/multi-model-orchestration.test.ts"
+    ],
+    "verifiedBySourceInspection": [
+      "Explicit non-Z-AI provider calls resolve the saved per-user BYOK credential at executeAICompletion when options.credential is not provided",
+      "Active saved BYOK takes precedence over the matching platform environment key",
+      "Inactive saved BYOK blocks invocation rather than falling back to platform environment credentials",
+      "Concurrent central-boundary calls for two users use their own distinct saved credentials",
+      "No process.env mutation was found in the 45 TypeScript files under src/lib/ai inspected on the test branch"
+    ],
+    "pending": [
+      "Provider-omitted calls retain a legacy fallback chain whose first provider is Z-AI; no approved per-user default-provider policy exists",
+      "10 direct zai.chat.completions.create() callsites remain across five legacy service files; direct Z-AI web-search/page-reader calls also remain",
+      "Owner policy for explicit opt-in and plan entitlement for platform-managed credentials",
+      "Owner policy for default provider selection when multiple BYOK providers are active",
+      "Workspace-shared credential ownership, admin visibility, role rights and lifecycle",
+      "Dedicated encryption key, key rotation/key ring and legacy ciphertext migration",
+      "Provider/model/token usage attribution and verified provider pricing; current UsageTracking is request-count based and AiCostRecord is not wired to central execution",
+      "Reliable pre-call hard daily/monthly spend enforcement; existing USD budget values are post-record alert defaults only",
+      "Provider-specific request quotas and authenticated cross-tenant orchestration/agent concurrency proof",
+      "Exact source head CI passed; local checkout verification, authenticated two-account browser acceptance and independent review remain pending"
+    ],
+    "exactHeadCI": {
+      "runId": 52329217480,
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS",
+      "url": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52329217480"
+    }
+  },
+  "latestPhase2Audit": {
+    "sourceTestHead": "60fdbbba17a66baa663c5fd5de302318434029f6",
+    "ciRun": 52329217480,
+    "ciConclusion": "SUCCESS",
+    "directChatCompletionBypassCount": 10,
+    "directBypassFiles": [
+      "src/lib/autonomous-outreach-engine.ts",
+      "src/lib/autonomous-outreach.ts",
+      "src/lib/lead-discovery-service.ts",
+      "src/lib/lead-enrichment-service.ts",
+      "src/lib/reply-intelligence.ts"
+    ],
+    "universalBYOKRouting": "NOT_COMPLETE — provider-omitted calls still start legacy fallback at Z-AI",
+    "platformManagedOptIn": "OWNER_DECISION_REQUIRED",
+    "defaultProviderSelection": "OWNER_DECISION_REQUIRED",
+    "localVerification": "PENDING",
+    "independentReview": "PENDING",
+    "liveProviderValidation": "NOT_PERFORMED",
+    "mergeAuthorized": false,
+    "deploymentAuthorized": false
   }
 }
