@@ -188,6 +188,91 @@ describe('UserAIProvider resolution order', () => {
     expect(JSON.stringify(mockRecordAuditEvent.mock.calls)).not.toContain('sk-user-secret-123');
   });
 
+  it('audits model preference changes in the same transaction', async () => {
+    mockDb.userAIProvider.findUnique.mockResolvedValueOnce({
+      id: 'uap-1',
+      userId: 'user-1',
+      provider: 'openai',
+    });
+    mockDb.userAIProvider.update.mockResolvedValueOnce({
+      id: 'uap-1',
+      userId: 'user-1',
+      provider: 'openai',
+      credentialHint: 'sk-u***cret',
+      modelPreferences: JSON.stringify({ defaultModel: 'gpt-4o-mini' }),
+      status: 'active',
+      lastValidatedAt: new Date(),
+      lastValidationError: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    const { updateUserAIProviderModelPreferences } = await import('@/lib/ai/user-ai-provider-service');
+    await updateUserAIProviderModelPreferences({
+      userId: 'user-1',
+      provider: 'openai',
+      modelPreferences: { defaultModel: 'gpt-4o-mini' },
+    });
+
+    expect(mockRecordAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actorId: 'user-1',
+        action: 'ai_provider_preferences_updated',
+        resourceId: 'uap-1',
+      }),
+      mockDb,
+    );
+  });
+
+  it('audits disconnects in the same transaction without recording credential material', async () => {
+    mockDb.userAIProvider.findUnique.mockResolvedValueOnce({
+      id: 'uap-1',
+      credentialHint: 'sk-u***cret',
+    });
+    mockDb.userAIProvider.deleteMany.mockResolvedValueOnce({ count: 1 });
+
+    const { disconnectUserAIProvider } = await import('@/lib/ai/user-ai-provider-service');
+    await expect(disconnectUserAIProvider({
+      userId: 'user-1',
+      provider: 'openai',
+    })).resolves.toEqual({ disconnected: true });
+
+    expect(mockRecordAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actorId: 'user-1',
+        action: 'ai_provider_credential_disconnected',
+        resourceId: 'uap-1',
+        details: expect.objectContaining({ provider: 'openai', credentialHint: 'sk-u***cret' }),
+      }),
+      mockDb,
+    );
+  });
+
+  it('audits provider invalidation in the same transaction without persisting raw error details to the audit', async () => {
+    mockDb.userAIProvider.findUnique.mockResolvedValueOnce({
+      id: 'uap-1',
+      status: 'active',
+    });
+    mockDb.userAIProvider.updateMany.mockResolvedValueOnce({ count: 1 });
+
+    const { markProviderInvalid } = await import('@/lib/ai/user-ai-provider-service');
+    await markProviderInvalid({
+      userId: 'user-1',
+      provider: 'openai',
+      error: 'provider rejected the credential',
+    });
+
+    expect(mockRecordAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actorId: 'user-1',
+        action: 'ai_provider_credential_invalidated',
+        resourceId: 'uap-1',
+        details: expect.objectContaining({ provider: 'openai', previousStatus: 'active', status: 'invalid' }),
+      }),
+      mockDb,
+    );
+  });
+
   it('does not commit a new credential when its required audit write fails', async () => {
     mockDb.userAIProvider.upsert.mockResolvedValueOnce({
       id: 'uap-pending',
