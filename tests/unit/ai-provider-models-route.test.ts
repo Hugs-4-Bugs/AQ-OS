@@ -19,7 +19,7 @@ vi.mock('@/lib/ai/model-discovery', () => ({
 import { GET } from '@/app/api/integrations/ai-providers/models/route';
 
 describe('GET /api/integrations/ai-providers/models diagnostic safety', () => {
-  const leaked = ['sk-proj', '012345678901234567890123456789'].join('-');
+  const leaked = `sk-proj-${'g'.repeat(30)}`;
 
   beforeEach(() => {
     vi.clearAllMocks();
