@@ -301,6 +301,26 @@ describe('UserAIProvider resolution order', () => {
     expect(mockRecordAuditEvent).not.toHaveBeenCalled();
   });
 
+  it('redacts provider secrets before storing validation diagnostics', async () => {
+    mockDb.userAIProvider.findUnique.mockResolvedValueOnce({
+      id: 'uap-1',
+      status: 'active',
+    });
+    mockDb.userAIProvider.updateMany.mockResolvedValueOnce({ count: 1 });
+
+    const { markProviderInvalid } = await import('@/lib/ai/user-ai-provider-service');
+    await markProviderInvalid({
+      userId: 'user-1',
+      provider: 'anthropic',
+      error: '401 invalid key sk-ant-api03-supersecret123456789 Bearer another-secret-token',
+    });
+
+    const storedError = mockDb.userAIProvider.updateMany.mock.calls[0][0].data.lastValidationError;
+    expect(storedError).not.toContain('sk-ant-api03-supersecret123456789');
+    expect(storedError).not.toContain('another-secret-token');
+    expect(storedError).toContain('[REDACTED]');
+  });
+
   it('audits provider invalidation in the same transaction without persisting raw error details to the audit', async () => {
     mockDb.userAIProvider.findUnique.mockResolvedValueOnce({
       id: 'uap-1',
