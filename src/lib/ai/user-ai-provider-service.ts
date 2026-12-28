@@ -91,15 +91,17 @@ export async function connectUserAIProvider(params: {
       encryptedCredential: encrypted,
       credentialHint: hint,
       modelPreferences: modelPrefs,
-      status: 'active',
-      lastValidatedAt: new Date(),
+      // Stored credentials are not trusted for inference until an
+      // explicit provider validation succeeds.
+      status: 'inactive',
+      lastValidatedAt: null,
     },
     update: {
       encryptedCredential: encrypted,
       credentialHint: hint,
       modelPreferences: modelPrefs,
-      status: 'active',
-      lastValidatedAt: new Date(),
+      status: 'inactive',
+      lastValidatedAt: null,
       lastValidationError: null,
     },
   });
@@ -174,6 +176,37 @@ export async function listUserAIProviders(userId: string): Promise<UserAIProvide
     orderBy: { provider: 'asc' },
   });
   return rows.map(toApiShape);
+}
+
+/**
+ * Resolve a credential for an explicit validation request.
+ *
+ * Unlike the inference resolver, this may decrypt a saved inactive/invalid
+ * BYOK row so the user can deliberately re-validate it. It never falls back
+ * to a platform credential when a BYOK row exists.
+ */
+export async function resolveProviderApiKeyForValidation(userId: string, provider: string): Promise<{
+  apiKey: string;
+  source: 'user' | 'platform';
+}> {
+  const userRow = await db.userAIProvider.findUnique({
+    where: { userId_provider: { userId, provider } },
+  });
+
+  if (userRow) {
+    if (!canDecrypt(userRow.encryptedCredential)) {
+      throw new Error(`Stored ${provider} credential cannot be decrypted. Reconnect this provider.`);
+    }
+    try {
+      const decrypted = decryptCredential(userRow.encryptedCredential);
+      if (!decrypted) throw new Error('Decryption returned an empty credential');
+      return { apiKey: decrypted, source: 'user' };
+    } catch {
+      throw new Error(`Stored ${provider} credential cannot be decrypted. Reconnect this provider.`);
+    }
+  }
+
+  return resolveProviderApiKey(userId, provider);
 }
 
 /**
