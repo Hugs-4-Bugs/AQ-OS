@@ -146,6 +146,19 @@ describe('UserAIProvider resolution order', () => {
     expect(result.source).toBe('user');
   });
 
+  it('rejects user-supplied Z-AI credentials because Z-AI is a platform SDK gateway', async () => {
+    const { connectUserAIProvider } = await import('@/lib/ai/user-ai-provider-service');
+
+    await expect(connectUserAIProvider({
+      userId: 'user-1',
+      provider: 'z-ai',
+      apiKey: 'user-supplied-zai-key',
+    })).rejects.toThrow(/platform SDK gateway/i);
+
+    expect(mockDb.userAIProvider.upsert).not.toHaveBeenCalled();
+    expect(mockDb.$transaction).not.toHaveBeenCalled();
+  });
+
   it('stores newly connected BYOK credentials inactive until validation succeeds', async () => {
     const now = new Date();
     mockDb.userAIProvider.upsert.mockResolvedValueOnce({
