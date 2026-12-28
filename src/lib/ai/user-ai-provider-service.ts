@@ -13,6 +13,7 @@
 
 import { db } from '@/lib/db';
 import type { Prisma } from '@prisma/client';
+import { createHash } from 'crypto';
 import { recordAuditEvent } from '@/lib/security/audit-chain';
 import { encryptCredential, decryptCredential, maskCredential, canDecrypt } from '@/lib/crypto/encryption';
 import type { ProviderType } from '@/lib/ai/ai-provider';
@@ -230,6 +231,8 @@ export async function listUserAIProviders(userId: string): Promise<UserAIProvide
 export async function resolveProviderApiKeyForValidation(userId: string, provider: string): Promise<{
   apiKey: string;
   source: 'user' | 'platform';
+  /** Non-secret fingerprint used to prevent activating a key rotated during validation. */
+  credentialVersion?: string;
 }> {
   const userRow = await db.userAIProvider.findUnique({
     where: { userId_provider: { userId, provider } },
@@ -242,13 +245,18 @@ export async function resolveProviderApiKeyForValidation(userId: string, provide
     try {
       const decrypted = decryptCredential(userRow.encryptedCredential);
       if (!decrypted) throw new Error('Decryption returned an empty credential');
-      return { apiKey: decrypted, source: 'user' };
+      return {
+        apiKey: decrypted,
+        source: 'user',
+        credentialVersion: createHash('sha256').update(userRow.encryptedCredential).digest('hex'),
+      };
     } catch {
       throw new Error(`Stored ${provider} credential cannot be decrypted. Reconnect this provider.`);
     }
   }
 
-  return resolveProviderApiKey(userId, provider);
+  const resolved = await resolveProviderApiKey(userId, provider);
+  return { ...resolved };
 }
 
 /**
@@ -346,17 +354,28 @@ export async function isProviderAvailable(userId: string, provider: string): Pro
 export async function markProviderValidated(params: {
   userId: string;
   provider: string;
+  credentialVersion?: string;
 }): Promise<void> {
   await db.$transaction(async (tx) => {
     const existing = await tx.userAIProvider.findUnique({
       where: { userId_provider: { userId: params.userId, provider: params.provider } },
-      select: { id: true, status: true },
+      select: { id: true, status: true, encryptedCredential: true },
     });
-    if (!existing) return;
+    if (!existing || !params.credentialVersion) return;
+
+    // A newer connect/update may have replaced the credential while the
+    // provider validation request was in flight. Do not activate a key that
+    // was not the exact ciphertext version that passed validation.
+    const currentVersion = createHash('sha256').update(existing.encryptedCredential).digest('hex');
+    if (currentVersion !== params.credentialVersion) return;
 
     const validatedAt = new Date();
     const changed = await tx.userAIProvider.updateMany({
-      where: { userId: params.userId, provider: params.provider },
+      where: {
+        userId: params.userId,
+        provider: params.provider,
+        encryptedCredential: existing.encryptedCredential,
+      },
       data: {
         status: 'active',
         lastValidatedAt: validatedAt,
