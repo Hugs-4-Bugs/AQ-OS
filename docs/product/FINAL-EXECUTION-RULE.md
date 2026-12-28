@@ -96,6 +96,16 @@ The product owner has explicitly clarified that Phase 1 is to establish **functi
 
 This dated owner clarification narrows only the scale-specific evidence in the original Phase 1 priority list. It does not reorder the remaining Phase 1 work, waive functional security or data-integrity requirements, or authorize Phase 2 before Phase 1 is accepted.
 
+### Delivery priority — explicit client requirements before speculative perfection
+
+The owner's delivery priority is to satisfy the explicit, approved requirements of clients and users with a secure, reliable, fully functional product at the current operating scale.
+
+- Do not delay or expand delivery for speculative future-scale architecture, theoretical optimization, cosmetic perfection, broad refactoring, or engineering work without an observed current need or an approved requirement.
+- Prefer the smallest maintainable implementation that fully satisfies the requirement and its acceptance criteria.
+- This is not permission to omit requested functionality, security controls, tenant isolation, privacy, data integrity, error handling, regression coverage, or required verification. A client requirement remains mandatory even when it is inconvenient.
+- Revisit scale-related engineering when measured usage, an actual bottleneck, or an explicit owner-approved requirement justifies it. Do not represent deferred scale work as completed.
+
+
 ### Retain as Phase 1 functional acceptance
 
 - Complete tenant/resource authorization and privacy-boundary review, including personal-vs-workspace scope, parent/child authorization, exports/downloads, API keys, reports, files, RAG and memory paths.
