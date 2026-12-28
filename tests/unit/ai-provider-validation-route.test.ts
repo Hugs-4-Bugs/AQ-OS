@@ -127,7 +127,11 @@ describe('POST /api/integrations/ai-providers/validate', () => {
       provider: 'anthropic',
       validateSavedCredential: true,
     });
-    expect(mockMarkProviderValidated).toHaveBeenCalledWith({ userId: 'user-1', provider: 'anthropic' });
+    expect(mockMarkProviderValidated).toHaveBeenCalledWith({
+      userId: 'user-1',
+      provider: 'anthropic',
+      credentialVersion: 'byok-version-1',
+    });
   });
 
   it('uses the configured Z-AI SDK gateway instead of requiring ZAI_API_KEY', async () => {
