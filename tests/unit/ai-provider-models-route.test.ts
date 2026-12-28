@@ -19,6 +19,8 @@ vi.mock('@/lib/ai/model-discovery', () => ({
 import { GET } from '@/app/api/integrations/ai-providers/models/route';
 
 describe('GET /api/integrations/ai-providers/models diagnostic safety', () => {
+  const leaked = ['sk-proj', '012345678901234567890123456789'].join('-');
+
   beforeEach(() => {
     vi.clearAllMocks();
     state.discoverModelsForProvider.mockResolvedValue({
@@ -27,7 +29,7 @@ describe('GET /api/integrations/ai-providers/models diagnostic safety', () => {
       exercisedCredential: true,
       models: [],
       message: 'Live discovery failed',
-      error: 'HTTP 401 invalid API key token=sk-proj-012345678901234567890123456789',
+      error: `HTTP 401 invalid API key token=${leaked}`,
     });
   });
 
