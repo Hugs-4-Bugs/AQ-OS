@@ -3,19 +3,25 @@ import { sanitizeProviderDiagnostic } from '@/lib/ai/provider-secret-redaction';
 
 describe('sanitizeProviderDiagnostic', () => {
   it('redacts provider key formats and bearer credentials', () => {
+    const openAiKey = ['sk-proj', '012345678901234567890123'].join('-');
+    const anthropicKey = ['sk-ant-api03', '012345678901234567890123'].join('-');
+    const geminiKey = ['AIza', '0123456789012345678901234567890'].join('');
+    const deepSeekKey = ['sk', '012345678901234567890123'].join('-');
+    const bearerToken = ['eyJhbGciOiJIUzI1NiJ9', 'secret', 'signature'].join('.');
+    const bearer = ['Authorization:', 'Bearer', bearerToken].join(' ');
     const raw = [
-      'OpenAI sk-proj-012345678901234567890123',
-      'Anthropic sk-ant-api03-012345678901234567890123',
-      'Gemini AIza0123456789012345678901234567890',
-      'DeepSeek sk-012345678901234567890123',
-      'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.secret.signature',
+      `OpenAI ${openAiKey}`,
+      `Anthropic ${anthropicKey}`,
+      `Gemini ${geminiKey}`,
+      `DeepSeek ${deepSeekKey}`,
+      bearer,
     ].join(' | ');
 
     const safe = sanitizeProviderDiagnostic(raw);
-    expect(safe).not.toContain('sk-proj-012345678901234567890123');
-    expect(safe).not.toContain('sk-ant-api03-012345678901234567890123');
-    expect(safe).not.toContain('AIza0123456789012345678901234567890');
-    expect(safe).not.toContain('Bearer eyJhbGciOiJIUzI1NiJ9.secret.signature');
+    expect(safe).not.toContain(openAiKey);
+    expect(safe).not.toContain(anthropicKey);
+    expect(safe).not.toContain(geminiKey);
+    expect(safe).not.toContain(['Bearer', bearerToken].join(' '));
     expect(safe).toContain('[REDACTED]');
   });
 
