@@ -12,6 +12,8 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
+import type { Prisma } from '@prisma/client';
+import { recordAuditEvent } from '@/lib/security/audit-chain';
 import { encryptCredential, decryptCredential, maskCredential, canDecrypt } from '@/lib/crypto/encryption';
 import type { ProviderType } from '@/lib/ai/ai-provider';
 import { readZaiGatewayConfigStatus } from '@/lib/ai/zai-gateway-config';
@@ -84,26 +86,38 @@ export async function connectUserAIProvider(params: {
     ...(allowedModels ? { allowedModels: Array.from(new Set(allowedModels)) } : {}),
   });
 
-  const row = await db.userAIProvider.upsert({
-    where: { userId_provider: { userId, provider } },
-    create: {
-      userId, provider,
-      encryptedCredential: encrypted,
-      credentialHint: hint,
-      modelPreferences: modelPrefs,
-      // Stored credentials are not trusted for inference until an
-      // explicit provider validation succeeds.
-      status: 'inactive',
-      lastValidatedAt: null,
-    },
-    update: {
-      encryptedCredential: encrypted,
-      credentialHint: hint,
-      modelPreferences: modelPrefs,
-      status: 'inactive',
-      lastValidatedAt: null,
-      lastValidationError: null,
-    },
+  const row = await db.$transaction(async (tx) => {
+    const saved = await tx.userAIProvider.upsert({
+      where: { userId_provider: { userId, provider } },
+      create: {
+        userId, provider,
+        encryptedCredential: encrypted,
+        credentialHint: hint,
+        modelPreferences: modelPrefs,
+        // Stored credentials are not trusted for inference until an
+        // explicit provider validation succeeds.
+        status: 'inactive',
+        lastValidatedAt: null,
+      },
+      update: {
+        encryptedCredential: encrypted,
+        credentialHint: hint,
+        modelPreferences: modelPrefs,
+        status: 'inactive',
+        lastValidatedAt: null,
+        lastValidationError: null,
+      },
+    });
+
+    await recordCredentialAudit(tx, {
+      actorId: userId,
+      action: 'ai_provider_credential_connected',
+      resourceId: saved.id,
+      details: { provider, credentialHint: hint, validationStatus: 'inactive' },
+      severity: 'HIGH',
+      securityEventType: 'ai_provider_credential_connected',
+    });
+    return saved;
   });
 
   return toApiShape(row);
@@ -134,19 +148,30 @@ export async function updateUserAIProviderModelPreferences(params: {
     throw new Error('allowedModels must contain at most 100 model IDs of 1–160 characters');
   }
 
-  const existing = await db.userAIProvider.findUnique({
-    where: { userId_provider: { userId, provider } },
-  });
-  if (!existing) throw new Error('Connect this provider before updating its model preferences');
+  const updated = await db.$transaction(async (tx) => {
+    const existing = await tx.userAIProvider.findUnique({
+      where: { userId_provider: { userId, provider } },
+    });
+    if (!existing) throw new Error('Connect this provider before updating its model preferences');
 
-  const updated = await db.userAIProvider.update({
-    where: { userId_provider: { userId, provider } },
-    data: {
-      modelPreferences: JSON.stringify({
-        ...(defaultModel ? { defaultModel } : {}),
-        ...(allowedModels ? { allowedModels: Array.from(new Set(allowedModels)) } : {}),
-      }),
-    },
+    const saved = await tx.userAIProvider.update({
+      where: { userId_provider: { userId, provider } },
+      data: {
+        modelPreferences: JSON.stringify({
+          ...(defaultModel ? { defaultModel } : {}),
+          ...(allowedModels ? { allowedModels: Array.from(new Set(allowedModels)) } : {}),
+        }),
+      },
+    });
+    await recordCredentialAudit(tx, {
+      actorId: userId,
+      action: 'ai_provider_preferences_updated',
+      resourceId: saved.id,
+      details: { provider },
+      severity: 'LOW',
+      securityEventType: 'ai_provider_preferences_updated',
+    });
+    return saved;
   });
   return toApiShape(updated);
 }
@@ -160,8 +185,25 @@ export async function disconnectUserAIProvider(params: {
   provider: string;
 }): Promise<{ disconnected: boolean }> {
   const { userId, provider } = params;
-  const result = await db.userAIProvider.deleteMany({
-    where: { userId, provider },
+  const result = await db.$transaction(async (tx) => {
+    const existing = await tx.userAIProvider.findUnique({
+      where: { userId_provider: { userId, provider } },
+      select: { id: true, credentialHint: true },
+    });
+    if (!existing) return { count: 0 };
+
+    const deleted = await tx.userAIProvider.deleteMany({ where: { userId, provider } });
+    if (deleted.count > 0) {
+      await recordCredentialAudit(tx, {
+        actorId: userId,
+        action: 'ai_provider_credential_disconnected',
+        resourceId: existing.id,
+        details: { provider, credentialHint: existing.credentialHint },
+        severity: 'HIGH',
+        securityEventType: 'ai_provider_credential_disconnected',
+      });
+    }
+    return deleted;
   });
   return { disconnected: result.count > 0 };
 }
@@ -305,16 +347,62 @@ export async function markProviderInvalid(params: {
   provider: string;
   error: string;
 }): Promise<void> {
-  await db.userAIProvider.updateMany({
-    where: { userId: params.userId, provider: params.provider },
-    data: {
-      status: 'invalid',
-      lastValidationError: params.error.slice(0, 500),
-    },
+  await db.$transaction(async (tx) => {
+    const existing = await tx.userAIProvider.findUnique({
+      where: { userId_provider: { userId: params.userId, provider: params.provider } },
+      select: { id: true, status: true },
+    });
+    if (!existing) return;
+
+    const changed = await tx.userAIProvider.updateMany({
+      where: { userId: params.userId, provider: params.provider },
+      data: {
+        status: 'invalid',
+        lastValidationError: params.error.slice(0, 500),
+      },
+    });
+    if (changed.count > 0) {
+      await recordCredentialAudit(tx, {
+        actorId: params.userId,
+        action: 'ai_provider_credential_invalidated',
+        resourceId: existing.id,
+        details: { provider: params.provider, previousStatus: existing.status, status: 'invalid' },
+        severity: 'HIGH',
+        outcome: 'failed',
+        securityEventType: 'ai_provider_credential_invalidated',
+      });
+    }
   });
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────
+
+async function recordCredentialAudit(
+  tx: Prisma.TransactionClient,
+  params: {
+    actorId: string;
+    action: string;
+    resourceId?: string;
+    details: Record<string, unknown>;
+    severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+    outcome?: 'success' | 'denied' | 'failed' | 'confirmed';
+    securityEventType: string;
+  },
+): Promise<void> {
+  const event = await recordAuditEvent({
+    actorId: params.actorId,
+    action: params.action,
+    resource: 'ai_provider_credential',
+    resourceId: params.resourceId,
+    details: params.details,
+    severity: params.severity,
+    outcome: params.outcome || 'success',
+    securityEventType: params.securityEventType,
+  }, tx);
+  if (!event) {
+    throw new Error('Required AI provider credential audit event was not persisted');
+  }
+}
 
 function toApiShape(row: {
   id: string; userId: string; provider: string;
