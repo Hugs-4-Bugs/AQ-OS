@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
 const mockFindUnique = vi.hoisted(() => vi.fn());
-const mockUpdateMany = vi.hoisted(() => vi.fn());
+const mockMarkProviderValidated = vi.hoisted(() => vi.fn());
 const mockResolveProviderApiKeyForValidation = vi.hoisted(() => vi.fn());
 const mockMarkProviderInvalid = vi.hoisted(() => vi.fn());
 const mockDiscoverModels = vi.hoisted(() => vi.fn());
@@ -18,13 +18,13 @@ vi.mock('@/lib/db', () => ({
   db: {
     userAIProvider: {
       findUnique: mockFindUnique,
-      updateMany: mockUpdateMany,
     },
   },
 }));
 
 vi.mock('@/lib/ai/user-ai-provider-service', () => ({
   resolveProviderApiKeyForValidation: mockResolveProviderApiKeyForValidation,
+  markProviderValidated: mockMarkProviderValidated,
   markProviderInvalid: mockMarkProviderInvalid,
 }));
 
@@ -75,7 +75,7 @@ describe('POST /api/integrations/ai-providers/validate', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockFindUnique.mockResolvedValue({ modelPreferences: JSON.stringify({ defaultModel: 'claude-sonnet-4-20250514' }) });
-    mockUpdateMany.mockResolvedValue({ count: 1 });
+    mockMarkProviderValidated.mockResolvedValue(undefined);
     mockResolveProviderApiKeyForValidation.mockResolvedValue({ apiKey: 'user-provider-secret', source: 'user' });
     mockMarkProviderInvalid.mockResolvedValue(undefined);
     mockDiscoverModels.mockResolvedValue({
@@ -111,7 +111,7 @@ describe('POST /api/integrations/ai-providers/validate', () => {
       'provider_validation',
       { credential: 'user-provider-secret' },
     );
-    expect(mockUpdateMany).toHaveBeenCalled();
+    expect(mockMarkProviderValidated).toHaveBeenCalledWith({ userId: 'user-1', provider: 'anthropic' });
   });
 
   it('can explicitly validate a newly connected inactive BYOK credential', async () => {
@@ -127,10 +127,7 @@ describe('POST /api/integrations/ai-providers/validate', () => {
       provider: 'anthropic',
       validateSavedCredential: true,
     });
-    expect(mockUpdateMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { userId: 'user-1', provider: 'anthropic' },
-      data: expect.objectContaining({ status: 'active', lastValidatedAt: expect.any(Date) }),
-    }));
+    expect(mockMarkProviderValidated).toHaveBeenCalledWith({ userId: 'user-1', provider: 'anthropic' });
   });
 
   it('uses the configured Z-AI SDK gateway instead of requiring ZAI_API_KEY', async () => {
@@ -189,7 +186,7 @@ describe('POST /api/integrations/ai-providers/validate', () => {
       });
       expect(mockDiscoverModels).not.toHaveBeenCalled();
       expect(mockExecuteAICompletion).not.toHaveBeenCalled();
-      expect(mockUpdateMany).not.toHaveBeenCalled();
+      expect(mockMarkProviderValidated).not.toHaveBeenCalled();
       expect(mockMarkProviderInvalid).not.toHaveBeenCalled();
     }
   );
@@ -213,7 +210,7 @@ describe('POST /api/integrations/ai-providers/validate', () => {
     });
     expect(mockDiscoverModels).not.toHaveBeenCalled();
     expect(mockExecuteAICompletion).not.toHaveBeenCalled();
-    expect(mockUpdateMany).not.toHaveBeenCalled();
+    expect(mockMarkProviderValidated).not.toHaveBeenCalled();
   });
 
   it('fails closed when no credential is configured', async () => {
