@@ -3,11 +3,11 @@ import { sanitizeProviderDiagnostic } from '@/lib/ai/provider-secret-redaction';
 
 describe('sanitizeProviderDiagnostic', () => {
   it('redacts provider key formats and bearer credentials', () => {
-    const openAiKey = ['sk-proj', '012345678901234567890123'].join('-');
-    const anthropicKey = ['sk-ant-api03', '012345678901234567890123'].join('-');
-    const geminiKey = ['AIza', '0123456789012345678901234567890'].join('');
-    const deepSeekKey = ['sk', '012345678901234567890123'].join('-');
-    const bearerToken = ['eyJhbGciOiJIUzI1NiJ9', 'secret', 'signature'].join('.');
+    const openAiKey = `sk-proj-${'a'.repeat(24)}`;
+    const anthropicKey = `sk-ant-api03-${'b'.repeat(24)}`;
+    const geminiKey = `AIza${'c'.repeat(24)}`;
+    const deepSeekKey = `sk-${'d'.repeat(24)}`;
+    const bearerToken = ['header', 'payload', 'signature'].join('.');
     const bearer = ['Authorization:', 'Bearer', bearerToken].join(' ');
     const raw = [
       `OpenAI ${openAiKey}`,
