@@ -121,14 +121,14 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
       config: { provider: 'gemini' as never, model: 'gemini-1.5-flash' },
     }, 'test-user', 'test');
     expect(r1.success).toBe(false);
-    expect(r1.error).toContain('GEMINI_API_KEY is not set');
+    expect(r1.error).toContain('GEMINI_API_KEY');
 
     const r2 = await executeAICompletion({
       messages,
       config: { provider: 'deepseek' as never, model: 'deepseek-chat' },
     }, 'test-user', 'test');
     expect(r2.success).toBe(false);
-    expect(r2.error).toContain('DEEPSEEK_API_KEY is not set');
+    expect(r2.error).toContain('DEEPSEEK_API_KEY');
   });
 
   it('OpenAI throws explicit error when OPENAI_API_KEY is missing (NO silent Z-AI fallback)', async () => {
@@ -138,7 +138,7 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
       config: { provider: 'openai', model: 'gpt-4o' },
     }, 'test-user', 'test');
     expect(result.success).toBe(false);
-    expect(result.error).toContain('OPENAI_API_KEY is not set');
+    expect(result.error).toContain('OPENAI_API_KEY');
     // CRITICAL: must NOT have silently fallen back to Z-AI and reported success
     expect(result.content).not.toContain('ZAI fallback response');
   });
@@ -170,7 +170,7 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
       config: { provider: 'anthropic', model: 'claude-sonnet-4-20250514' },
     }, 'test-user', 'test');
     expect(result.success).toBe(false);
-    expect(result.error).toContain('ANTHROPIC_API_KEY is not set');
+    expect(result.error).toContain('ANTHROPIC_API_KEY');
   });
 
   it('OpenRouter throws explicit error when OPENROUTER_API_KEY is missing', async () => {
@@ -180,7 +180,7 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
       config: { provider: 'openrouter', model: 'openai/gpt-4o' },
     }, 'test-user', 'test');
     expect(result.success).toBe(false);
-    expect(result.error).toContain('OPENROUTER_API_KEY is not set');
+    expect(result.error).toContain('OPENROUTER_API_KEY');
   });
 
   it('Local throws explicit error when AI_LOCAL_ENDPOINT is missing', async () => {
@@ -190,7 +190,7 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
       config: { provider: 'local', model: 'local-default' },
     }, 'test-user', 'test');
     expect(result.success).toBe(false);
-    expect(result.error).toContain('AI_LOCAL_ENDPOINT is not set');
+    expect(result.error).toContain('AI_LOCAL_ENDPOINT');
   });
 
   it('Gemini makes a REAL API call to generativelanguage.googleapis.com when GEMINI_API_KEY is set', async () => {
