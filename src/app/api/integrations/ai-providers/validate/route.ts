@@ -53,6 +53,7 @@ import {
 import { providerSupportsLiveDiscovery } from '@/lib/ai/model-catalog';
 import { executeAICompletion, type ProviderType } from '@/lib/ai/ai-provider';
 import { readZaiGatewayConfigStatus } from '@/lib/ai/zai-gateway-config';
+import { sanitizeProviderDiagnostic } from '@/lib/ai/provider-secret-redaction';
 
 export const dynamic = 'force-dynamic';
 
@@ -128,7 +129,7 @@ export async function POST(request: NextRequest) {
           provider, valid: false, source: 'none',
           failureCategory: 'credential_unavailable', models: [],
           message: `No credential available for ${provider}`,
-          error: msg,
+          error: sanitizeProviderDiagnostic(msg),
         };
         return NextResponse.json(resp, { status: 200 });
       }
@@ -242,7 +243,7 @@ export async function POST(request: NextRequest) {
       message: valid
         ? discovery.message
         : `${provider} validation failed${failureCategory ? ` (${failureCategory})` : ''}`,
-      ...(errorMessage ? { error: errorMessage } : {}),
+      ...(errorMessage ? { error: sanitizeProviderDiagnostic(errorMessage) } : {}),
     };
 
     return NextResponse.json(response, { status: 200 });
