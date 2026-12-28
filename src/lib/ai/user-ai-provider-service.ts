@@ -43,7 +43,6 @@ const PROVIDER_ENV_KEYS: Record<string, string> = {
   gemini: 'GEMINI_API_KEY',
   deepseek: 'DEEPSEEK_API_KEY',
   openrouter: 'OPENROUTER_API_KEY',
-  'z-ai': 'ZAI_API_KEY',
   local: 'AI_LOCAL_ENDPOINT',
 };
 
@@ -61,6 +60,9 @@ export async function connectUserAIProvider(params: {
   const { userId, provider, apiKey } = params;
   if (!userId) throw new Error('userId is required');
   if (!provider) throw new Error('provider is required');
+  if (provider === 'z-ai') {
+    throw new Error('Z-AI is a platform SDK gateway; user-supplied BYOK credentials are not supported.');
+  }
   if (!apiKey || apiKey.trim().length < 8) {
     throw new Error('apiKey must be at least 8 characters');
   }
@@ -135,6 +137,9 @@ export async function updateUserAIProviderModelPreferences(params: {
   modelPreferences: { defaultModel?: string; allowedModels?: string[] };
 }): Promise<UserAIProviderRow> {
   const { userId, provider, modelPreferences } = params;
+  if (provider === 'z-ai') {
+    throw new Error('Z-AI is a platform SDK gateway; per-user provider preferences are not supported.');
+  }
   if (!userId || !PROVIDER_ENV_KEYS[provider]) throw new Error('Unknown provider or missing userId');
 
   const defaultModel = modelPreferences.defaultModel?.trim();
