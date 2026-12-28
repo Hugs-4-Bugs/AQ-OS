@@ -34,6 +34,7 @@ import {
   updateUserAIProviderModelPreferences,
 } from '@/lib/ai/user-ai-provider-service';
 import { readZaiGatewayConfigStatus } from '@/lib/ai/zai-gateway-config';
+import { isProviderAvailable } from '@/lib/ai/user-ai-provider-service';
 
 export const dynamic = 'force-dynamic';
 
@@ -231,7 +232,7 @@ export async function GET(request: NextRequest) {
       const userProviders = await listUserAIProviders(user.id);
       const userProviderMap = new Map(userProviders.map(p => [p.provider, p]));
 
-      const providers = PROVIDERS.map(p => {
+      const providers = await Promise.all(PROVIDERS.map(async (p) => {
         const userRow = userProviderMap.get(p.id);
         const platformConfigured = p.id === 'z-ai'
           ? (() => {
@@ -239,6 +240,12 @@ export async function GET(request: NextRequest) {
               return status.resolved && status.hasToken;
             })()
           : !!process.env[p.envVar] && process.env[p.envVar]!.trim().length > 0;
+
+        // Use the same resolver availability policy as execution. An existing
+        // inactive, invalid, or undecryptable BYOK row is authoritative and
+        // must not be presented as available via a platform fallback.
+        const availability = await isProviderAvailable(user.id, p.id);
+
         return {
           id: p.id,
           label: p.label,
@@ -259,11 +266,11 @@ export async function GET(request: NextRequest) {
           userLastValidatedAt: userRow?.lastValidatedAt || null,
           userLastError: userRow?.lastValidationError || null,
           userModelPreferences: userRow?.modelPreferences || null,
-          // Overall availability (user OR platform)
-          available: userRow?.status === 'active' || platformConfigured,
-          source: userRow?.status === 'active' ? 'user' : (platformConfigured ? 'platform' : 'none'),
+          // Overall availability is resolved by the same policy used at execution.
+          available: availability.available,
+          source: availability.source,
         };
-      });
+      }));
 
       return NextResponse.json({
         providers,
