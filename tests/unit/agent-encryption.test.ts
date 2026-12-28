@@ -153,6 +153,44 @@ describe('UserAIProvider resolution order', () => {
     await expect(resolveProviderApiKey('user-1', 'openai')).rejects.toThrow(ExplicitProviderUnavailableError);
   });
 
+  it.each(['inactive', 'invalid'])(
+    'does not fall back to a platform key when the saved BYOK credential is %s',
+    async (status) => {
+      process.env.OPENAI_API_KEY = 'sk-platform-key-12345';
+      mockDb.userAIProvider.findUnique.mockResolvedValueOnce({
+        id: 'uap-unavailable',
+        userId: 'user-1',
+        provider: 'openai',
+        encryptedCredential: 'previous-user-key-ciphertext',
+        status,
+      });
+
+      const { resolveProviderApiKey } = await import('@/lib/ai/user-ai-provider-service');
+      await expect(resolveProviderApiKey('user-1', 'openai')).rejects.toThrow(
+        new RegExp(`credential is ${status}`, 'i'),
+      );
+      delete process.env.OPENAI_API_KEY;
+    },
+  );
+
+  it('treats an invalid saved BYOK credential as unavailable even when a platform key exists', async () => {
+    process.env.OPENAI_API_KEY = 'sk-platform-key-12345';
+    mockDb.userAIProvider.findUnique.mockResolvedValueOnce({
+      id: 'uap-invalid',
+      userId: 'user-1',
+      provider: 'openai',
+      encryptedCredential: 'not-a-valid-encrypted-payload',
+      status: 'invalid',
+    });
+
+    const { isProviderAvailable } = await import('@/lib/ai/user-ai-provider-service');
+    await expect(isProviderAvailable('user-1', 'openai')).resolves.toEqual({
+      available: false,
+      source: 'none',
+    });
+    delete process.env.OPENAI_API_KEY;
+  });
+
   it('fails closed for an active corrupt credential even when a platform key exists', async () => {
     process.env.OPENAI_API_KEY = 'sk-platform-key-12345';
     mockDb.userAIProvider.findUnique.mockResolvedValueOnce({
