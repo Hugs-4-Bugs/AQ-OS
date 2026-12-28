@@ -135,6 +135,25 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
     expect(result.content).not.toContain('ZAI fallback response');
   });
 
+  it('redacts credentials echoed in provider failures before returning them', async () => {
+    setEnv('OPENAI_API_KEY', 'configured-test-key');
+    const leaked = 'sk-proj-012345678901234567890123456789';
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(
+      new Error(`HTTP 401 invalid credential token=${leaked} Bearer another-secret-token`),
+    );
+
+    const result = await executeAICompletion({
+      messages,
+      config: { provider: 'openai', model: 'gpt-4o', retries: 0 },
+    }, 'test-user', 'redaction-test');
+
+    expect(result.success).toBe(false);
+    expect(result.error).not.toContain(leaked);
+    expect(result.error).not.toContain('another-secret-token');
+    expect(result.error).toContain('[REDACTED]');
+    fetchSpy.mockRestore();
+  });
+
   it('Anthropic throws explicit error when ANTHROPIC_API_KEY is missing', async () => {
     setEnv('ANTHROPIC_API_KEY', undefined);
     const result = await executeAICompletion({
