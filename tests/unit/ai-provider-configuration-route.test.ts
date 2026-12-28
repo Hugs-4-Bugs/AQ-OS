@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
 const state = vi.hoisted(() => ({
@@ -33,10 +33,14 @@ function request() {
 }
 
 describe('GET /api/integrations/ai-providers availability projection', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.OPENAI_API_KEY = 'sk-platform-configured-test-value';
-    delete process.env.ANTHROPIC_API_KEY;
+    vi.stubEnv('OPENAI_API_KEY', 'sk-platform-configured-test-value');
+    vi.stubEnv('ANTHROPIC_API_KEY', undefined);
 
     state.listUserAIProviders.mockResolvedValue([
       {
