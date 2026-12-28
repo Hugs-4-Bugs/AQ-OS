@@ -242,11 +242,13 @@ export async function runAgent(opts: AgentRunOptions): Promise<AgentRunResult> {
   // gateway configuration; other adapters receive an explicit credential.
   let apiKey: string | undefined;
   let credentialSource: 'user' | 'platform' | undefined;
+  let credentialVersion: string | undefined;
   if (modelStrategy.strategy === 'single' && agent.provider !== 'z-ai') {
     try {
       const resolved = await resolveProviderApiKey(opts.userId, agent.provider);
       apiKey = resolved.apiKey;
       credentialSource = resolved.source;
+      credentialVersion = resolved.credentialVersion;
     } catch (err) {
       return failRun(run.id, startedAt, `AI brain "${agent.provider}" is not available: ${err instanceof Error ? err.message : String(err)}`, agent.id);
     }
@@ -360,7 +362,12 @@ export async function runAgent(opts: AgentRunOptions): Promise<AgentRunResult> {
           if (!result.success) {
             if (result.error?.includes('401') || result.error?.includes('Unauthorized')) {
               if (credentialSource === 'user') {
-                await markProviderInvalid({ userId: opts.userId, provider: agent.provider, error: result.error });
+                await markProviderInvalid({
+                  userId: opts.userId,
+                  provider: agent.provider,
+                  error: result.error,
+                  credentialVersion,
+                });
               }
             }
             throw new Error(result.error || 'AI brain call failed');
