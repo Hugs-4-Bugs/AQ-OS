@@ -42,7 +42,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
 import {
-  resolveProviderApiKey,
+  resolveProviderApiKeyForValidation,
   markProviderInvalid,
 } from '@/lib/ai/user-ai-provider-service';
 import {
@@ -116,7 +116,7 @@ export async function POST(request: NextRequest) {
       }
     } else {
       try {
-        const resolved = await resolveProviderApiKey(user.id, provider);
+        const resolved = await resolveProviderApiKeyForValidation(user.id, provider);
         apiKey = resolved.apiKey;
         source = resolved.source;
       } catch (err) {
@@ -133,7 +133,11 @@ export async function POST(request: NextRequest) {
 
     // Model catalog presence is not validation: catalog-only providers must
     // pass one real, minimal completion before the credential is marked valid.
-    const discovery = await discoverModelsForProvider({ userId: user.id, provider });
+    const discovery = await discoverModelsForProvider({
+      userId: user.id,
+      provider,
+      validateSavedCredential: true,
+    });
     let valid = discovery.source === 'live' && discovery.models.length > 0;
     let exercisedCredential = discovery.exercisedCredential;
     let failureCategory: FailureCategory | null = null;
