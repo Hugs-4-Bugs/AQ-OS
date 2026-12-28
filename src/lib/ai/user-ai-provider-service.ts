@@ -195,9 +195,16 @@ export async function resolveProviderApiKey(userId: string, provider: string): P
   const userRow = await db.userAIProvider.findUnique({
     where: { userId_provider: { userId, provider } },
   });
-  if (userRow && userRow.status === 'active') {
-    // Active user credentials are authoritative. A corrupt value must fail
-    // closed; it must never fall through to a platform-wide credential.
+  if (userRow) {
+    // A saved BYOK choice is authoritative regardless of its current health.
+    // Never switch to a platform-paid credential after the user's own key has
+    // been rejected, disabled, or otherwise marked unavailable.
+    if (userRow.status !== 'active') {
+      throw new ExplicitProviderUnavailableError(
+        provider,
+        `Stored ${provider} credential is ${userRow.status}. Reconnect or re-enable it before retrying.`,
+      );
+    }
     if (!canDecrypt(userRow.encryptedCredential)) {
       throw new Error(`Stored ${provider} credential cannot be decrypted. Reconnect this provider.`);
     }
@@ -210,7 +217,7 @@ export async function resolveProviderApiKey(userId: string, provider: string): P
     }
   }
 
-  // 2. Platform-provided credential
+  // 2. Platform-provided credential (only when no BYOK row exists).
   const envKey = PROVIDER_ENV_KEYS[provider];
   if (envKey) {
     const envValue = process.env[envKey];
@@ -244,8 +251,9 @@ export async function isProviderAvailable(userId: string, provider: string): Pro
   const userRow = await db.userAIProvider.findUnique({
     where: { userId_provider: { userId, provider } },
   });
-  if (userRow && userRow.status === 'active') {
-    return canDecrypt(userRow.encryptedCredential)
+  if (userRow) {
+    // A saved but inactive/invalid/corrupt BYOK row blocks managed fallback.
+    return userRow.status === 'active' && canDecrypt(userRow.encryptedCredential)
       ? { available: true, source: 'user' }
       : { available: false, source: 'none' };
   }
