@@ -452,6 +452,7 @@ describe('UserAIProvider resolution order', () => {
     await expect(resolveProviderApiKeyForValidation('user-1', 'openai')).resolves.toEqual({
       apiKey: userKey,
       source: 'user',
+      credentialVersion: createHash('sha256').update(mockDb.userAIProvider.findUnique.mock.results[0].value.encryptedCredential).digest('hex'),
     });
     await expect(resolveProviderApiKey('user-1', 'openai')).rejects.toThrow(/credential is inactive/i);
     delete process.env.OPENAI_API_KEY;
