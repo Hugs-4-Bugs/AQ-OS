@@ -120,6 +120,7 @@ type UXState =
   | 'not_connected'
   | 'connecting'
   | 'connected'
+  | 'not_validated'
   | 'validation_failed'
   | 'credential_expired'
   | 'rate_limited'
@@ -137,6 +138,9 @@ function deriveUXState(
   if (p.userConnected) {
     if (validating) return { state: 'connected' }; // keep showing connected while revalidating
     if (p.userStatus === 'active') return { state: 'connected' };
+    if (p.userStatus === 'inactive') {
+      return { state: 'not_validated', reason: 'This key is stored securely but has not passed provider validation yet.' };
+    }
     if (p.userStatus === 'invalid') {
       const err = (p.userLastError || '').toLowerCase();
       if (/429|rate limit/.test(err)) return { state: 'rate_limited', reason: p.userLastError || undefined };
@@ -605,6 +609,8 @@ function UXStateBadge({ state, reason }: { state: UXState; reason?: string }) {
   switch (state) {
     case 'connected':
       return <Badge variant="default" className="text-xs bg-green-600"><CheckCircle2 className="h-3 w-3 mr-1" /> Connected</Badge>;
+    case 'not_validated':
+      return <Badge variant="outline" className="text-xs" title={reason}>Validation required</Badge>;
     case 'connecting':
       return <Badge variant="secondary" className="text-xs"><Loader2 className="h-3 w-3 mr-1 animate-spin" /> Connecting</Badge>;
     case 'validation_failed':
