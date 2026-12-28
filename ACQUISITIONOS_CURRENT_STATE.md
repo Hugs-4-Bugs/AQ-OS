@@ -1,3 +1,18 @@
+## Latest Phase 2 provider-control-plane checkpoint — 2026-12-28
+
+- **Owner-authorized phase position:** Phase 2 / issue #151 is IN PROGRESS on `test` under the narrow exception recorded in FINAL-EXECUTION-RULE §9 and AGENTS §51. Phase 1 / #150 remains IN PROGRESS — NOT COMPLETE / NOT ACCEPTED; no Phase 1 gate is waived. Phases 3–10 remain NOT STARTED.
+- **Implementation/test head:** `070955f607cae6507d4968f7efe4763782a9352a`. Exact-head CI [#52316343410](https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52316343410) was pending/queued when this checkpoint was written. No CI, local, live-provider or production pass is claimed.
+- BYOK resolver and provider-settings availability now share fail-closed semantics: any saved inactive/invalid/corrupt row blocks platform fallback. Newly connected/replaced BYOK keys stay inactive until explicit provider validation succeeds.
+- Explicit validation can resolve a pending saved key without making it eligible for inference. Activation is transactionally audited and compare-and-set against the SHA-256 fingerprint of the encrypted credential; stale success/failure responses cannot activate or invalidate a rotated key.
+- Connect/replace, preferences, disconnect, successful validation and invalidation now write actor-attributed audit events inside the same database transaction as the mutation. Failure to persist the required audit event aborts the mutation.
+- Provider diagnostics are redacted before API response, central AI completion error return, and provider-health persistence. Regression tests added for credential versions, audit rollback, stale validation, status projection, and redaction.
+- Existing architecture already contains per-user AES-GCM storage, masked key hints, request-scoped credential options, and usage tracking. The inspected provider/orchestrator/agent paths do not mutate `process.env` with per-user credentials.
+- **Open Phase 2 blockers:** managed-credential opt-in/entitlement mapping (owner policy not specified); workspace credential sharing/ownership policy; dedicated encryption-key configuration and rotation/legacy-cipher migration; provider-cost ledger and pre-call hard budget enforcement (existing tracker is incomplete and alert-only); provider-specific limits and cross-tenant execution tests; exact-head CI, local checks, review and acceptance.
+- The current budget tracker is not sufficient evidence of a spend ceiling: `recordTokenUsage` is not wired to central provider calls, its model-price map is limited/legacy with average fallback, and budget alerts run after records rather than blocking a request before spend. Existing $10 daily / $200 monthly defaults are alert settings, not verified hard limits.
+- No live provider validation, paid model request, production secret or database access, merge, or deployment occurred.
+
+---
+
 ## Phase 2 owner-authorized early-start checkpoint — 2026-12-28
 
 - Owner explicitly directed the project to proceed to the next phase. Per the dated exception in docs/product/FINAL-EXECUTION-RULE.md §9 and AGENTS.md §51, Phase 2 / issue #151 is now IN PROGRESS on test despite Phase 1 remaining open.
