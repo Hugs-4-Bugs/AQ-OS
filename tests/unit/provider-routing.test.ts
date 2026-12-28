@@ -296,6 +296,59 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
     fetchSpy.mockRestore();
   });
 
+  it('isolates concurrent saved BYOK credentials at the central execution boundary', async () => {
+    mockHasConsent.mockImplementation(async () => true);
+    setEnv('GEMINI_API_KEY', undefined);
+
+    const keyA = 'saved-user-A-gemini-key';
+    const keyB = 'saved-user-B-gemini-key';
+    mockUserProviderFindUnique.mockImplementation(async (args: {
+      where: { userId_provider: { userId: string; provider: string } };
+    }) => {
+      const userId = args.where.userId_provider.userId;
+      if (userId === 'user-A') {
+        return { status: 'active', encryptedCredential: encryptCredential(keyA) };
+      }
+      if (userId === 'user-B') {
+        return { status: 'active', encryptedCredential: encryptCredential(keyB) };
+      }
+      return null;
+    });
+
+    const observed: string[] = [];
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const headers = init?.headers as Record<string, string>;
+      observed.push(headers['x-goog-api-key']);
+      await new Promise(resolve => setTimeout(resolve, 10));
+      return {
+        ok: true,
+        json: async () => ({
+          candidates: [{ content: { parts: [{ text: 'isolated' }] } }],
+          usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1 },
+          modelVersion: 'gemini-test',
+        }),
+      } as Response;
+    });
+
+    const [a, b] = await Promise.all([
+      executeAICompletion(
+        { messages, config: { provider: 'gemini', model: 'gemini-test', retries: 0 } },
+        'user-A', 'saved-byok-parallel'
+      ),
+      executeAICompletion(
+        { messages, config: { provider: 'gemini', model: 'gemini-test', retries: 0 } },
+        'user-B', 'saved-byok-parallel'
+      ),
+    ]);
+
+    expect(a.success, a.error).toBe(true);
+    expect(b.success, b.error).toBe(true);
+    expect(mockUserProviderFindUnique).toHaveBeenCalledTimes(2);
+    expect(observed.sort()).toEqual([keyA, keyB].sort());
+    expect(process.env.GEMINI_API_KEY).toBeUndefined();
+    fetchSpy.mockRestore();
+  });
+
   it('isolates two users concurrent provider credentials at the HTTP boundary', async () => {
     // Explicitly re-establish consent for both parallel invocations. This test
     // exercises credential isolation, not the consent store.
