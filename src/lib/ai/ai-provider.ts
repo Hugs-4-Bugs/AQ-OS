@@ -757,11 +757,26 @@ export async function executeAICompletion(
     if (!caller) continue;
     lastProviderTried = provider;
 
+    // Resolve BYOK at the canonical execution boundary as well as in
+    // orchestrator/agent callers. Older direct service callers otherwise
+    // bypass saved credentials and could spend against a platform key even
+    // when a user's BYOK row exists. The resolver is request-scoped; no
+    // credential is ever written to process.env.
+    let providerRuntimeConfig = runtimeConfig;
+    let credentialResolved = Boolean(options.credential) || provider === 'z-ai';
+
     // Retry logic for each provider
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       const startTime = Date.now();
 
       try {
+        if (!credentialResolved) {
+          const { resolveProviderApiKey } = await import('@/lib/ai/user-ai-provider-service');
+          const resolved = await resolveProviderApiKey(userId, provider);
+          providerRuntimeConfig = { ...config, credential: resolved.apiKey };
+          credentialResolved = true;
+        }
+
         // Phase 6 resilience: per-provider circuit breaker
         // Wraps the actual provider HTTP call so that when a provider is
         // consistently failing, the breaker opens and subsequent calls
@@ -782,7 +797,7 @@ export async function executeAICompletion(
               timeoutMs
             );
           });
-          return Promise.race([caller(request.messages, runtimeConfig), timeout]).finally(() => {
+          return Promise.race([caller(request.messages, providerRuntimeConfig), timeout]).finally(() => {
             if (timeoutHandle !== undefined) clearTimeout(timeoutHandle);
           });
         });
