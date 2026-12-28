@@ -226,6 +226,7 @@ export async function POST(request: NextRequest) {
           userId: user.id,
           provider,
           error: errorMessage || 'Validation failed',
+          credentialVersion,
         });
       }
     }
