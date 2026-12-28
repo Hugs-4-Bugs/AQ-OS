@@ -173,3 +173,19 @@ Phase 1 remains **IN PROGRESS / NOT COMPLETE**. No merge or Phase 2 start until 
 - Documentation changes verified by this run: `docs/product/PHASE-EXECUTION-LEDGER.md`, `docs/product/REQUIREMENTS-TRACEABILITY.md`, `ACQUISITIONOS_CURRENT_STATE.md`, and `ACQUISITIONOS_CODEBASE_MANIFEST.json`.
 - No application source changed in the documentation checkpoint commit. PR #160 remains open/unmerged; `develop` remains `f76726d76528b5dda0e238c78be7c160a4aee679`.
 - Phase 1 P0-1 remains **IN PROGRESS / NOT COMPLETE**.
+
+
+## Phase 2 — Provider credential and usage control plane (owner-authorized early start, 2026-12-28)
+
+| Requirement | Current source evidence | Status on test |
+|---|---|---|
+| BYOK credential encryption and masking | src/lib/crypto/encryption.ts; src/lib/ai/user-ai-provider-service.ts; /api/integrations/ai-providers | Existing AES-256-GCM storage and masked API projections present; encryption-key fallback/rotation review remains open. |
+| Request-scoped credential execution | src/lib/ai/ai-provider.ts; src/lib/ai/orchestrator.ts; src/lib/ai/agent-runtime.ts | Credential passed in runtime options, not written to process.env in inspected paths; orchestration/agent call-site concurrency regression coverage remains to be completed. |
+| Fail closed after BYOK failure | src/lib/ai/user-ai-provider-service.ts; tests/unit/agent-encryption.test.ts | Fixed on test: existing inactive/invalid BYOK rows no longer fall through to platform credentials; tests added. Await exact-head CI. |
+| Managed credential opt-in and entitlement | Provider resolver and canonical entitlement service | NOT IMPLEMENTED. Plan-to-managed-provider entitlement mapping is unspecified; do not infer plan access. |
+| User/workspace credential ownership | UserAIProvider schema and provider APIs | User-scoped BYOK present; workspace-scoped credential ownership/control has not been demonstrated. |
+| Rotation, revocation and lifecycle audit | Provider connect/disconnect/model-preference endpoints | Replace/delete paths exist; atomic actor-attributed audit coverage and explicit rotation semantics remain incomplete. |
+| Usage attribution, cost and hard budgets | ai-provider.ts, usage/cost services, entitlement/credit services | Per-user usage records exist; provider-specific cost budget, hard ceiling and consistent provider limits require audit and tests. |
+| Safe diagnostics and secret redaction | provider failure classifier, logger, validation endpoints | Partial: validation error length is capped and provider-failure logs summarize classes; full secret-scan/log-redaction coverage remains open. |
+
+**Phase 2 status:** IN PROGRESS — OWNER-AUTHORIZED EARLY START. Phase 1 remains IN PROGRESS / NOT ACCEPTED; this traceability entry does not imply Phase 1 completion or authorize merge/deployment.
