@@ -1,3 +1,16 @@
+## Phase 2 owner-authorized early-start checkpoint — 2026-12-28
+
+- Owner explicitly directed the project to proceed to the next phase. Per the dated exception in docs/product/FINAL-EXECUTION-RULE.md §9 and AGENTS.md §51, Phase 2 / issue #151 is now IN PROGRESS on test despite Phase 1 remaining open.
+- Phase 1 / #150 remains **IN PROGRESS — NOT COMPLETE / NOT ACCEPTED**. Existing blockers remain unchanged; no Phase 1 criterion has been waived, completed by inference, or deleted.
+- Phase 2 initial audit found that BYOK credentials are encrypted and passed request-scoped through the inspected orchestration and agent execution paths. Existing UserAIProvider rows marked invalid or inactive were previously skipped and the platform environment key could then be used. This violated the no-silent-fallback-after-BYOK-failure rule.
+- Forward fix: src/lib/ai/user-ai-provider-service.ts now treats every existing BYOK row as authoritative. Only status active plus successful decryption resolves the user key; inactive/invalid rows fail closed. isProviderAvailable likewise reports those rows unavailable instead of advertising a platform fallback.
+- Commits on test: source a7e397a0d1c90c7933490609da62556686cf22ec; tests d1e618349bc1138eb8701d9b8cd9cfbf31a9209f. Exact-head CI for the latest head has not yet been confirmed.
+- Phase 2 remaining work: managed credential opt-in and entitlement enforcement; workspace/user ownership semantics; encryption key configuration and rotation; credential lifecycle audit; provider cost/usage/budget and rate-limit hard ceilings; request-path isolation tests for orchestrator and agent runtime; final review and exact-head verification.
+- Managed credential entitlement-to-plan mapping is not specified in issue #151 or the canonical plan matrix. Do not invent it. Managed platform credentials must remain fail-closed until an owner-approved entitlement mapping is recorded.
+- No merge, deployment, live provider call, credential test, email, payment or production operation was performed.
+
+---
+
 ## Latest governance and owner-provided local verification checkpoint — 2026-12-28
 
 - **GitHub documentation checkpoint before local evidence refresh:** `a5da576176f15261960ad158389f67cbb22caae3` on `test`; PR #160 remains open/unmerged against `develop` at `f76726d76528b5dda0e238c78be7c160a4aee679`. Issue #150 remains open. Recent rule updates were documentation-only; no application source changed.
