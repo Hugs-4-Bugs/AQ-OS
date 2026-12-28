@@ -764,6 +764,11 @@ No Phase N+1 work is permitted until every acceptance criterion for Phase N is m
 
 The owner-approved scope amendment is recorded in `docs/product/FINAL-EXECUTION-RULE.md` §8 and in Phase 1 issue #150. It is binding for the current Phase 1 pass.
 
+### Product delivery priority — client requirements before perfection
+
+Deliver the explicit, approved client/user requirements as a secure, reliable and fully functional product at the current operating scale. Do not delay delivery for speculative scaling, theoretical optimization, cosmetic perfection, broad refactoring, or architecture without an observed current need or approved requirement. Prefer the smallest maintainable change that fully meets the requirement and its acceptance criteria. This priority NEVER waives requested functionality, authorization, tenant isolation, privacy, data integrity, regression tests, or required verification. Revisit scale engineering only when measured usage, an actual bottleneck, or an explicit owner-approved requirement justifies it.
+
+
 - Phase 1 must deliver functional, secure operation at the product's current scale. Horizontal scaling is not a current Phase 1 prerequisite.
 - Retain tenant/resource authorization, personal/workspace privacy boundaries, single-instance transactional audit integrity, immutable-owner/last-owner protection, invitation lifecycle correctness and two-account acceptance, supported-database migration/data preservation, sandbox/test-mode payment verification where authorized, regression tests, independent review and exact-head CI.
 - Defer PostgreSQL-specific migration/concurrency proof, cross-process/multi-instance audit sequencing, and horizontal-scaling/load proof to a later scale/readiness pass. Record them as `DEFERRED BY OWNER — SCALE READINESS`; never report them as passed or implemented.
