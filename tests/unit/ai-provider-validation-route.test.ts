@@ -76,7 +76,7 @@ describe('POST /api/integrations/ai-providers/validate', () => {
     vi.clearAllMocks();
     mockFindUnique.mockResolvedValue({ modelPreferences: JSON.stringify({ defaultModel: 'claude-sonnet-4-20250514' }) });
     mockMarkProviderValidated.mockResolvedValue(undefined);
-    mockResolveProviderApiKeyForValidation.mockResolvedValue({ apiKey: 'user-provider-secret', source: 'user' });
+    mockResolveProviderApiKeyForValidation.mockResolvedValue({ apiKey: 'user-provider-secret', source: 'user', credentialVersion: 'byok-version-1' });
     mockMarkProviderInvalid.mockResolvedValue(undefined);
     mockDiscoverModels.mockResolvedValue({
       provider: 'anthropic',
@@ -111,7 +111,7 @@ describe('POST /api/integrations/ai-providers/validate', () => {
       'provider_validation',
       { credential: 'user-provider-secret' },
     );
-    expect(mockMarkProviderValidated).toHaveBeenCalledWith({ userId: 'user-1', provider: 'anthropic' });
+    expect(mockMarkProviderValidated).toHaveBeenCalledWith({ userId: 'user-1', provider: 'anthropic', credentialVersion: 'byok-version-1' });
   });
 
   it('can explicitly validate a newly connected inactive BYOK credential', async () => {
