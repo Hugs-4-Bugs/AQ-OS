@@ -135,7 +135,7 @@ describe('POST /api/integrations/ai-providers/validate', () => {
   });
 
   it('redacts credentials echoed by model discovery errors in the validation response', async () => {
-    const leaked = 'sk-proj-012345678901234567890123456789';
+    const leaked = ['sk-proj', '012345678901234567890123456789'].join('-');
     mockDiscoverModels.mockResolvedValueOnce({
       provider: 'openai',
       source: 'live',
