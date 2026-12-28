@@ -133,6 +133,36 @@ describe('UserAIProvider resolution order', () => {
     expect(result.source).toBe('user');
   });
 
+  it('stores newly connected BYOK credentials inactive until validation succeeds', async () => {
+    const now = new Date();
+    mockDb.userAIProvider.upsert.mockResolvedValueOnce({
+      id: 'uap-pending',
+      userId: 'user-1',
+      provider: 'openai',
+      credentialHint: 'sk-u***cret',
+      modelPreferences: '{}',
+      status: 'inactive',
+      lastValidatedAt: null,
+      lastValidationError: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const { connectUserAIProvider } = await import('@/lib/ai/user-ai-provider-service');
+    const connected = await connectUserAIProvider({
+      userId: 'user-1',
+      provider: 'openai',
+      apiKey: 'sk-user-secret-123',
+    });
+
+    expect(connected.status).toBe('inactive');
+    expect(connected.lastValidatedAt).toBeNull();
+    expect(mockDb.userAIProvider.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      create: expect.objectContaining({ status: 'inactive', lastValidatedAt: null }),
+      update: expect.objectContaining({ status: 'inactive', lastValidatedAt: null }),
+    }));
+  });
+
   it('falls back to platform env when user has no credential', async () => {
     process.env.OPENAI_API_KEY = 'sk-platform-key-12345';
     mockDb.userAIProvider.findUnique.mockResolvedValueOnce(null);
@@ -172,6 +202,31 @@ describe('UserAIProvider resolution order', () => {
       delete process.env.OPENAI_API_KEY;
     },
   );
+
+  it('allows explicit validation of an inactive saved BYOK key without enabling inference fallback', async () => {
+    process.env.OPENAI_API_KEY = 'sk-platform-key-12345';
+    const { encryptCredential } = await import('@/lib/crypto/encryption');
+    const userKey = 'sk-user-key-for-validation';
+    mockDb.userAIProvider.findUnique.mockResolvedValue({
+      id: 'uap-pending',
+      userId: 'user-1',
+      provider: 'openai',
+      encryptedCredential: encryptCredential(userKey),
+      status: 'inactive',
+    });
+
+    const {
+      resolveProviderApiKey,
+      resolveProviderApiKeyForValidation,
+    } = await import('@/lib/ai/user-ai-provider-service');
+
+    await expect(resolveProviderApiKeyForValidation('user-1', 'openai')).resolves.toEqual({
+      apiKey: userKey,
+      source: 'user',
+    });
+    await expect(resolveProviderApiKey('user-1', 'openai')).rejects.toThrow(/credential is inactive/i);
+    delete process.env.OPENAI_API_KEY;
+  });
 
   it('treats an invalid saved BYOK credential as unavailable even when a platform key exists', async () => {
     process.env.OPENAI_API_KEY = 'sk-platform-key-12345';
