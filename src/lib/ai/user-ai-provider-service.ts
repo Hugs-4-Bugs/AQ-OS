@@ -273,6 +273,8 @@ export async function resolveProviderApiKeyForValidation(userId: string, provide
 export async function resolveProviderApiKey(userId: string, provider: string): Promise<{
   apiKey: string;
   source: 'user' | 'platform';
+  /** Non-secret fingerprint used to prevent stale validation failures invalidating rotated keys. */
+  credentialVersion?: string;
 }> {
   // 1. User-connected credential
   const userRow = await db.userAIProvider.findUnique({
@@ -294,7 +296,11 @@ export async function resolveProviderApiKey(userId: string, provider: string): P
     try {
       const decrypted = decryptCredential(userRow.encryptedCredential);
       if (!decrypted) throw new Error('Decryption returned an empty credential');
-      return { apiKey: decrypted, source: 'user' };
+      return {
+        apiKey: decrypted,
+        source: 'user',
+        credentialVersion: createHash('sha256').update(userRow.encryptedCredential).digest('hex'),
+      };
     } catch {
       throw new Error(`Stored ${provider} credential cannot be decrypted. Reconnect this provider.`);
     }
@@ -406,16 +412,28 @@ export async function markProviderInvalid(params: {
   userId: string;
   provider: string;
   error: string;
+  credentialVersion?: string;
 }): Promise<void> {
   await db.$transaction(async (tx) => {
     const existing = await tx.userAIProvider.findUnique({
       where: { userId_provider: { userId: params.userId, provider: params.provider } },
-      select: { id: true, status: true },
+      select: { id: true, status: true, encryptedCredential: true },
     });
     if (!existing) return;
 
+    // An older provider call must not invalidate a credential that was
+    // replaced while that call was in flight.
+    if (params.credentialVersion) {
+      const currentVersion = createHash('sha256').update(existing.encryptedCredential).digest('hex');
+      if (currentVersion !== params.credentialVersion) return;
+    }
+
     const changed = await tx.userAIProvider.updateMany({
-      where: { userId: params.userId, provider: params.provider },
+      where: {
+        userId: params.userId,
+        provider: params.provider,
+        ...(params.credentialVersion ? { encryptedCredential: existing.encryptedCredential } : {}),
+      },
       data: {
         status: 'invalid',
         lastValidationError: sanitizeProviderDiagnostic(params.error),
