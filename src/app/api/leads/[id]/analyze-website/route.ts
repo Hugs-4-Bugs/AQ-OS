@@ -45,7 +45,7 @@ export async function POST(
     const completion = await executeAICompletion({
       messages: [
         {
-          role: 'assistant',
+          role: 'system',
           content: `You are an expert web analyst and UX/UI consultant specializing in analyzing business websites for digital transformation opportunities. Based on the website URL and business context provided, generate a comprehensive website analysis.
 
 Since you cannot directly view the website, use the URL structure, domain, business type, niche, and any known information to make educated assessments about the website's likely quality and areas for improvement.

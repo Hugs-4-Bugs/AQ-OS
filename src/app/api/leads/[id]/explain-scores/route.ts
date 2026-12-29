@@ -54,7 +54,7 @@ Recent Activities: ${lead.activities.length > 0 ? lead.activities.map(a => `${a.
     const completion = await executeAICompletion({
       messages: [
         {
-          role: 'assistant',
+          role: 'system',
           content: `You are a sales intelligence analyst. Explain WHY a lead has their specific scores based on their data. Be specific, data-driven, and actionable. Format your response in clear markdown with headers for each score area. Keep the analysis concise but insightful.`,
         },
         {
