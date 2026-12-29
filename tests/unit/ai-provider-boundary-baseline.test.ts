@@ -23,7 +23,6 @@ const REVIEWED_DIRECT_COMPLETION_BASELINE: Record<string, number> = {
   'src/lib/autonomous-outreach-engine.ts': 3,
   'src/lib/autonomous-outreach.ts': 1,
   'src/lib/calendar/calendar-service.ts': 1,
-  'src/lib/competitor-intelligence-service.ts': 12,
   'src/lib/lead-discovery-service.ts': 3,
   'src/lib/lead-enrichment-service.ts': 1,
   'src/lib/screenshot-service.ts': 1,
