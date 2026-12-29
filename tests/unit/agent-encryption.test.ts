@@ -20,6 +20,13 @@ const mockRecordAuditEvent = vi.hoisted(() => vi.fn().mockResolvedValue({
 }));
 
 const mockDb = {
+  userSettings: {
+    findUnique: vi.fn().mockResolvedValue({
+      aiExecutionMode: 'managed',
+      aiByokDefaultProvider: null,
+      aiByokDefaultModel: null,
+    }),
+  },
   userAIProvider: {
     upsert: vi.fn(),
     findUnique: vi.fn(),
@@ -124,6 +131,11 @@ describe('Encryption Service', () => {
 describe('UserAIProvider resolution order', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockDb.userSettings.findUnique.mockResolvedValue({
+      aiExecutionMode: 'managed',
+      aiByokDefaultProvider: null,
+      aiByokDefaultModel: null,
+    });
     // Reset env
     vi.resetModules();
   });
