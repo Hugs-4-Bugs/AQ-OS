@@ -38,6 +38,7 @@ import {
 } from 'lucide-react';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
 import { Badge } from '@/components/ui/badge';
+import { handleAiConsentError } from '@/lib/ai-consent-toast';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -366,6 +367,9 @@ export default function LeadDetailPanel({ lead, open, onClose }: LeadDetailPanel
       });
     },
     onError: (error: Error) => {
+      // Consent blocks are actionable — offer a one-click grant + retry
+      // instead of a dead-end error message.
+      if (handleAiConsentError(error, () => enrichMutation.mutate())) return;
       toast.error('Enrichment failed', { description: error.message });
     },
   });

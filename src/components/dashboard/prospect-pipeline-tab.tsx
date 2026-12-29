@@ -39,6 +39,7 @@ import { Separator } from '@/components/ui/separator';
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
 import type { Lead } from '@/lib/types';
+import { isAiConsentErrorMessage, grantAiProcessingConsent } from '@/lib/ai/consent-gate';
 import type {
   PipelineEmail,
   PipelineGaps,
@@ -279,9 +280,30 @@ export default function ProspectPipelineTab({ lead }: Props) {
             </div>
           )}
           {pipeline?.status === 'failed' && (
-            <p className="text-xs text-red-500 flex items-start gap-1.5">
-              <XCircle className="h-3.5 w-3.5 mt-0.5 shrink-0" /> {pipeline.error || 'Pipeline failed'}
-            </p>
+            <div className="space-y-2">
+              <p className="text-xs text-red-500 flex items-start gap-1.5">
+                <XCircle className="h-3.5 w-3.5 mt-0.5 shrink-0" /> {pipeline.error || 'Pipeline failed'}
+              </p>
+              {isAiConsentErrorMessage(pipeline.error) && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 gap-1.5 text-xs"
+                  disabled={starting}
+                  onClick={async () => {
+                    const granted = await grantAiProcessingConsent();
+                    if (granted.ok) {
+                      toast.success('AI processing consent granted. Re-running pipeline…');
+                      startPipeline();
+                    } else {
+                      toast.error('Could not grant consent', { description: granted.error });
+                    }
+                  }}
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" /> Grant AI consent & re-run
+                </Button>
+              )}
+            </div>
           )}
         </CardContent>
       </Card>
