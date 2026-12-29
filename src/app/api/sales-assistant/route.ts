@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import ZAI from 'z-ai-web-dev-sdk';
+import { executeAICompletion } from '@/lib/ai/ai-provider';
 import { withPermission } from '@/lib/auth-middleware';
 import { canUserAccessLead } from '@/lib/lead-resolution';
 import { detectMeetingIntent } from '@/lib/meeting-orchestration-service';
@@ -207,12 +207,10 @@ export async function POST(request: NextRequest) {
         ? lead.communications.map((c) => `  [${c.direction} via ${c.channel}] ${c.content.substring(0, 200)}`).join('\n')
         : 'No prior communications';
 
-      const zai = await ZAI.create();
-
-      const completion = await zai.chat.completions.create({
+      const completion = await executeAICompletion({
         messages: [
           {
-            role: 'assistant',
+            role: 'system',
             content: `You are an elite business proposal writer with deep expertise in B2B sales, digital transformation, and professional services. You craft compelling, data-driven proposals that convert prospects into clients.
 
 When given deal and business information, generate a professional business proposal in Markdown format with the following EXACT structure:
@@ -276,10 +274,9 @@ ${recentComms}
 Generate a complete, compelling proposal that this prospect can't ignore.`,
           },
         ],
-        thinking: { type: 'disabled' },
-      });
-
-      const proposalText = completion.choices?.[0]?.message?.content || '';
+      }, user.id, 'sales_assistant_proposal');
+      if (!completion.success) throw new Error(completion.error || 'AI proposal generation failed');
+      const proposalText = completion.content || '';
 
       if (!proposalText.trim()) {
         return NextResponse.json(
@@ -363,12 +360,10 @@ ${lead.deals.length > 0 ? `- Latest Deal: ${lead.deals[0].projectType} - ${lead.
       `\n\n${senderBlock}` +
       (personalContextBlock ? `\n\n${personalContextBlock}` : '');
 
-    const zai = await ZAI.create();
-
-    const completion = await zai.chat.completions.create({
+    const completion = await executeAICompletion({
       messages: [
         {
-          role: 'assistant',
+          role: 'system',
           content: systemPrompt,
         },
         {
@@ -376,10 +371,9 @@ ${lead.deals.length > 0 ? `- Latest Deal: ${lead.deals[0].projectType} - ${lead.
           content: `${leadContext ? `Context about this lead:\n${leadContext}\n\n` : ''}${context ? `Previous conversation:\n${context}\n\n` : ''}${isSalesCoach ? `Analyze this conversation/message from a prospect:\n` : `The prospect just sent this message:\n`}"${message}"\n\n${isSalesCoach ? 'Provide your full Sales Coach analysis.' : 'Help me respond and close this deal.'}`,
         },
       ],
-      thinking: { type: 'disabled' },
-    });
-
-    const responseText = completion.choices?.[0]?.message?.content || '';
+    }, user.id, isSalesCoach ? 'sales_assistant_coach' : 'sales_assistant_reply');
+    if (!completion.success) throw new Error(completion.error || 'Sales assistant AI request failed');
+    const responseText = completion.content || '';
 
     if (!responseText.trim()) {
       return NextResponse.json(
