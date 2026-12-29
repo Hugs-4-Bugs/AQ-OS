@@ -10,7 +10,7 @@ import { generateOutreach } from './ai/outreach-generator';
 import { checkCreditSufficiency, deductCredits } from './credit-service';
 import { sendNotification } from './notification-engine';
 import { sendEmail, type SendEmailParams } from './gmail-delivery-service';
-import ZAI from 'z-ai-web-dev-sdk';
+import { executeAICompletion } from './ai/ai-provider';
 
 // ===== TYPES =====
 
@@ -41,8 +41,8 @@ export interface CampaignProgress {
 
 // ===== INSTRUCTION PARSER =====
 
-async function parseInstruction(zai: ZAI, instruction: string): Promise<CampaignConfig> {
-  const response = await zai.chat.completions.create({
+async function parseInstruction(userId: string, instruction: string): Promise<CampaignConfig> {
+  const response = await executeAICompletion({
     messages: [
       {
         role: 'system',
@@ -65,10 +65,11 @@ Return JSON with these exact keys:
 Be concise and accurate.`,
       },
     ],
-    model: 'auto',
-  });
+    config: { provider: 'z-ai', model: 'auto' },
+  }, userId, 'autonomous_campaign_parse');
 
-  const content = response.choices?.[0]?.message?.content || '';
+  if (!response.success) throw new Error(response.error || 'Campaign instruction parsing failed');
+  const content = response.content || '';
   let cleaned = content.trim();
   if (cleaned.startsWith('```')) {
     cleaned = cleaned.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '');
@@ -171,8 +172,7 @@ async function processCampaignAsync(
       data: { status: 'parsing' },
     });
 
-    const zai = await ZAI.create();
-    const config = await parseInstruction(zai, instruction);
+    const config = await parseInstruction(userId, instruction);
 
     await db.acquisitionCampaign.update({
       where: { id: campaignId },
