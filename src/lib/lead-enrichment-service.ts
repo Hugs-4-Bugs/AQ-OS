@@ -12,6 +12,7 @@ import { deductCredits, CREDIT_COSTS } from '@/lib/credit-service';
 import { logAuditEvent } from '@/lib/lead-audit';
 import { canUserAccessLead } from '@/lib/lead-resolution';
 import { getActiveWorkspaceIdForUser } from '@/lib/workspace-context';
+import { executeAICompletion } from '@/lib/ai/ai-provider';
 import ZAI from 'z-ai-web-dev-sdk';
 
 // ===== TYPES =====
@@ -176,7 +177,7 @@ export async function enrichLead(leadId: string, userId: string): Promise<Enrich
     // Step 3: LLM extraction
     // userId + leadId threaded through for AI audit + usage recording
     // (DPDP gap #5 fix — previously bypassed executeAICompletion's audit trail).
-    const enrichmentData = await extractEnrichmentData(zai, lead, searchSnippet, websiteContent, userId, leadId);
+    const enrichmentData = await extractEnrichmentData(lead, searchSnippet, websiteContent, userId, leadId);
 
     if (!enrichmentData) {
       return { success: false, leadId, fieldsUpdated: [], error: 'LLM extraction returned no data' };
@@ -266,7 +267,6 @@ function buildEnrichmentQuery(lead: {
 }
 
 async function extractEnrichmentData(
-  zai: ZAI,
   lead: {
     businessName: string;
     ownerName?: string | null;
@@ -332,55 +332,54 @@ Available fields:
 
 Return ONLY the JSON object. No explanation, no markdown. Empty object {} if no new data found.`;
 
+  let aiProvider = 'unknown';
+  let aiModel = 'unknown';
+  let aiLatencyMs = 0;
+  let tokensUsed = 0;
+
   try {
-    const aiCallStart = Date.now();
-    const response = await zai.chat.completions.create({
+    const completion = await executeAICompletion({
       messages: [
         { role: 'system', content: 'You are a precise data extraction assistant. Return only valid JSON. No markdown, no explanations.' },
         { role: 'user', content: prompt },
       ],
-      model: 'auto',
-    });
+      config: { temperature: 0.2 },
+    }, userId, 'lead_enrichment_extraction');
 
-    const aiLatencyMs = Date.now() - aiCallStart;
-    const content = response.choices?.[0]?.message?.content || '{}';
-    const tokensUsed = response.usage?.total_tokens || Math.ceil(content.length / 4);
+    aiProvider = completion.provider;
+    aiModel = completion.model;
+    aiLatencyMs = completion.latencyMs;
+    tokensUsed = completion.tokensUsed;
 
-    // Phase 8 DPDP gap #5 fix: audit + usage recording
-    // Records UsageTracking + AiCostRecord + AuditLog (metadata only,
-    // NEVER the prompt content which contains lead PII).
+    if (!completion.success) {
+      throw new Error(completion.error || 'AI lead enrichment extraction failed');
+    }
+
+    const content = completion.content || '{}';
+
+    // Central execution persists actual provider/model/token/latency and
+    // credential source per attempt. Keep only the feature-level metadata
+    // audit here; do not fabricate an arbitrary provider's USD price.
     try {
       const { db } = await import('@/lib/db');
-      await Promise.all([
-        db.aiCostRecord.create({
-          data: {
-            userId,
+      await db.auditLog.create({
+        data: {
+          userId,
+          action: 'ai_call',
+          resource: 'lead',
+          resourceId: leadId,
+          details: JSON.stringify({
+            provider: aiProvider,
+            model: aiModel,
             feature: 'lead_enrichment',
-            model: 'z-ai-auto',
-            inputTokens: Math.ceil(prompt.length / 4),
-            outputTokens: tokensUsed,
-            costUsd: (tokensUsed / 1000) * 0.002,
-          },
-        }).catch(() => {/* best-effort */}),
-        db.auditLog.create({
-          data: {
-            userId,
-            action: 'ai_call',
-            resource: 'lead',
-            resourceId: leadId,
-            details: JSON.stringify({
-              provider: 'z-ai',
-              model: 'z-ai-auto',
-              feature: 'lead_enrichment',
-              latencyMs: aiLatencyMs,
-              tokensUsed,
-              success: true,
-              routedVia: 'lead-enrichment-service-direct',
-            }),
-            severity: 'low',
-          },
-        }).catch(() => {/* best-effort */}),
-      ]);
+            latencyMs: aiLatencyMs,
+            tokensUsed,
+            success: true,
+            routedVia: 'executeAICompletion',
+          }),
+          severity: 'low',
+        },
+      }).catch(() => {/* best-effort */});
     } catch (auditErr) {
       console.warn('[EnrichmentService] AI audit logging failed (non-fatal):', auditErr instanceof Error ? auditErr.message : auditErr);
     }
@@ -435,12 +434,14 @@ Return ONLY the JSON object. No explanation, no markdown. Empty object {} if no 
           resource: 'lead',
           resourceId: leadId,
           details: JSON.stringify({
-            provider: 'z-ai',
-            model: 'z-ai-auto',
+            provider: aiProvider,
+            model: aiModel,
             feature: 'lead_enrichment',
+            latencyMs: aiLatencyMs,
+            tokensUsed,
             success: false,
             error: error instanceof Error ? error.message.slice(0, 200) : 'unknown',
-            routedVia: 'lead-enrichment-service-direct',
+            routedVia: 'executeAICompletion',
           }),
           severity: 'medium',
         },

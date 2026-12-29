@@ -235,7 +235,7 @@ export async function retrieveRelevantChunks(
     await assertLeadOwnedByUser(options.userId, options.leadId);
 
     // Generate query embedding
-    const queryVector = await generateEmbedding(query);
+    const queryVector = await generateEmbedding(query, options.userId);
 
     if (queryVector.every((v) => v === 0)) {
       console.warn('[RAG] Query embedding is zero vector');
@@ -355,7 +355,7 @@ export async function ingestFromText(
   // Generate embedding for the full document
   let embedding: number[] = [];
   try {
-    embedding = await generateEmbedding(text.slice(0, 2000));
+    embedding = await generateEmbedding(text.slice(0, 2000), userId);
   } catch {
     console.warn('[RAG] Failed to generate embedding for text ingest');
   }

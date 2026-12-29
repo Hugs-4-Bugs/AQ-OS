@@ -223,6 +223,7 @@ function flattenObject(obj: Record<string, unknown>, prefix = ''): string {
 export async function chunkAndIndex(
   content: string,
   documentId: string,
+  userId: string,
   metadata?: Record<string, unknown>
 ): Promise<{
   chunks: DocumentChunk[];
@@ -232,7 +233,7 @@ export async function chunkAndIndex(
   const chunks = chunkDocument(content, documentId, { metadata });
 
   // Generate document-level embedding
-  const documentEmbedding = await generateEmbedding(content.substring(0, 2000));
+  const documentEmbedding = await generateEmbedding(content.substring(0, 2000), userId);
 
   // Generate embeddings for each chunk (in batches of 5)
   const batchSize = 5;
@@ -241,7 +242,7 @@ export async function chunkAndIndex(
 
     await Promise.all(
       batch.map(async (chunk) => {
-        chunk.embedding = await generateEmbedding(chunk.content.substring(0, 1000));
+        chunk.embedding = await generateEmbedding(chunk.content.substring(0, 1000), userId);
         return chunk;
       })
     );
@@ -310,7 +311,7 @@ export async function ingestFile(params: {
 
     // Chunk and index
     const fileId = `file_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
-    const { chunks, documentEmbedding } = await chunkAndIndex(textContent, fileId, metadata);
+    const { chunks, documentEmbedding } = await chunkAndIndex(textContent, fileId, userId, metadata);
 
     // Store in database
     const fileContext = await db.fileContext.create({
