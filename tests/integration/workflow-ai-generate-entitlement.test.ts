@@ -25,6 +25,22 @@ vi.mock('@/lib/credit-service', () => ({
   refundCredits: vi.fn().mockResolvedValue({ success: true }),
 }));
 
+// ── AI boundary fixture: explicit consent + managed test gateway ──
+vi.mock('@/lib/compliance/consent-enforcement', () => ({
+  hasConsent: vi.fn().mockResolvedValue(true),
+}));
+
+vi.mock('@/lib/ai/zai-gateway-config', () => ({
+  readZaiGatewayConfigStatus: vi.fn(() => ({
+    resolved: true,
+    path: '.z-ai-config.test',
+    hasBaseUrl: true,
+    hasApiKey: true,
+    hasToken: true,
+    reason: null,
+  })),
+}));
+
 // ── Mock Z-AI SDK (no real AI usage) ─────────────────────────────
 vi.mock('z-ai-web-dev-sdk', () => ({
   default: {
@@ -67,7 +83,16 @@ vi.mock('@/lib/billing-audit', () => ({
 }));
 
 vi.mock('@/lib/db', () => ({
-  db: {},
+  db: {
+    userSettings: {
+      findUnique: vi.fn().mockResolvedValue({
+        aiExecutionMode: 'managed',
+        aiByokDefaultProvider: null,
+        aiByokDefaultModel: null,
+      }),
+    },
+    usageTracking: { upsert: vi.fn().mockResolvedValue({}) },
+  },
 }));
 
 import { POST } from '@/app/api/workflows/ai-generate/route';

@@ -41,6 +41,15 @@ const mocks = vi.hoisted(() => {
       telegramConfig: { findFirst: vi.fn() },
       whatsappConfig: { findFirst: vi.fn() },
       dataExport: { create: vi.fn() },
+      userSettings: {
+        findUnique: vi.fn(async () => ({
+          aiExecutionMode: 'managed',
+          aiByokDefaultProvider: null,
+          aiByokDefaultModel: null,
+        })),
+      },
+      userAIProvider: { findUnique: vi.fn().mockResolvedValue(null) },
+      usageTracking: { upsert: vi.fn().mockResolvedValue({}) },
     },
     sendEmail: vi.fn(),
     resolveLeadForExecution: vi.fn(),
@@ -104,6 +113,19 @@ vi.mock('@/lib/workflow-credits', () => ({
 }));
 vi.mock('@/lib/credit-service', () => ({
   deductCredits: vi.fn(async () => ({ success: true, balance: 100 })),
+}));
+vi.mock('@/lib/compliance/consent-enforcement', () => ({
+  hasConsent: vi.fn(async () => true),
+}));
+vi.mock('@/lib/ai/zai-gateway-config', () => ({
+  readZaiGatewayConfigStatus: vi.fn(() => ({
+    resolved: true,
+    path: '.z-ai-config.test',
+    hasBaseUrl: true,
+    hasApiKey: true,
+    hasToken: true,
+    reason: null,
+  })),
 }));
 vi.mock('@/lib/billing-audit', () => ({ logEntitlementEvent: vi.fn(async () => {}) }));
 vi.mock('z-ai-web-dev-sdk', () => ({
