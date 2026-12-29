@@ -1991,7 +1991,6 @@ async function generateSubLocalities(
           },
       ]);
 
-    const content = response.choices?.[0]?.message?.content || '[]';
     let cleaned = content.trim();
     if (cleaned.startsWith('```')) {
       cleaned = cleaned.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '');
@@ -2525,8 +2524,6 @@ Maximum ${maxLeads} results.`;
           { role: 'system', content: 'You are a precise data extraction assistant. Return only valid JSON arrays. No markdown, no explanations.' },
           { role: 'user', content: prompt },
       ]);
-
-    const content = response.choices?.[0]?.message?.content || '[]';
 
     // Parse the LLM response - handle potential markdown wrapping
     let cleaned = content.trim();
