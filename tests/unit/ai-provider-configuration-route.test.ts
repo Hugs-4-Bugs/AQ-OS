@@ -120,6 +120,11 @@ describe('GET /api/integrations/ai-providers availability projection', () => {
 
 
 describe('POST /api/integrations/ai-providers routing preferences', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    state.updateUserAIRoutingPreferences.mockImplementation(async (input) => input);
+  });
+
   it('persists an explicitly selected BYOK provider through the authenticated user scope', async () => {
     const response = await POST(request('POST', {
       action: 'update-routing-preferences',
