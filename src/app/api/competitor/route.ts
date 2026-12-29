@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { withDualAuthPermission } from '@/lib/auth-middleware';
 import { checkPlanEntitlement } from '@/lib/entitlement-middleware';
+import { executeAICompletion } from '@/lib/ai/ai-provider';
 
 // GET /api/competitor — list all competitor analyses
 export async function GET(request: NextRequest) {
@@ -47,9 +48,6 @@ export async function POST(request: NextRequest) {
       let analysisResult: Record<string, unknown>;
 
       try {
-        const zai = await import('z-ai-web-dev-sdk');
-        const client = await zai.default.create();
-
         const prompt = `You are a competitive intelligence analyst. Analyze the competitor and provide structured insights.
 
 Competitor: ${competitorName}
@@ -74,7 +72,7 @@ Provide a comprehensive competitor analysis in the following JSON format:
 
 Be specific and actionable. Return ONLY valid JSON, no markdown.`;
 
-        const response = await client.chat.completions.create({
+        const response = await executeAICompletion({
           messages: [
             {
               role: 'system',
@@ -82,9 +80,10 @@ Be specific and actionable. Return ONLY valid JSON, no markdown.`;
             },
             { role: 'user', content: prompt },
           ],
-        });
+        }, user.id, 'competitor_analysis', { });
 
-        const content = response.choices?.[0]?.message?.content || '';
+        if (!response.success) throw new Error(response.error || 'AI competitor analysis failed');
+        const content = response.content || '';
         // Try to parse JSON from the response
         const jsonMatch = content.match(/\{[\s\S]*\}/);
         if (jsonMatch) {
