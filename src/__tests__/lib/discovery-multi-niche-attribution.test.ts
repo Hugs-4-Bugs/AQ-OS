@@ -26,11 +26,15 @@ vi.hoisted(() => {
 vi.mock('z-ai-web-dev-sdk', () => ({
   default: { create: vi.fn() },
 }));
+vi.mock('@/lib/ai/ai-provider', () => ({
+  executeAICompletion: mockExecuteAICompletion,
+}));
 
 const dbState = vi.hoisted(() => ({
   jobs: [] as Array<Record<string, unknown> & { id: string }>,
   leads: [] as Array<Record<string, unknown> & { id: string }>,
 }));
+const mockExecuteAICompletion = vi.hoisted(() => vi.fn());
 
 vi.mock('@/lib/db', () => ({
   db: {
@@ -177,6 +181,24 @@ async function runJob(
   if (seed) seed();
   const zai = makeZai(scenario) as unknown as ZAI;
   vi.mocked(ZAI.create).mockResolvedValue(zai);
+  mockExecuteAICompletion.mockImplementation(async (
+    request: { messages: Array<{ role: string; content: string }> },
+    userId: string,
+    action: string
+  ) => {
+    expect(userId).toBe('user-1');
+    expect(action).toMatch(/^lead_discovery_/);
+    const response = await zai.chat.completions.create({ messages: request.messages });
+    return {
+      success: true,
+      content: response.choices?.[0]?.message?.content || '',
+      provider: 'z-ai',
+      model: 'test-model',
+      tokensUsed: 10,
+      latencyMs: 1,
+      retries: 0,
+    };
+  });
 
   // startDiscoveryJob fires the background processing itself — await the
   // REAL flow by polling the job row to a terminal state (no manual
@@ -195,6 +217,7 @@ async function runJob(
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockExecuteAICompletion.mockReset();
   dbState.jobs.length = 0;
   dbState.leads.length = 0;
 });
