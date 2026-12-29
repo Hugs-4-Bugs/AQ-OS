@@ -714,6 +714,7 @@ export async function executeAICompletion(
     provider: requestedProvider || DEFAULT_CONFIG.provider,
   };
   let requestCredential = options.credential;
+  let requestCredentialSource: AIUsageCredentialSource = options.credentialSource || 'unknown';
 
   // ── Phase 7 — Consent enforcement for AI processing ────────────
   // Check the initiating user's ai_processing consent before sending
@@ -785,7 +786,6 @@ export async function executeAICompletion(
 
   const runtimeConfig: ProviderRuntimeConfig = { ...config, credential: requestCredential };
   const invocationId = randomUUID();
-  let requestCredentialSource: AIUsageCredentialSource = options.credentialSource || 'unknown';
 
   // ── Phase 26 v2 — provider routing (strict) ──
   // When a provider is EXPLICITLY configured, it is the ONLY provider
