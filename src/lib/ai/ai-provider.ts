@@ -747,7 +747,7 @@ export async function executeAICompletion(
       tokensUsed: 0,
       latencyMs: 0,
       retries: 0,
-      error: `AI processing consent check failed: ${consentErr instanceof Error ? consentErr.message : 'unknown error'}`,
+      error: `AI processing consent check failed: ${sanitizeProviderDiagnostic(consentErr instanceof Error ? consentErr.message : 'unknown error')}`,
     };
   }
 
