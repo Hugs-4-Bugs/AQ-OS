@@ -17,6 +17,7 @@ const SOURCE_ROOT = path.join(REPOSITORY_ROOT, 'src');
 
 // Keep aligned with ACQUISITIONOS_CURRENT_STATE.md and the Phase 2 ledger.
 const REVIEWED_DIRECT_COMPLETION_BASELINE: Record<string, number> = {
+  'src/app/api/autonomous/campaign/parse/route.ts': 1,
   'src/app/api/calendar/ai-book/route.ts': 1,
   'src/app/api/discovery/parse-intent/route.ts': 1,
   'src/app/api/leads/[id]/analyze-website/route.ts': 1,
