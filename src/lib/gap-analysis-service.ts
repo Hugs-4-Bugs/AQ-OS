@@ -21,7 +21,7 @@
 // - Auto-trigger outreach for leads with engagement gaps
 // ═══════════════════════════════════════════════════════════════════
 
-import ZAI from 'z-ai-web-dev-sdk';
+import { executeAICompletion } from '@/lib/ai/ai-provider';
 import { db } from '@/lib/db';
 import { getActiveWorkspaceIdForUser } from '@/lib/workspace-context';
 import { deductCredits, refundCredits } from '@/lib/credit-service';
@@ -789,7 +789,8 @@ function analyzeTechnologyGaps(ctx: LeadContext): GapItem[] {
  */
 async function performAIDeepAnalysis(
   ctx: LeadContext,
-  ruleBasedGaps: GapItem[]
+  ruleBasedGaps: GapItem[],
+  userId: string
 ): Promise<{
   aiGaps: GapItem[];
   recommendations: GapRecommendation[];
@@ -860,9 +861,7 @@ Be specific and actionable. Focus on gaps that directly impact conversion probab
 Return ONLY the JSON object. No markdown, no explanations.`;
 
   try {
-    const zai = await ZAI.create();
-
-    const response = await zai.chat.completions.create({
+    const response = await executeAICompletion({
       messages: [
         {
           role: 'system',
@@ -870,10 +869,14 @@ Return ONLY the JSON object. No markdown, no explanations.`;
         },
         { role: 'user', content: prompt },
       ],
-      thinking: { type: 'disabled' },
-    });
+      config: { temperature: 0.2, maxTokens: 3000 },
+    }, userId, 'lead_gap_analysis');
 
-    const content = response.choices?.[0]?.message?.content || '{}';
+    if (!response.success) {
+      throw new Error(response.error || 'AI lead gap analysis failed');
+    }
+
+    const content = response.content || '{}';
 
     const parsed = safeParseJSON<{
       additionalGaps?: Array<{
@@ -1227,7 +1230,7 @@ export async function analyzeLeadGaps(
     }
 
     // Step 5: AI deep analysis
-    const aiResult = await performAIDeepAnalysis(ctx, allRuleBasedGaps);
+    const aiResult = await performAIDeepAnalysis(ctx, allRuleBasedGaps, userId);
 
     // Step 6: Merge and calculate
     const allGaps = [...allRuleBasedGaps, ...aiResult.aiGaps];
