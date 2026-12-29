@@ -19,6 +19,7 @@ const mockRecordAuditEvent = vi.hoisted(() => vi.fn().mockResolvedValue({
   eventHash: 'test-hash',
 }));
 const mockExecuteAICompletion = vi.hoisted(() => vi.fn());
+const mockResolveDefaultAIProvider = vi.hoisted(() => vi.fn());
 
 const mockDb = {
   userSettings: {
@@ -642,7 +643,12 @@ describe('Agent runtime account-level provider inheritance', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.resetModules();
-    vi.doUnmock('@/lib/ai/user-ai-provider-service');
+    vi.doMock('@/lib/ai/user-ai-provider-service', () => ({
+      resolveDefaultAIProvider: mockResolveDefaultAIProvider,
+      resolveProviderApiKey: vi.fn(),
+      markProviderInvalid: vi.fn(),
+    }));
+    mockResolveDefaultAIProvider.mockReset();
 
     mockDb.userSettings.findUnique.mockResolvedValue({
       aiExecutionMode: 'managed',
@@ -707,16 +713,12 @@ describe('Agent runtime account-level provider inheritance', () => {
       aiByokDefaultProvider: 'openai',
       aiByokDefaultModel: 'gpt-4o-mini',
     });
-    mockDb.userAIProvider.findUnique.mockImplementation(async (args: {
-      where: { userId_provider: { userId: string; provider: string } };
-    }) => {
-      const lookup = args.where.userId_provider;
-      if (lookup.userId !== 'user-1' || lookup.provider !== 'openai') return null;
-      return {
-        status: 'active',
-        encryptedCredential: encryptCredential(personalKey),
-        modelPreferences: JSON.stringify({ defaultModel: 'gpt-4o-mini' }),
-      };
+    mockResolveDefaultAIProvider.mockResolvedValue({
+      provider: 'openai',
+      model: 'gpt-4o-mini',
+      credential: personalKey,
+      credentialVersion: 'test-credential-version',
+      source: 'user',
     });
 
     const { runAgent } = await import('@/lib/ai/agent-runtime');
@@ -726,9 +728,7 @@ describe('Agent runtime account-level provider inheritance', () => {
       triggerSource: 'manual',
     });
 
-    expect(mockDb.userAIProvider.findUnique).toHaveBeenCalledWith(expect.objectContaining({
-      where: { userId_provider: { userId: 'user-1', provider: 'openai' } },
-    }));
+    expect(mockResolveDefaultAIProvider).toHaveBeenCalledWith('user-1');
     expect(result.status, result.error || 'Agent runtime failed without an error message').toBe('completed');
     expect(result.finalAnswer).toBe('execution complete');
     expect(mockExecuteAICompletion).toHaveBeenCalledWith(
@@ -764,7 +764,7 @@ describe('Agent runtime account-level provider inheritance', () => {
     });
 
     expect(result.status).toBe('completed');
-    expect(mockDb.userSettings.findUnique).not.toHaveBeenCalled();
+    expect(mockResolveDefaultAIProvider).not.toHaveBeenCalled();
     expect(mockExecuteAICompletion).toHaveBeenCalledWith(
       expect.objectContaining({
         config: expect.objectContaining({

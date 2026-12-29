@@ -159,6 +159,10 @@ function makeZai(scenario: SdkScenario) {
   };
 }
 
+function configureDiscoveryAI(zai: ZAI) {
+  configureDiscoveryAI(zai);;
+}
+
 const okSearch = (n = 3) =>
   Array.from({ length: n }, (_, i) => ({
     url: `https://directory.example/list-${i}`,
@@ -616,6 +620,7 @@ describe('cross-run deduplication', () => {
     const started = await startDiscoveryJob('user-1', params, undefined);
     const zai = makeZai(scenario) as unknown as ZAI;
     vi.mocked(ZAI.create).mockResolvedValue(zai);
+    configureDiscoveryAI(zai);
     await processDiscoveryJob(started.jobId, 'user-1', params, undefined);
 
     expect(dbState.leads.filter((l) => l.businessName === 'Once Only Clinic')).toHaveLength(1);
