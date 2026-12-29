@@ -718,4 +718,24 @@ describe('Account-level default AI routing', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
   });
+  it('redacts provider credentials from consent-check failures', async () => {
+    mockHasConsent.mockRejectedValueOnce(
+      new Error('Consent backend failed for Authorization: Bearer sk-proj-1234567890abcdef')
+    );
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const result = await executeAICompletion(
+      { messages, config: { provider: 'openai', retries: 0 } },
+      'consent-error-user',
+      'consent-error-redaction'
+    );
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('AI processing consent check failed');
+    expect(result.error).toContain('Bearer [REDACTED]');
+    expect(result.error).not.toContain('sk-proj-1234567890abcdef');
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+
 });
