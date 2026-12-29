@@ -482,6 +482,79 @@ describe('Account-level default AI routing', () => {
     fetchSpy.mockRestore();
   });
 
+
+
+  it('does not use a platform environment key for an explicit slot when the account is in BYOK mode', async () => {
+    mockUserSettingsFindUnique.mockResolvedValue({
+      aiExecutionMode: 'byok',
+      aiByokDefaultProvider: 'openai',
+      aiByokDefaultModel: 'gpt-test-model',
+    });
+    mockUserProviderFindUnique.mockResolvedValue(null);
+    setEnv('ANTHROPIC_API_KEY', 'platform-managed-anthropic-key');
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const result = await executeAICompletion({
+      messages,
+      config: { provider: 'anthropic', model: 'claude-test-model', retries: 0 },
+    }, 'personal-user', 'explicit-parallel-anthropic-slot');
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('BYOK mode is active');
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(process.env.ANTHROPIC_API_KEY).toBe('platform-managed-anthropic-key');
+    fetchSpy.mockRestore();
+  });
+
+  it('isolates concurrent provider-omitted calls by each account default in BYOK mode', async () => {
+    const keyA = 'account-A-personal-gemini-key';
+    const keyB = 'account-B-personal-gemini-key';
+    mockUserSettingsFindUnique.mockImplementation(async () => ({
+      aiExecutionMode: 'byok',
+      aiByokDefaultProvider: 'gemini',
+      aiByokDefaultModel: 'gemini-test-model',
+    }));
+    mockUserProviderFindUnique.mockImplementation(async (args: {
+      where: { userId_provider: { userId: string; provider: string } };
+    }) => {
+      const userId = args.where.userId_provider.userId;
+      const key = userId === 'account-A' ? keyA : userId === 'account-B' ? keyB : null;
+      return key ? {
+        status: 'active',
+        encryptedCredential: encryptCredential(key),
+        modelPreferences: '{}',
+      } : null;
+    });
+
+    const observedKeys: string[] = [];
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const headers = init?.headers as Record<string, string>;
+      observedKeys.push(headers['x-goog-api-key']);
+      await new Promise(resolve => setTimeout(resolve, 10));
+      return {
+        ok: true,
+        json: async () => ({
+          candidates: [{ content: { parts: [{ text: 'isolated account default' }] } }],
+          usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1 },
+          modelVersion: 'gemini-test-model',
+        }),
+      } as Response;
+    });
+
+    const [a, b] = await Promise.all([
+      executeAICompletion({ messages, config: { retries: 0 } }, 'account-A', 'parallel-account-default'),
+      executeAICompletion({ messages, config: { retries: 0 } }, 'account-B', 'parallel-account-default'),
+    ]);
+
+    expect(a.success, a.error).toBe(true);
+    expect(b.success, b.error).toBe(true);
+    expect(a.provider).toBe('gemini');
+    expect(b.provider).toBe('gemini');
+    expect(observedKeys.sort()).toEqual([keyA, keyB].sort());
+    expect(process.env.GEMINI_API_KEY).toBeUndefined();
+    fetchSpy.mockRestore();
+  });
+
   it('fails closed when the selected personal key is inactive', async () => {
     mockUserSettingsFindUnique.mockResolvedValue({
       aiExecutionMode: 'byok',

@@ -312,8 +312,20 @@ export async function resolveProviderApiKey(userId: string, provider: string): P
     }
   }
 
-  // 2. Platform-provided credential (only when no BYOK row exists).
+  // 2. Personal-key mode never silently pays with a platform environment
+  // credential for an explicitly selected slot.
+  const routingPreferences = await getUserAIRoutingPreferences(userId);
   const envKey = PROVIDER_ENV_KEYS[provider];
+  if (routingPreferences.mode === 'byok') {
+    throw new ExplicitProviderUnavailableError(
+      provider,
+      'BYOK mode is active, but no active personal ' + provider +
+        ' key is connected. Connect and validate your key in Account Settings, or deliberately switch back to AcquisitionOS-managed AI.',
+    );
+  }
+
+  // 3. Platform-managed credential is permitted only in managed mode.
+
   if (envKey) {
     const envValue = process.env[envKey];
     if (envValue && envValue.trim().length > 0) {
@@ -351,6 +363,10 @@ export async function isProviderAvailable(userId: string, provider: string): Pro
     return userRow.status === 'active' && canDecrypt(userRow.encryptedCredential)
       ? { available: true, source: 'user' }
       : { available: false, source: 'none' };
+  }
+  const routingPreferences = await getUserAIRoutingPreferences(userId);
+  if (routingPreferences.mode === 'byok') {
+    return { available: false, source: 'none' };
   }
   const envKey = PROVIDER_ENV_KEYS[provider];
   if (envKey && process.env[envKey] && process.env[envKey]!.trim().length > 0) {
