@@ -9,7 +9,7 @@ import { withAuth } from '@/lib/auth-middleware';
 import { withApiLogging } from '@/lib/observability/api-logger';
 import { db } from '@/lib/db';
 import { getValidCalendarAccessToken } from '@/lib/google-oauth';
-import ZAI from 'z-ai-web-dev-sdk';
+import { executeAICompletion } from '@/lib/ai/ai-provider';
 
 interface AiBookRequest {
   leadId: string;
@@ -129,9 +129,7 @@ ${lead.leadAnalysis && lead.leadAnalysis[0] ? `- Best Contact Time (AI): ${lead.
         : '';
 
       // Use AI to pick the best time
-      const zai = await ZAI.create();
-
-      const completion = await zai.chat.completions.create({
+      const completion = await executeAICompletion({
         messages: [
           {
             role: 'system',
@@ -165,10 +163,9 @@ Return ONLY valid JSON, no other text.`,
             content: `${leadContext}\n\n${busyContext}\n\n${eventsContext}\n\nMeeting duration: ${durationMinutes} minutes\nMeeting type: ${meetingType}\n\nPick the best time for this meeting.`,
           },
         ],
-        thinking: { type: 'disabled' },
-      });
-
-      const aiResponse = completion.choices?.[0]?.message?.content || '';
+      }, user.id, 'calendar_ai_booking');
+      if (!completion.success) throw new Error(completion.error || 'AI meeting-time selection failed');
+      const aiResponse = completion.content || '';
 
       let aiSuggestion: {
         suggestedStart: string;

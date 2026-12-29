@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
 import { canUserAccessLead } from '@/lib/lead-resolution';
-import ZAI from 'z-ai-web-dev-sdk';
+import { executeAICompletion } from '@/lib/ai/ai-provider';
 
 // GET /api/leads/[id]/deals - Get deals for a lead
 export async function GET(
@@ -85,7 +85,7 @@ export async function POST(
     }
 
     // Use LLM to generate professional proposal content
-    const zai = await ZAI.create();
+    // Resolve the authenticated user's provider and credential for this proposal.
 
     const leadContext = `
 Business Name: ${lead.businessName}
@@ -103,10 +103,10 @@ Recent Communications: ${lead.communications.length > 0 ? lead.communications.ma
     const implementationTimeline = body.implementationTimeline || '4-8 weeks';
     const maintenancePlan = body.maintenancePlan || 'Monthly maintenance package';
 
-    const completion = await zai.chat.completions.create({
+    const completion = await executeAICompletion({
       messages: [
         {
-          role: 'assistant',
+          role: 'system',
           content: `You are a professional business proposal writer. Generate a compelling, detailed proposal for a digital transformation project. The proposal should:
 - Be specific to the client's business and industry
 - Reference their identified digital weaknesses
@@ -131,10 +131,9 @@ Lead Details:
 ${leadContext}`,
         },
       ],
-      thinking: { type: 'disabled' },
-    });
-
-    const proposalContent = completion.choices?.[0]?.message?.content || '';
+    }, user.id, 'lead_proposal_generation');
+    if (!completion.success) throw new Error(completion.error || 'AI proposal generation failed');
+    const proposalContent = completion.content || '';
 
     // Create the deal
     const deal = await db.deal.create({
