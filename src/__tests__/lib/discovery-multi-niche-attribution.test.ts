@@ -609,11 +609,17 @@ describe('cross-run deduplication', () => {
     expect(first.leads).toHaveLength(1);
 
     // Second run: fresh job, SAME database (leads persist between runs).
-    const started = await startDiscoveryJob('user-1', params, undefined);
+    // Install the synthetic provider before startDiscoveryJob: starting the
+    // job launches its processor asynchronously, so manually calling the
+    // processor again would race the same job and invalidate this assertion.
     const zai = makeZai(scenario);
     vi.mocked(ZAI.create).mockResolvedValue(zai as unknown as ZAI);
     configureDiscoveryAI(zai);
-    await processDiscoveryJob(started.jobId, 'user-1', params, undefined);
+    const started = await startDiscoveryJob('user-1', params, undefined);
+    await vi.waitFor(() => {
+      const current = dbState.jobs.find((j) => j.id === started.jobId);
+      expect(['completed', 'failed']).toContain(current?.status);
+    }, { timeout: 10_000, interval: 10 });
 
     expect(dbState.leads.filter((l) => l.businessName === 'Once Only Clinic')).toHaveLength(1);
     const secondJob = dbState.jobs.find((j) => j.id === started.jobId)!;

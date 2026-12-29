@@ -740,7 +740,7 @@ describe('Agent runtime account-level provider inheritance', () => {
       }),
       'user-1',
       expect.stringContaining('agent:system-agent-1:run:agent-run-1'),
-      { credential: personalKey },
+      { credential: personalKey, credentialSource: 'byok' },
     );
   });
 
@@ -774,7 +774,7 @@ describe('Agent runtime account-level provider inheritance', () => {
       }),
       'user-1',
       expect.stringContaining('agent:custom-agent-1:run:agent-run-1'),
-      undefined,
+      { credentialSource: 'unknown' },
     );
   });
 });

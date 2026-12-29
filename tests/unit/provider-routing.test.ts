@@ -55,7 +55,12 @@ vi.mock('z-ai-web-dev-sdk', () => ({
 
 // Mock the ZAI gateway config reader so callZAI doesn't fail at startup
 vi.mock('@/lib/ai/zai-gateway-config', () => ({
-  readZaiGatewayConfigStatus: () => ({ token: 'mock-token', baseUrl: 'mock' }),
+  readZaiGatewayConfigStatus: () => ({
+    resolved: true,
+    hasToken: true,
+    token: 'mock-token',
+    baseUrl: 'mock',
+  }),
 }));
 
 // Mock the provider row lookup while retaining the real credential resolver.
@@ -109,14 +114,13 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
     mockUserSettingsFindUnique.mockResolvedValue({
       aiExecutionMode: 'managed', aiByokDefaultProvider: null, aiByokDefaultModel: null,
     });
-    // Clear all provider keys before each test
     setEnv('OPENAI_API_KEY', undefined);
     setEnv('ANTHROPIC_API_KEY', undefined);
     setEnv('OPENROUTER_API_KEY', undefined);
     setEnv('GEMINI_API_KEY', undefined);
     setEnv('DEEPSEEK_API_KEY', undefined);
     setEnv('AI_LOCAL_ENDPOINT', undefined);
-    setEnv('ZAI_API_KEY', 'mock-zai-token'); // Z-AI always works
+    setEnv('ZAI_API_KEY', 'mock-zai-token');
   });
 
   afterEach(() => {
@@ -445,6 +449,39 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
 
 
 describe('Durable AI usage events', () => {
+  beforeEach(() => {
+    _resetAllBreakers();
+    mockHasConsent.mockClear();
+    mockCheckConsent.mockClear();
+    mockRequireConsent.mockClear();
+    mockHasConsent.mockResolvedValue(true);
+    mockCheckConsent.mockResolvedValue({
+      granted: true, purpose: 'ai_data_usage', status: 'granted',
+    });
+    mockRequireConsent.mockResolvedValue(undefined);
+    vi.mocked(db.usageTracking.upsert).mockClear();
+    vi.mocked(db.usageTracking.upsert).mockResolvedValue({} as never);
+    vi.mocked(db.aiUsageEvent.upsert).mockClear();
+    vi.mocked(db.aiUsageEvent.upsert).mockResolvedValue({} as never);
+    mockUserProviderFindUnique.mockReset();
+    mockUserProviderFindUnique.mockResolvedValue(null);
+    mockUserSettingsFindUnique.mockReset();
+    mockUserSettingsFindUnique.mockResolvedValue({
+      aiExecutionMode: 'managed', aiByokDefaultProvider: null, aiByokDefaultModel: null,
+    });
+    // Clear all provider keys before each test
+    setEnv('OPENAI_API_KEY', undefined);
+    setEnv('ANTHROPIC_API_KEY', undefined);
+    setEnv('OPENROUTER_API_KEY', undefined);
+    setEnv('GEMINI_API_KEY', undefined);
+    setEnv('DEEPSEEK_API_KEY', undefined);
+    setEnv('AI_LOCAL_ENDPOINT', undefined);
+    setEnv('ZAI_API_KEY', 'mock-zai-token'); // Z-AI always works
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    restoreEnv();
+  });
 
   it('persists actual BYOK provider/model/token usage with no invented USD cost', async () => {
     const userKey = 'durable-user-owned-gemini-key';
@@ -511,6 +548,40 @@ describe('Durable AI usage events', () => {
 });
 
 describe('Account-level default AI routing', () => {
+  beforeEach(() => {
+    _resetAllBreakers();
+    mockHasConsent.mockClear();
+    mockCheckConsent.mockClear();
+    mockRequireConsent.mockClear();
+    mockHasConsent.mockResolvedValue(true);
+    mockCheckConsent.mockResolvedValue({
+      granted: true, purpose: 'ai_data_usage', status: 'granted',
+    });
+    mockRequireConsent.mockResolvedValue(undefined);
+    vi.mocked(db.usageTracking.upsert).mockClear();
+    vi.mocked(db.usageTracking.upsert).mockResolvedValue({} as never);
+    vi.mocked(db.aiUsageEvent.upsert).mockClear();
+    vi.mocked(db.aiUsageEvent.upsert).mockResolvedValue({} as never);
+    mockUserProviderFindUnique.mockReset();
+    mockUserProviderFindUnique.mockResolvedValue(null);
+    mockUserSettingsFindUnique.mockReset();
+    mockUserSettingsFindUnique.mockResolvedValue({
+      aiExecutionMode: 'managed', aiByokDefaultProvider: null, aiByokDefaultModel: null,
+    });
+    // Clear all provider keys before each test
+    setEnv('OPENAI_API_KEY', undefined);
+    setEnv('ANTHROPIC_API_KEY', undefined);
+    setEnv('OPENROUTER_API_KEY', undefined);
+    setEnv('GEMINI_API_KEY', undefined);
+    setEnv('DEEPSEEK_API_KEY', undefined);
+    setEnv('AI_LOCAL_ENDPOINT', undefined);
+    setEnv('ZAI_API_KEY', 'mock-zai-token'); // Z-AI always works
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    restoreEnv();
+  });
+
   it('routes provider-omitted completions through the selected personal BYOK key', async () => {
     const personalKey = 'personal-gemini-key-for-test';
     mockUserSettingsFindUnique.mockResolvedValue({
