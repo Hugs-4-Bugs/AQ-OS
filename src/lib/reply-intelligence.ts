@@ -5,7 +5,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
-import ZAI from 'z-ai-web-dev-sdk';
+import { executeAICompletion } from '@/lib/ai/ai-provider';
 
 // ===== TYPES =====
 
@@ -31,9 +31,16 @@ export class ReplyIntelligenceService {
    * Uses LLM to extract sentiment, intent, buying signals, objections,
    * urgency, recommended actions, and lead qualification.
    */
-  async analyzeReply(messageId: string, messageContent: string, leadContext?: Record<string, unknown>): Promise<ReplyAnalysis> {
+  async analyzeReply(
+    messageId: string,
+    messageContent: string,
+    userId: string,
+    leadContext?: Record<string, unknown>
+  ): Promise<ReplyAnalysis> {
     try {
-      const zai = await ZAI.create();
+      if (!userId) {
+        throw new Error('Authenticated user context is required for reply analysis');
+      }
 
       const contextStr = leadContext
         ? `\n\nLEAD CONTEXT:\n${JSON.stringify(leadContext, null, 2)}`
@@ -71,15 +78,17 @@ Rules:
 
 Return ONLY valid JSON. No markdown, no explanations.`;
 
-      const response = await zai.chat.completions.create({
+      const response = await executeAICompletion({
         messages: [
           { role: 'system', content: 'You are a precise sales intelligence assistant. Return only valid JSON. No markdown, no explanations.' },
           { role: 'user', content: prompt },
         ],
-        model: 'auto',
-      });
+      }, userId, 'reply_intelligence_analysis');
 
-      const content = response.choices?.[0]?.message?.content || '{}';
+      if (!response.success) {
+        throw new Error(response.error || 'AI reply analysis failed');
+      }
+      const content = response.content || '{}';
 
       let cleaned = content.trim();
       if (cleaned.startsWith('```')) {
@@ -110,9 +119,11 @@ Return ONLY valid JSON. No markdown, no explanations.`;
    * Lightweight intent classification only (no full analysis).
    * Useful for quick routing and triage.
    */
-  async classifyIntent(messageContent: string): Promise<IntentClassification> {
+  async classifyIntent(messageContent: string, userId: string): Promise<IntentClassification> {
     try {
-      const zai = await ZAI.create();
+      if (!userId) {
+        throw new Error('Authenticated user context is required for intent classification');
+      }
 
       const prompt = `Classify the intent and sentiment of this reply. Return JSON:
 {
@@ -125,15 +136,17 @@ ${messageContent}
 
 Return ONLY valid JSON.`;
 
-      const response = await zai.chat.completions.create({
+      const response = await executeAICompletion({
         messages: [
           { role: 'system', content: 'You are a precise intent classifier. Return only valid JSON.' },
           { role: 'user', content: prompt },
         ],
-        model: 'auto',
-      });
+      }, userId, 'reply_intelligence_classification');
 
-      const content = response.choices?.[0]?.message?.content || '{}';
+      if (!response.success) {
+        throw new Error(response.error || 'AI reply intent classification failed');
+      }
+      const content = response.content || '{}';
 
       let cleaned = content.trim();
       if (cleaned.startsWith('```')) {
@@ -192,7 +205,7 @@ Return ONLY valid JSON.`;
       } : undefined;
 
       // 1. Analyze the reply
-      const analysis = await this.analyzeReply(messageId, messageContent, leadContext);
+      const analysis = await this.analyzeReply(messageId, messageContent, lead?.userId || '', leadContext);
 
       if (!lead) {
         return { analysis, actions: ['Lead not found - analysis only'] };
