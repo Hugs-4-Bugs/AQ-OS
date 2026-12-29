@@ -95,8 +95,14 @@ export async function withApiKeyAuth(
     },
   });
 
-  if (!user) {
-    return { authenticated: false, error: NextResponse.json({ error: 'User not found' }, { status: 401 }) };
+  // Keep API-key authentication consistent with session authentication:
+  // deactivated or soft-deleted accounts must lose access immediately, even
+  // when an otherwise valid personal API key has not yet been revoked.
+  if (!user || !user.isActive || user.deletedAt) {
+    return {
+      authenticated: false,
+      error: NextResponse.json({ error: 'Account is inactive or unavailable' }, { status: 401 }),
+    };
   }
 
   const activeSubscription = user.subscriptions.find(
