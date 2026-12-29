@@ -4,6 +4,8 @@ import { NextRequest } from 'next/server';
 const state = vi.hoisted(() => ({
   listUserAIProviders: vi.fn(),
   isProviderAvailable: vi.fn(),
+  getUserAIRoutingPreferences: vi.fn(),
+  updateUserAIRoutingPreferences: vi.fn(),
 }));
 
 vi.mock('@/lib/auth-middleware', () => ({
@@ -16,6 +18,8 @@ vi.mock('@/lib/ai/user-ai-provider-service', () => ({
   disconnectUserAIProvider: vi.fn(),
   listUserAIProviders: state.listUserAIProviders,
   updateUserAIProviderModelPreferences: vi.fn(),
+  getUserAIRoutingPreferences: state.getUserAIRoutingPreferences,
+  updateUserAIRoutingPreferences: state.updateUserAIRoutingPreferences,
   isProviderAvailable: state.isProviderAvailable,
 }));
 
@@ -26,10 +30,13 @@ vi.mock('@/lib/ai/zai-gateway-config', () => ({
   })),
 }));
 
-import { GET } from '@/app/api/integrations/ai-providers/route';
+import { GET, POST } from '@/app/api/integrations/ai-providers/route';
 
-function request() {
-  return new NextRequest('http://localhost/api/integrations/ai-providers');
+function request(method = 'GET', body?: unknown) {
+  return new NextRequest('http://localhost/api/integrations/ai-providers', {
+    method,
+    ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
+  });
 }
 
 describe('GET /api/integrations/ai-providers availability projection', () => {
@@ -39,6 +46,10 @@ describe('GET /api/integrations/ai-providers availability projection', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    state.getUserAIRoutingPreferences.mockResolvedValue({
+      mode: 'managed', defaultProvider: null, defaultModel: null,
+    });
+    state.updateUserAIRoutingPreferences.mockImplementation(async (input) => input);
     vi.stubEnv('OPENAI_API_KEY', 'sk-platform-configured-test-value');
     vi.stubEnv('ANTHROPIC_API_KEY', undefined);
 
@@ -104,5 +115,37 @@ describe('GET /api/integrations/ai-providers availability projection', () => {
       available: true,
       source: 'user',
     });
+  });
+});
+
+
+describe('POST /api/integrations/ai-providers routing preferences', () => {
+  it('persists an explicitly selected BYOK provider through the authenticated user scope', async () => {
+    const response = await POST(request('POST', {
+      action: 'update-routing-preferences',
+      mode: 'byok',
+      defaultProvider: 'anthropic',
+      defaultModel: 'claude-test-model',
+    }));
+    const data = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(state.updateUserAIRoutingPreferences).toHaveBeenCalledWith({
+      userId: 'user-1',
+      mode: 'byok',
+      defaultProvider: 'anthropic',
+      defaultModel: 'claude-test-model',
+    });
+    expect(data.routingPreferences.mode).toBe('byok');
+  });
+
+  it('rejects an invalid execution mode before writing preferences', async () => {
+    const response = await POST(request('POST', {
+      action: 'update-routing-preferences',
+      mode: 'automatic-fallback',
+    }));
+
+    expect(response.status).toBe(400);
+    expect(state.updateUserAIRoutingPreferences).not.toHaveBeenCalled();
   });
 });

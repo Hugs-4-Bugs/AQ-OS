@@ -672,8 +672,13 @@ export async function executeAICompletion(
   action: string,
   options: AIProviderExecutionOptions = {}
 ): Promise<AICompletionResult> {
-  const config = { ...DEFAULT_CONFIG, ...request.config };
-  const runtimeConfig: ProviderRuntimeConfig = { ...config, credential: options.credential };
+  const requestedProvider = request.config?.provider;
+  let config: AIProviderConfig = {
+    ...DEFAULT_CONFIG,
+    ...request.config,
+    provider: requestedProvider || DEFAULT_CONFIG.provider,
+  };
+  let requestCredential = options.credential;
 
   // ── Phase 7 — Consent enforcement for AI processing ────────────
   // Check the initiating user's ai_processing consent before sending
@@ -709,6 +714,40 @@ export async function executeAICompletion(
       error: `AI processing consent check failed: ${consentErr instanceof Error ? consentErr.message : 'unknown error'}`,
     };
   }
+
+  // Resolve omitted provider calls through the user's explicit account
+  // preference. Managed mode remains the backwards-compatible platform
+  // default; BYOK mode resolves only the user's own validated credential.
+  // This is intentionally separate from product-action credits: those are
+  // enforced by their existing action gates, not treated as token balance.
+  if (!requestedProvider && !requestCredential) {
+    try {
+      const { resolveDefaultAIProvider } = await import('@/lib/ai/user-ai-provider-service');
+      const resolved = await resolveDefaultAIProvider(userId);
+      config = {
+        ...config,
+        provider: resolved.provider,
+        model: request.config?.model || resolved.model || config.model,
+      };
+      requestCredential = resolved.credential;
+    } catch (routingError) {
+      const error = sanitizeProviderDiagnostic(
+        routingError instanceof Error ? routingError.message : 'Unable to resolve the configured AI provider'
+      );
+      return {
+        success: false,
+        content: '',
+        provider: config.provider || 'z-ai',
+        model: config.model || 'unknown',
+        tokensUsed: 0,
+        latencyMs: 0,
+        retries: 0,
+        error,
+      };
+    }
+  }
+
+  const runtimeConfig: ProviderRuntimeConfig = { ...config, credential: requestCredential };
 
   // ── Phase 26 v2 — provider routing (strict) ──
   // When a provider is EXPLICITLY configured, it is the ONLY provider
@@ -763,7 +802,7 @@ export async function executeAICompletion(
     // when a user's BYOK row exists. The resolver is request-scoped; no
     // credential is ever written to process.env.
     let providerRuntimeConfig = runtimeConfig;
-    let credentialResolved = Boolean(options.credential) || provider === 'z-ai';
+    let credentialResolved = Boolean(requestCredential) || provider === 'z-ai';
 
     // Retry logic for each provider
     for (let attempt = 0; attempt <= maxRetries; attempt++) {

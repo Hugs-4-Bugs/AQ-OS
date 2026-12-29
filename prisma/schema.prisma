@@ -1981,6 +1981,10 @@ model UserSettings {
   // personalization. JSON object of optional string fields; NOT the same concept
   // as business profiles. Nullable + additive (legacy rows unaffected).
   personalContext     String?
+  // Personal AI routing preferences. Credentials themselves remain in UserAIProvider.
+  aiExecutionMode          String  @default("managed") // managed | byok
+  aiByokDefaultProvider    String?
+  aiByokDefaultModel       String?
 
   @@index([userId])
 }

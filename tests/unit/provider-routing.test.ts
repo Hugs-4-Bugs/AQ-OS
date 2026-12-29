@@ -61,12 +61,16 @@ vi.mock('@/lib/ai/zai-gateway-config', () => ({
 // Mock the provider row lookup while retaining the real credential resolver.
 // This exercises the same per-user BYOK lookup used in production.
 const mockUserProviderFindUnique = vi.hoisted(() => vi.fn().mockResolvedValue(null));
+const mockUserSettingsFindUnique = vi.hoisted(() => vi.fn().mockResolvedValue({
+  aiExecutionMode: 'managed', aiByokDefaultProvider: null, aiByokDefaultModel: null,
+}));
 
 // Mock db so usage recording and provider lookup are deterministic.
 vi.mock('@/lib/db', () => ({
   db: {
     usageTracking: { upsert: vi.fn().mockResolvedValue({}) },
     userAIProvider: { findUnique: mockUserProviderFindUnique },
+    userSettings: { findUnique: mockUserSettingsFindUnique },
   },
 }));
 
@@ -98,6 +102,10 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
     vi.mocked(db.usageTracking.upsert).mockResolvedValue({} as never);
     mockUserProviderFindUnique.mockReset();
     mockUserProviderFindUnique.mockResolvedValue(null);
+    mockUserSettingsFindUnique.mockReset();
+    mockUserSettingsFindUnique.mockResolvedValue({
+      aiExecutionMode: 'managed', aiByokDefaultProvider: null, aiByokDefaultModel: null,
+    });
     // Clear all provider keys before each test
     setEnv('OPENAI_API_KEY', undefined);
     setEnv('ANTHROPIC_API_KEY', undefined);
@@ -429,5 +437,72 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
     }, 'test-user', 'test');
     expect(result.success).toBe(false);
     expect(result.error).toContain('Gemini API error 400');
+  });
+});
+
+
+describe('Account-level default AI routing', () => {
+  it('routes provider-omitted completions through the selected personal BYOK key', async () => {
+    const personalKey = 'personal-gemini-key-for-test';
+    mockUserSettingsFindUnique.mockResolvedValue({
+      aiExecutionMode: 'byok',
+      aiByokDefaultProvider: 'gemini',
+      aiByokDefaultModel: 'gemini-test-model',
+    });
+    mockUserProviderFindUnique.mockResolvedValue({
+      status: 'active',
+      encryptedCredential: encryptCredential(personalKey),
+      modelPreferences: '{}',
+    });
+
+    const observedKeys: string[] = [];
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const headers = init?.headers as Record<string, string>;
+      observedKeys.push(headers['x-goog-api-key']);
+      return {
+        ok: true,
+        json: async () => ({
+          candidates: [{ content: { parts: [{ text: 'BYOK result' }] } }],
+          usageMetadata: { promptTokenCount: 2, candidatesTokenCount: 3 },
+          modelVersion: 'gemini-test-model',
+        }),
+      } as Response;
+    });
+
+    const result = await executeAICompletion(
+      { messages, config: { retries: 0 } },
+      'personal-user', 'account-default-byok'
+    );
+
+    expect(result.success, result.error).toBe(true);
+    expect(result.provider).toBe('gemini');
+    expect(result.model).toBe('gemini-test-model');
+    expect(observedKeys).toEqual([personalKey]);
+    expect(process.env.GEMINI_API_KEY).toBeUndefined();
+    fetchSpy.mockRestore();
+  });
+
+  it('fails closed when the selected personal key is inactive', async () => {
+    mockUserSettingsFindUnique.mockResolvedValue({
+      aiExecutionMode: 'byok',
+      aiByokDefaultProvider: 'gemini',
+      aiByokDefaultModel: 'gemini-test-model',
+    });
+    mockUserProviderFindUnique.mockResolvedValue({
+      status: 'inactive',
+      encryptedCredential: encryptCredential('inactive-personal-gemini-key'),
+      modelPreferences: '{}',
+    });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    const result = await executeAICompletion(
+      { messages, config: { retries: 0 } },
+      'personal-user', 'inactive-account-default'
+    );
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('not active');
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
   });
 });

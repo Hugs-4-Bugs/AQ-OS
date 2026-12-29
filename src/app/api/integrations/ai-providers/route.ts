@@ -32,6 +32,8 @@ import {
   disconnectUserAIProvider,
   listUserAIProviders,
   updateUserAIProviderModelPreferences,
+  getUserAIRoutingPreferences,
+  updateUserAIRoutingPreferences,
 } from '@/lib/ai/user-ai-provider-service';
 import { readZaiGatewayConfigStatus } from '@/lib/ai/zai-gateway-config';
 import { isProviderAvailable } from '@/lib/ai/user-ai-provider-service';
@@ -56,6 +58,26 @@ export async function POST(request: NextRequest) {
 
     const action = (body.action as string) || 'connect';
     const provider = body.provider as string | undefined;
+
+    if (action === 'update-routing-preferences') {
+      const mode = body.mode;
+      if (mode !== 'managed' && mode !== 'byok') {
+        return NextResponse.json({ error: 'mode must be managed or byok' }, { status: 400 });
+      }
+      try {
+        const routingPreferences = await updateUserAIRoutingPreferences({
+          userId: user.id,
+          mode,
+          defaultProvider: typeof body.defaultProvider === 'string' ? body.defaultProvider : null,
+          defaultModel: typeof body.defaultModel === 'string' ? body.defaultModel : null,
+        });
+        return NextResponse.json({ updated: true, routingPreferences });
+      } catch (err) {
+        return NextResponse.json({
+          error: err instanceof Error ? err.message : 'AI routing preference update failed',
+        }, { status: 400 });
+      }
+    }
 
     if (!provider || typeof provider !== 'string') {
       return NextResponse.json({ error: 'provider is required' }, { status: 400 });
@@ -272,9 +294,14 @@ export async function GET(request: NextRequest) {
         };
       }));
 
+      const routingPreferences = await getUserAIRoutingPreferences(user.id);
       return NextResponse.json({
         providers,
-        defaultProvider: 'z-ai',
+        // Preserve the legacy managed default field for existing consumers.
+        defaultProvider: routingPreferences.mode === 'managed'
+          ? 'z-ai'
+          : routingPreferences.defaultProvider,
+        routingPreferences,
       });
     } catch (error) {
       console.error('[AI Providers GET] failed:', error);

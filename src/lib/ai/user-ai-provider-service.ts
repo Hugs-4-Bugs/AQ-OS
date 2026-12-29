@@ -459,6 +459,175 @@ export async function markProviderInvalid(params: {
   });
 }
 
+export type AIExecutionMode = 'managed' | 'byok';
+
+export interface AIRoutingPreferences {
+  mode: AIExecutionMode;
+  defaultProvider: string | null;
+  defaultModel: string | null;
+}
+
+export interface ResolvedDefaultAIProvider {
+  provider: ProviderType;
+  model?: string;
+  credential?: string;
+  source: 'managed' | 'user';
+}
+
+/**
+ * Read personal AI routing preferences. Missing settings preserve the
+ * AcquisitionOS-managed default for every existing account.
+ */
+export async function getUserAIRoutingPreferences(userId: string): Promise<AIRoutingPreferences> {
+  const row = await db.userSettings.findUnique({
+    where: { userId },
+    select: {
+      aiExecutionMode: true,
+      aiByokDefaultProvider: true,
+      aiByokDefaultModel: true,
+    },
+  });
+
+  return {
+    mode: row?.aiExecutionMode === 'byok' ? 'byok' : 'managed',
+    defaultProvider: row?.aiByokDefaultProvider || null,
+    defaultModel: row?.aiByokDefaultModel || null,
+  };
+}
+
+/**
+ * Update personal AI routing preferences. BYOK mode can only be enabled
+ * against a currently active, decryptable, user-owned credential. The
+ * preference write and actor-attributed audit event commit atomically.
+ */
+export async function updateUserAIRoutingPreferences(params: {
+  userId: string;
+  mode: AIExecutionMode;
+  defaultProvider?: string | null;
+  defaultModel?: string | null;
+}): Promise<AIRoutingPreferences> {
+  if (!params.userId) throw new Error('userId is required');
+  if (params.mode !== 'managed' && params.mode !== 'byok') {
+    throw new Error('AI execution mode must be managed or byok');
+  }
+
+  const provider = params.defaultProvider?.trim() || null;
+  const model = params.defaultModel?.trim() || null;
+
+  if (provider && (!PROVIDER_ENV_KEYS[provider] || provider === 'z-ai')) {
+    throw new Error('Choose a supported personal API-key provider. Z-AI is managed by AcquisitionOS.');
+  }
+  if (model && model.length > 160) {
+    throw new Error('Default model must be 160 characters or fewer');
+  }
+  if (params.mode === 'byok' && !provider) {
+    throw new Error('Connect and validate a personal provider key before selecting BYOK mode.');
+  }
+
+  return db.$transaction(async (tx) => {
+    if (params.mode === 'byok' && provider) {
+      const credential = await tx.userAIProvider.findUnique({
+        where: { userId_provider: { userId: params.userId, provider } },
+        select: { id: true, status: true, encryptedCredential: true },
+      });
+      if (!credential || credential.status !== 'active' || !canDecrypt(credential.encryptedCredential)) {
+        throw new Error('The selected personal provider key is not active and validated. Validate it before selecting BYOK mode.');
+      }
+    }
+
+    const saved = await tx.userSettings.upsert({
+      where: { userId: params.userId },
+      create: {
+        userId: params.userId,
+        aiExecutionMode: params.mode,
+        aiByokDefaultProvider: provider,
+        aiByokDefaultModel: model,
+      },
+      update: {
+        aiExecutionMode: params.mode,
+        aiByokDefaultProvider: provider,
+        aiByokDefaultModel: model,
+      },
+      select: {
+        aiExecutionMode: true,
+        aiByokDefaultProvider: true,
+        aiByokDefaultModel: true,
+      },
+    });
+
+    const event = await recordAuditEvent({
+      actorId: params.userId,
+      action: 'ai_provider_routing_preferences_updated',
+      resource: 'ai_provider_routing_preferences',
+      details: {
+        mode: params.mode,
+        defaultProvider: provider,
+        defaultModel: model,
+      },
+      severity: 'MEDIUM',
+      outcome: 'success',
+      securityEventType: 'ai_provider_routing_preferences_updated',
+    }, tx);
+    if (!event) {
+      throw new Error('Required AI routing preference audit event was not persisted');
+    }
+
+    return {
+      mode: saved.aiExecutionMode === 'byok' ? 'byok' : 'managed',
+      defaultProvider: saved.aiByokDefaultProvider || null,
+      defaultModel: saved.aiByokDefaultModel || null,
+    };
+  });
+}
+
+/**
+ * Resolve the default for calls that do not explicitly name a provider.
+ * Managed remains the default. BYOK mode requires the selected user's own
+ * active key; this helper deliberately does not fall back to process.env.
+ */
+export async function resolveDefaultAIProvider(userId: string): Promise<ResolvedDefaultAIProvider> {
+  const preferences = await getUserAIRoutingPreferences(userId);
+
+  if (preferences.mode === 'managed') {
+    return {
+      provider: 'z-ai',
+      model: process.env.ZAI_MODEL?.trim() || 'glm-4.6',
+      source: 'managed',
+    };
+  }
+
+  const provider = preferences.defaultProvider;
+  if (!provider || !PROVIDER_ENV_KEYS[provider] || provider === 'z-ai') {
+    throw new Error('BYOK mode is selected but no personal default provider is configured. Choose a validated key in Account Settings → Integrations → AI Providers.');
+  }
+
+  const row = await db.userAIProvider.findUnique({
+    where: { userId_provider: { userId, provider } },
+    select: { status: true, encryptedCredential: true, modelPreferences: true },
+  });
+  if (!row || row.status !== 'active') {
+    throw new Error('Your selected provider key is not active. Reconnect and validate it in Account Settings.');
+  }
+  if (!canDecrypt(row.encryptedCredential)) {
+    throw new Error('Your selected provider key cannot be decrypted. Reconnect it before using BYOK.');
+  }
+
+  let savedModel: string | undefined;
+  try {
+    const parsed = JSON.parse(row.modelPreferences || '{}') as { defaultModel?: string };
+    savedModel = parsed.defaultModel?.trim() || undefined;
+  } catch {
+    savedModel = undefined;
+  }
+
+  return {
+    provider: provider as ProviderType,
+    model: preferences.defaultModel || savedModel,
+    credential: decryptCredential(row.encryptedCredential),
+    source: 'user',
+  };
+}
+
 // ─── Helpers ─────────────────────────────────────────────────────────
 
 async function recordCredentialAudit(
