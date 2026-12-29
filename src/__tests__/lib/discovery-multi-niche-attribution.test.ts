@@ -128,11 +128,19 @@ function parseExtractionContext(prompt: string): { niche: string; country: strin
   return { niche, country, city };
 }
 
-/** Build a fake z-ai client implementing a scenario. */
+/** Build a fake platform search client and a separate synthetic model response. */
 function makeZai(scenario: SdkScenario) {
   let searchCalls = 0;
   const extractionCalls = new Map<string, number>();
   return {
+    complete: vi.fn(async (messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>) => {
+      const userPrompt = messages.find((m) => m.role === 'user')?.content ?? '';
+      const ctx = parseExtractionContext(userPrompt);
+      const key = `${ctx.niche}|${ctx.country}`;
+      const callIndex = extractionCalls.get(key) ?? 0;
+      extractionCalls.set(key, callIndex + 1);
+      return JSON.stringify(scenario.extract(ctx, callIndex));
+    }),
     functions: {
       invoke: vi.fn(async (fn: string, args: { query: string }) => {
         if (fn !== 'web_search') return [];
@@ -141,26 +149,27 @@ function makeZai(scenario: SdkScenario) {
         return result;
       }),
     },
-    chat: {
-      completions: {
-        create: vi.fn(async ({ messages }: { messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> }) => {
-          const userPrompt = messages.find((m) => m.role === 'user')?.content ?? '';
-          const ctx = parseExtractionContext(userPrompt);
-          const key = `${ctx.niche}|${ctx.country}`;
-          const callIndex = extractionCalls.get(key) ?? 0;
-          extractionCalls.set(key, callIndex + 1);
-          const leads = scenario.extract(ctx, callIndex);
-          return {
-            choices: [{ message: { content: JSON.stringify(leads) } }],
-          };
-        }),
-      },
-    },
   };
 }
 
-function configureDiscoveryAI(zai: ZAI) {
-  configureDiscoveryAI(zai);;
+function configureDiscoveryAI(zai: ReturnType<typeof makeZai>) {
+  mockExecuteAICompletion.mockImplementation(async (
+    request: { messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> },
+    userId: string,
+    action: string
+  ) => {
+    expect(userId).toBe('user-1');
+    expect(action).toMatch(/^lead_discovery_/);
+    return {
+      success: true,
+      content: await zai.complete(request.messages),
+      provider: 'z-ai',
+      model: 'test-model',
+      tokensUsed: 10,
+      latencyMs: 1,
+      retries: 0,
+    };
+  });
 }
 
 const okSearch = (n = 3) =>
@@ -183,26 +192,9 @@ async function runJob(
   dbState.jobs.length = 0;
   dbState.leads.length = 0;
   if (seed) seed();
-  const zai = makeZai(scenario) as unknown as ZAI;
-  vi.mocked(ZAI.create).mockResolvedValue(zai);
-  mockExecuteAICompletion.mockImplementation(async (
-    request: { messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> },
-    userId: string,
-    action: string
-  ) => {
-    expect(userId).toBe('user-1');
-    expect(action).toMatch(/^lead_discovery_/);
-    const response = await zai.chat.completions.create({ messages: request.messages });
-    return {
-      success: true,
-      content: response.choices?.[0]?.message?.content || '',
-      provider: 'z-ai',
-      model: 'test-model',
-      tokensUsed: 10,
-      latencyMs: 1,
-      retries: 0,
-    };
-  });
+  const zai = makeZai(scenario);
+  vi.mocked(ZAI.create).mockResolvedValue(zai as unknown as ZAI);
+  configureDiscoveryAI(zai);
 
   // startDiscoveryJob fires the background processing itself — await the
   // REAL flow by polling the job row to a terminal state (no manual
@@ -618,8 +610,8 @@ describe('cross-run deduplication', () => {
 
     // Second run: fresh job, SAME database (leads persist between runs).
     const started = await startDiscoveryJob('user-1', params, undefined);
-    const zai = makeZai(scenario) as unknown as ZAI;
-    vi.mocked(ZAI.create).mockResolvedValue(zai);
+    const zai = makeZai(scenario);
+    vi.mocked(ZAI.create).mockResolvedValue(zai as unknown as ZAI);
     configureDiscoveryAI(zai);
     await processDiscoveryJob(started.jobId, 'user-1', params, undefined);
 
