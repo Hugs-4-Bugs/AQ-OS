@@ -13,6 +13,7 @@
 // Each provider checks its API key from process.env before use
 // ═══════════════════════════════════════════════════════════════════
 
+import { randomUUID } from 'crypto';
 import ZAI from 'z-ai-web-dev-sdk';
 import { readZaiGatewayConfigStatus } from './zai-gateway-config';
 import { getCircuitBreaker, BreakerOpenError } from '@/lib/resilience/circuit-breaker';
@@ -40,8 +41,11 @@ interface ProviderRuntimeConfig extends AIProviderConfig {
 }
 
 /** Server-only, request-scoped credential passed separately from user configuration. */
+export type AIUsageCredentialSource = 'byok' | 'managed' | 'platform' | 'unknown';
+
 export interface AIProviderExecutionOptions {
   credential?: string;
+  credentialSource?: AIUsageCredentialSource;
 }
 
 export interface AICompletionRequest {
@@ -74,12 +78,15 @@ export interface AIStreamChunk {
 
 export interface AIUsageEntry {
   id: string;
+  requestId: string;
   userId: string;
   provider: ProviderType;
   model: string;
   action: string;
+  credentialSource: AIUsageCredentialSource;
   tokensUsed: number;
   latencyMs: number;
+  attempt: number;
   success: boolean;
   createdAt: Date;
 }
@@ -168,16 +175,19 @@ const usageStore: AIUsageEntry[] = [];
 const MAX_USAGE_ENTRIES = 10000;
 
 async function recordUsage(params: {
+  requestId: string;
   userId: string;
   provider: ProviderType;
   model: string;
   action: string;
+  credentialSource: AIUsageCredentialSource;
   tokensUsed: number;
   latencyMs: number;
+  attempt: number;
   success: boolean;
 }): Promise<void> {
   const entry: AIUsageEntry = {
-    id: `usage-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    id: params.requestId,
     createdAt: new Date(),
     ...params,
   };
@@ -186,11 +196,36 @@ async function recordUsage(params: {
     usageStore.length = MAX_USAGE_ENTRIES;
   }
 
-  // Also persist to DB for long-term tracking
-  // FIX (2026-09-09): Use upsert instead of create. The table has a unique
-  // constraint on (userId, feature, periodStart), so a second AI call within
-  // the same billing period would throw "Unique constraint failed". The
-  // upsert atomically increments the count on the existing period row.
+  // Persist detailed provider usage separately from the legacy monthly
+  // request counter. requestId is unique per provider attempt, so a retry
+  // cannot overwrite a different attempt and a repeated write is idempotent.
+  try {
+    const { db } = await import('@/lib/db');
+    if (db.aiUsageEvent?.upsert) {
+      await db.aiUsageEvent.upsert({
+        where: { requestId: params.requestId },
+        create: {
+          requestId: params.requestId,
+          userId: params.userId,
+          action: params.action,
+          provider: params.provider,
+          model: params.model,
+          credentialSource: params.credentialSource,
+          totalTokens: Math.max(0, Math.floor(params.tokensUsed || 0)),
+          latencyMs: Math.max(0, Math.floor(params.latencyMs || 0)),
+          attempt: Math.max(1, Math.floor(params.attempt || 1)),
+          success: params.success,
+        },
+        update: {},
+      });
+    }
+  } catch (dbError) {
+    // Usage telemetry is not yet the hard-spend enforcement ledger; do not
+    // turn a completed provider response into a different provider failure.
+    console.warn('[AIProvider] Failed to persist detailed usage event:', dbError);
+  }
+
+  // Preserve the existing monthly request counter for current UI consumers.
   try {
     const { db } = await import('@/lib/db');
     const periodStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
@@ -730,6 +765,7 @@ export async function executeAICompletion(
         model: request.config?.model || resolved.model || config.model,
       };
       requestCredential = resolved.credential;
+      requestCredentialSource = resolved.source === 'user' ? 'byok' : 'managed';
     } catch (routingError) {
       const error = sanitizeProviderDiagnostic(
         routingError instanceof Error ? routingError.message : 'Unable to resolve the configured AI provider'
@@ -748,6 +784,8 @@ export async function executeAICompletion(
   }
 
   const runtimeConfig: ProviderRuntimeConfig = { ...config, credential: requestCredential };
+  const invocationId = randomUUID();
+  let requestCredentialSource: AIUsageCredentialSource = options.credentialSource || 'unknown';
 
   // ── Phase 26 v2 — provider routing (strict) ──
   // When a provider is EXPLICITLY configured, it is the ONLY provider
@@ -802,6 +840,10 @@ export async function executeAICompletion(
     // when a user's BYOK row exists. The resolver is request-scoped; no
     // credential is ever written to process.env.
     let providerRuntimeConfig = runtimeConfig;
+    let providerCredentialSource = requestCredentialSource;
+    if (provider === 'z-ai' && !requestCredential) {
+      providerCredentialSource = 'managed';
+    }
     let credentialResolved = Boolean(requestCredential) || provider === 'z-ai';
 
     // Retry logic for each provider
@@ -813,6 +855,7 @@ export async function executeAICompletion(
           const { resolveProviderApiKey } = await import('@/lib/ai/user-ai-provider-service');
           const resolved = await resolveProviderApiKey(userId, provider);
           providerRuntimeConfig = { ...config, credential: resolved.apiKey };
+          providerCredentialSource = resolved.source === 'user' ? 'byok' : 'platform';
           credentialResolved = true;
         }
 
@@ -850,12 +893,15 @@ export async function executeAICompletion(
 
         // Record successful usage
         await recordUsage({
+          requestId: `${invocationId}:${provider}:${attempt + 1}`,
           userId,
           provider,
           model: result.model,
           action,
+          credentialSource: providerCredentialSource,
           tokensUsed: result.tokensUsed,
           latencyMs,
+          attempt: attempt + 1,
           success: true,
         });
 
@@ -894,12 +940,15 @@ export async function executeAICompletion(
 
         // Record failed usage
         await recordUsage({
+          requestId: `${invocationId}:${provider}:${attempt + 1}`,
           userId,
           provider,
           model: config.model || 'unknown',
           action,
+          credentialSource: providerCredentialSource,
           tokensUsed: 0,
           latencyMs,
+          attempt: attempt + 1,
           success: false,
         });
 

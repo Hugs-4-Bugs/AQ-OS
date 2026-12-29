@@ -161,6 +161,7 @@ model User {
   securityAlerts           SecurityAlert[]
   knownDevices             KnownDevice[]
   aiCostRecords            AiCostRecord[]
+  aiUsageEvents            AiUsageEvent[]
   fileContexts             FileContext[]
   meetings                 Meeting[]
   googleCalendarTokens     GoogleCalendarToken[]
@@ -2263,6 +2264,30 @@ model AiCostRecord {
   @@index([model])
   @@index([costUsd])
   @@index([createdAt])
+}
+
+// Durable provider usage telemetry. This records what the adapter reports;
+// it deliberately does not invent provider prices or a USD amount.
+model AiUsageEvent {
+  id               String   @id @default(cuid())
+  requestId        String   @unique
+  userId           String
+  action           String
+  provider         String
+  model            String
+  credentialSource String   // byok | managed | platform | unknown
+  totalTokens      Int      @default(0)
+  latencyMs        Int      @default(0)
+  attempt          Int      @default(1)
+  success          Boolean  @default(false)
+  createdAt        DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([provider, model])
+  @@index([action])
+  @@index([credentialSource, createdAt])
 }
 
 // ═══════════════════════════════════════════════════════════════════

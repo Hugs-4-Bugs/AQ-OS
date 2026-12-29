@@ -245,7 +245,7 @@ export async function runAgent(opts: AgentRunOptions): Promise<AgentRunResult> {
   // Resolve credentials in request scope. Z-AI uses its separately provisioned
   // gateway configuration; other adapters receive an explicit credential.
   let apiKey: string | undefined;
-  let credentialSource: 'user' | 'platform' | undefined;
+  let credentialSource: 'user' | 'platform' | 'managed' | undefined;
   let credentialVersion: string | undefined;
   let aiExecutionProvider = agent.provider;
   let aiExecutionModel = agent.model;
@@ -261,7 +261,7 @@ export async function runAgent(opts: AgentRunOptions): Promise<AgentRunResult> {
         aiExecutionProvider = resolved.provider;
         aiExecutionModel = resolved.model || agent.model;
         apiKey = resolved.credential;
-        credentialSource = resolved.source === 'user' ? 'user' : 'platform';
+        credentialSource = resolved.source === 'user' ? 'user' : 'managed';
         credentialVersion = resolved.credentialVersion;
       } else if (agent.provider !== 'z-ai') {
         // Custom agents and agents with an explicit non-Z-AI provider retain
@@ -384,7 +384,12 @@ export async function runAgent(opts: AgentRunOptions): Promise<AgentRunResult> {
             },
             opts.userId,
             `agent:${agent.id}:run:${run.id}`,
-            apiKey ? { credential: apiKey } : undefined,
+            {
+              ...(apiKey ? { credential: apiKey } : {}),
+              credentialSource: credentialSource === 'user'
+                ? 'byok'
+                : credentialSource || 'unknown',
+            },
           );
           if (!result.success) {
             if (result.error?.includes('401') || result.error?.includes('Unauthorized')) {

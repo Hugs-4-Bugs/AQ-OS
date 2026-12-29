@@ -69,6 +69,7 @@ const mockUserSettingsFindUnique = vi.hoisted(() => vi.fn().mockResolvedValue({
 vi.mock('@/lib/db', () => ({
   db: {
     usageTracking: { upsert: vi.fn().mockResolvedValue({}) },
+    aiUsageEvent: { upsert: vi.fn().mockResolvedValue({}) },
     userAIProvider: { findUnique: mockUserProviderFindUnique },
     userSettings: { findUnique: mockUserSettingsFindUnique },
   },
@@ -100,6 +101,8 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
     mockRequireConsent.mockResolvedValue(undefined);
     vi.mocked(db.usageTracking.upsert).mockClear();
     vi.mocked(db.usageTracking.upsert).mockResolvedValue({} as never);
+    vi.mocked(db.aiUsageEvent.upsert).mockClear();
+    vi.mocked(db.aiUsageEvent.upsert).mockResolvedValue({} as never);
     mockUserProviderFindUnique.mockReset();
     mockUserProviderFindUnique.mockResolvedValue(null);
     mockUserSettingsFindUnique.mockReset();
@@ -440,6 +443,72 @@ describe('Provider routing (no silent Z-AI fallback)', () => {
   });
 });
 
+
+describe('Durable AI usage events', () => {
+
+  it('persists actual BYOK provider/model/token usage with no invented USD cost', async () => {
+    const userKey = 'durable-user-owned-gemini-key';
+    mockUserProviderFindUnique.mockResolvedValueOnce({
+      status: 'active',
+      encryptedCredential: encryptCredential(userKey),
+      modelPreferences: '{}',
+    });
+    setEnv('GEMINI_API_KEY', 'platform-managed-key');
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        candidates: [{ content: { parts: [{ text: 'usage ledger response' }] } }],
+        usageMetadata: { promptTokenCount: 7, candidatesTokenCount: 5 },
+        modelVersion: 'gemini-2.0-flash',
+      }),
+    } as Response);
+
+    const result = await executeAICompletion({
+      messages,
+      config: { provider: 'gemini', model: 'gemini-2.0-flash', retries: 0 },
+    }, 'usage-user-byok', 'usage-ledger-test');
+
+    expect(result.success, result.error).toBe(true);
+    expect(db.aiUsageEvent.upsert).toHaveBeenCalledTimes(1);
+    const event = vi.mocked(db.aiUsageEvent.upsert).mock.calls[0][0];
+    expect(event.where.requestId).toEqual(expect.any(String));
+    expect(event.create).toMatchObject({
+      userId: 'usage-user-byok',
+      action: 'usage-ledger-test',
+      provider: 'gemini',
+      model: 'gemini-2.0-flash',
+      credentialSource: 'byok',
+      totalTokens: 12,
+      attempt: 1,
+      success: true,
+    });
+    expect(event.create).not.toHaveProperty('costUsd');
+    fetchSpy.mockRestore();
+  });
+
+  it('records managed gateway usage separately from BYOK usage', async () => {
+    const result = await executeAICompletion(
+      { messages, config: { retries: 0 } },
+      'usage-user-managed',
+      'usage-managed-gateway-test',
+    );
+
+    expect(result.success, result.error).toBe(true);
+    expect(result.provider).toBe('z-ai');
+    const event = vi.mocked(db.aiUsageEvent.upsert).mock.calls.find(
+      ([input]) => input.create.action === 'usage-managed-gateway-test'
+    )?.[0];
+    expect(event?.create).toMatchObject({
+      userId: 'usage-user-managed',
+      provider: 'z-ai',
+      credentialSource: 'managed',
+      attempt: 1,
+      success: true,
+    });
+  });
+
+});
 
 describe('Account-level default AI routing', () => {
   it('routes provider-omitted completions through the selected personal BYOK key', async () => {
