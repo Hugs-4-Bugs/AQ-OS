@@ -7,7 +7,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
-import ZAI from 'z-ai-web-dev-sdk';
+import { executeAICompletion } from '@/lib/ai/ai-provider';
 
 // ===== TYPES =====
 
@@ -126,10 +126,11 @@ export class AutonomousOutreachService {
    * Generate personalized outreach message for a lead using AI.
    * Supports email, whatsapp, linkedin, and instagram channels.
    */
-  async generateOutreach(leadId: string, channel: string): Promise<OutreachContent> {
+  async generateOutreach(leadId: string, channel: string, userId: string): Promise<OutreachContent> {
     try {
-      const lead = await db.lead.findUnique({
-        where: { id: leadId },
+      if (!userId) throw new Error('Authenticated user context is required for outreach generation');
+      const lead = await db.lead.findFirst({
+        where: { id: leadId, userId },
         include: {
           leadAnalysis: {
             select: {
@@ -145,8 +146,6 @@ export class AutonomousOutreachService {
       if (!lead) {
         return { body: 'Lead not found' };
       }
-
-      const zai = await ZAI.create();
 
       const channelContext = getChannelContext(channel);
       const leadContext = buildLeadContext(lead);
@@ -185,15 +184,17 @@ ${channel === 'email'
 
 Return ONLY valid JSON. No markdown, no explanations.`;
 
-      const response = await zai.chat.completions.create({
+      const response = await executeAICompletion({
         messages: [
           { role: 'system', content: 'You are a precise outreach copywriter. Return only valid JSON. No markdown, no explanations.' },
           { role: 'user', content: prompt },
         ],
-        model: 'auto',
-      });
+      }, userId, 'autonomous_personalized_outreach');
 
-      const content = response.choices?.[0]?.message?.content || '{}';
+      if (!response.success) {
+        throw new Error(response.error || 'AI personalized outreach failed');
+      }
+      const content = response.content || '{}';
 
       let cleaned = content.trim();
       if (cleaned.startsWith('```')) {

@@ -5,6 +5,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
+import { executeAICompletion } from '@/lib/ai/ai-provider';
 import { recordSystemEvent } from '@/lib/system-event-service';
 import { resolveLeadForExecution } from '@/lib/lead-resolution';
 import { executeAction } from '@/lib/workflow-actions';
@@ -693,9 +694,8 @@ async function executeStepAction(
       const contextStr = (config.context as string) || '';
 
       try {
-        const ZAI = (await import('z-ai-web-dev-sdk')).default;
-        const zai = await ZAI.create();
-        const response = await zai.chat.completions.create({
+        if (!userId) throw new Error('Authenticated user context is required for AI workflow message generation');
+        const response = await executeAICompletion({
           messages: [
             {
               role: 'system',
@@ -703,10 +703,12 @@ async function executeStepAction(
             },
             { role: 'user', content: `${prompt}\n\nContext: ${contextStr}` },
           ],
-          thinking: { type: 'disabled' },
-        });
+        }, userId, 'workflow_ai_message_generation');
 
-        const generatedMessage = response.choices?.[0]?.message?.content || 'Generated message';
+        if (!response.success) {
+          throw new Error(response.error || 'AI workflow message generation failed');
+        }
+        const generatedMessage = response.content || 'Generated message';
 
         return { generatedMessage, prompt };
       } catch (error) {
@@ -856,9 +858,8 @@ async function executeStepAction(
       const lead = await requireOwnedLead(userId, leadId);
 
       try {
-        const ZAI = (await import('z-ai-web-dev-sdk')).default;
-        const zai = await ZAI.create();
-        const response = await zai.chat.completions.create({
+        if (!userId) throw new Error('Authenticated user context is required for workflow lead analysis');
+        const response = await executeAICompletion({
           messages: [
             {
               role: 'system',
@@ -876,10 +877,10 @@ async function executeStepAction(
               })}`,
             },
           ],
-          thinking: { type: 'disabled' },
-        });
+        }, userId, 'workflow_ai_lead_analysis');
 
-        const content = response.choices?.[0]?.message?.content || '{}';
+        if (!response.success) throw new Error(response.error || 'AI workflow lead analysis failed');
+        const content = response.content || '{}';
         let scores: Record<string, number> = {};
         try {
           const parsed = JSON.parse(content);

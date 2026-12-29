@@ -21,13 +21,9 @@ const REVIEWED_DIRECT_COMPLETION_BASELINE: Record<string, number> = {
   'src/app/api/autonomous/campaign/parse/route.ts': 1,
   'src/app/api/leads/discover/suggestions/route.ts': 1,
   'src/lib/ai/ai-provider.ts': 1, // canonical Z-AI adapter, not a bypass
-  'src/lib/autonomous-outreach-engine.ts': 3,
-  'src/lib/autonomous-outreach.ts': 1,
-  'src/lib/calendar/calendar-service.ts': 1,
   'src/lib/lead-enrichment-service.ts': 1,
   'src/lib/screenshot-service.ts': 1,
   'src/lib/vector-search-service.ts': 1,
-  'src/lib/workflow-executor.ts': 2,
 };
 
 function collectTypeScriptFiles(directory: string, results: string[] = []): string[] {

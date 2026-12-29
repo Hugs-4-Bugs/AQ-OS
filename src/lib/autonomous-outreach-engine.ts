@@ -24,6 +24,7 @@ import { startDiscoveryJob, getDiscoveryJobStatus } from '@/lib/lead-discovery-s
 import { generateOutreach } from '@/lib/ai/outreach-generator';
 import { logAuditEvent } from '@/lib/lead-audit';
 import { createNotificationOnce } from '@/lib/notification-service';
+import { executeAICompletion } from '@/lib/ai/ai-provider';
 import ZAI from 'z-ai-web-dev-sdk';
 
 // ===== TYPE DEFINITIONS =====
@@ -661,8 +662,9 @@ Provide your analysis as a JSON object with exactly these fields:
 Return ONLY valid JSON. No markdown, no explanations.`;
 
     let result: ResearchResult;
+    let resolvedAIProvider = 'unknown';
     try {
-      const completion = await zai.chat.completions.create({
+      const completion = await executeAICompletion({
         messages: [
           {
             role: 'system',
@@ -670,10 +672,13 @@ Return ONLY valid JSON. No markdown, no explanations.`;
           },
           { role: 'user', content: analysisPrompt },
         ],
-        model: 'auto',
-      });
+      }, userId, 'autonomous_company_research');
 
-      const content = completion.choices?.[0]?.message?.content || '';
+      if (!completion.success) {
+        throw new Error(completion.error || 'AI company research failed');
+      }
+      resolvedAIProvider = completion.provider;
+      const content = completion.content || '';
 
       // Parse LLM response — handle potential markdown wrapping
       let cleaned = content.trim();
@@ -695,7 +700,7 @@ Return ONLY valid JSON. No markdown, no explanations.`;
         recommendedAngle: String(parsed.recommendedAngle || 'Standard outreach'),
         estimatedDealSize: String(parsed.estimatedDealSize || 'Unknown'),
         urgencyLevel: String(parsed.urgencyLevel || 'medium'),
-        aiProvider: 'z-ai',
+        aiProvider: resolvedAIProvider,
       };
     } catch (parseErr) {
       console.error(`[AutonomousOutreach] LLM analysis parsing failed for ${companyName}:`, parseErr);
@@ -713,7 +718,7 @@ Return ONLY valid JSON. No markdown, no explanations.`;
         recommendedAngle: 'Standard outreach',
         estimatedDealSize: 'Unknown',
         urgencyLevel: 'medium',
-        aiProvider: 'z-ai',
+        aiProvider: resolvedAIProvider,
       };
     }
 
@@ -824,7 +829,8 @@ export async function classifyReplyIntent(
     ownerName?: string;
     previousMessages?: string;
     niche?: string;
-  }
+  },
+  userId: string
 ): Promise<ReplyClassification> {
   const defaultClassification: ReplyClassification = {
     intent: 'neutral',
@@ -841,19 +847,10 @@ export async function classifyReplyIntent(
       return quickClassify;
     }
 
-    // Initialize ZAI SDK
-    let zai: ZAI;
-    try {
-      zai = await ZAI.create();
-    } catch {
-      console.error('[AutonomousOutreach] Failed to initialize AI SDK for reply classification');
+    if (!userId) {
+      console.error('[AutonomousOutreach] Reply classification blocked: authenticated user ID is missing');
       return defaultClassification;
     }
-
-    // Deduct credit for classification
-    const userId = 'system'; // Will be overridden by caller with proper userId
-    // Note: Credit deduction should happen at the caller level with the actual userId
-    // This function focuses on the AI classification logic
 
     const contextStr = [
       leadContext.businessName ? `Business: ${leadContext.businessName}` : '',
@@ -903,7 +900,7 @@ Rules for shouldAutoRespond:
 
 Return ONLY valid JSON. No markdown.`;
 
-    const completion = await zai.chat.completions.create({
+    const completion = await executeAICompletion({
       messages: [
         {
           role: 'system',
@@ -911,10 +908,12 @@ Return ONLY valid JSON. No markdown.`;
         },
         { role: 'user', content: classificationPrompt },
       ],
-      model: 'auto',
-    });
+    }, userId, 'autonomous_reply_intent_classification');
 
-    const content = completion.choices?.[0]?.message?.content || '';
+    if (!completion.success) {
+      throw new Error(completion.error || 'AI reply classification failed');
+    }
+    const content = completion.content || '';
 
     // Parse response
     let cleaned = content.trim();
@@ -995,7 +994,7 @@ export async function classifyReplyAndAct(
     }
 
     // Classify
-    const classification = await classifyReplyIntent(messageContent, leadContext);
+    const classification = await classifyReplyIntent(messageContent, leadContext, userId);
 
     // Auto-move based on intent
     if (POSITIVE_INTENTS.includes(classification.intent)) {
@@ -1104,7 +1103,7 @@ export async function autoMovePipelineStage(
 
     // For significant jumps, use AI to validate the progression
     if (shouldValidateWithAI(lead.stage, nextStage)) {
-      const aiApproval = await validateStageProgressionWithAI(lead, trigger, nextStage);
+      const aiApproval = await validateStageProgressionWithAI(lead, trigger, nextStage, userId);
       if (!aiApproval.approved) {
         return { moved: false, fromStage: lead.stage, toStage: nextStage, reason: aiApproval.reason || 'AI validation did not approve progression' };
       }
@@ -1455,10 +1454,11 @@ function shouldValidateWithAI(currentStage: string, nextStage: string): boolean 
 async function validateStageProgressionWithAI(
   lead: { id: string; businessName: string; stage: string; niche?: string | null },
   trigger: PipelineTrigger,
-  proposedStage: string
+  proposedStage: string,
+  userId: string
 ): Promise<{ approved: boolean; reason?: string }> {
   try {
-    const zai = await ZAI.create();
+    if (!userId) throw new Error('Authenticated user context is required for AI stage validation');
 
     const prompt = `You are a sales pipeline validator. A lead is being auto-moved in the sales pipeline.
 
@@ -1480,15 +1480,17 @@ Return a JSON object:
 
 Return ONLY valid JSON.`;
 
-    const completion = await zai.chat.completions.create({
+    const completion = await executeAICompletion({
       messages: [
         { role: 'system', content: 'You are a precise validator. Return only valid JSON.' },
         { role: 'user', content: prompt },
       ],
-      model: 'auto',
-    });
+    }, userId, 'autonomous_pipeline_stage_validation');
 
-    const content = completion.choices?.[0]?.message?.content || '';
+    if (!completion.success) {
+      throw new Error(completion.error || 'AI stage validation failed');
+    }
+    const content = completion.content || '';
     let cleaned = content.trim();
     if (cleaned.startsWith('```')) {
       cleaned = cleaned.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '');
