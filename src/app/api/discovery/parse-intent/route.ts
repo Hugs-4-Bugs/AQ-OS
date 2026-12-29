@@ -16,7 +16,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@/lib/auth-middleware';
-import ZAI from 'z-ai-web-dev-sdk';
+import { executeAICompletion } from '@/lib/ai/ai-provider';
 import {
   extractHardCriteria,
   type HardCriteria,
@@ -203,16 +203,18 @@ export async function POST(request: NextRequest) {
 
       let parsed: ParsedDiscoveryIntent;
       try {
-        const zai = await ZAI.create();
-        const response = await zai.chat.completions.create({
+        const response = await executeAICompletion({
           messages: [
             { role: 'system', content: SYSTEM_PROMPT },
             { role: 'user', content: query },
           ],
-          model: 'auto',
-        });
+          config: { model: 'auto' },
+        }, user.id, 'discovery_parse_intent');
+        if (!response.success) {
+          throw new Error(response.error || 'AI intent parsing failed');
+        }
 
-        const content = response.choices?.[0]?.message?.content || '{}';
+        const content = response.content || '{}';
         let cleaned = content.trim();
         if (cleaned.startsWith('```')) {
           cleaned = cleaned.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '');

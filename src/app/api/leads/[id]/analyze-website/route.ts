@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
 import { canUserAccessLead } from '@/lib/lead-resolution';
-import ZAI from 'z-ai-web-dev-sdk';
+import { executeAICompletion } from '@/lib/ai/ai-provider';
 
 // POST /api/leads/[id]/analyze-website - AI Website Analysis
 export async function POST(
@@ -42,9 +42,7 @@ export async function POST(
       : `https://${lead.website}`;
 
     // Use LLM to analyze the website based on the URL and business context
-    const zai = await ZAI.create();
-
-    const completion = await zai.chat.completions.create({
+    const completion = await executeAICompletion({
       messages: [
         {
           role: 'assistant',
@@ -84,10 +82,12 @@ ${lead.communications?.length ? `**Recent Communications Context:** ${lead.commu
 Provide a comprehensive website analysis with scores and improvement recommendations.`,
         },
       ],
-      thinking: { type: 'disabled' },
-    });
+    }, user.id, 'lead_website_analysis');
+    if (!completion.success) {
+      throw new Error(completion.error || 'AI website analysis failed');
+    }
 
-    const responseText = completion.choices?.[0]?.message?.content || '';
+    const responseText = completion.content || '';
 
     let analysis: Record<string, unknown>;
     try {
