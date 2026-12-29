@@ -720,7 +720,7 @@ describe('Agent runtime account-level provider inheritance', () => {
       triggerSource: 'manual',
     });
 
-    expect(result.status).toBe('completed');
+    expect(result.status, result.error || 'Agent runtime failed without an error message').toBe('completed');
     expect(result.finalAnswer).toBe('execution complete');
     expect(mockExecuteAICompletion).toHaveBeenCalledWith(
       expect.objectContaining({
