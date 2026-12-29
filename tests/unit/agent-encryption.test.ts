@@ -702,12 +702,12 @@ describe('Agent runtime account-level provider inheritance', () => {
     const personalKey = 'personal-openai-key-for-agent-runtime-test';
 
     mockDb.agent.findFirst.mockResolvedValueOnce(systemAgent());
-    mockDb.userSettings.findUnique.mockResolvedValueOnce({
+    mockDb.userSettings.findUnique.mockResolvedValue({
       aiExecutionMode: 'byok',
       aiByokDefaultProvider: 'openai',
       aiByokDefaultModel: 'gpt-4o-mini',
     });
-    mockDb.userAIProvider.findUnique.mockResolvedValueOnce({
+    mockDb.userAIProvider.findUnique.mockResolvedValue({
       status: 'active',
       encryptedCredential: encryptCredential(personalKey),
       modelPreferences: JSON.stringify({ defaultModel: 'gpt-4o-mini' }),
