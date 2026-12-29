@@ -707,10 +707,16 @@ describe('Agent runtime account-level provider inheritance', () => {
       aiByokDefaultProvider: 'openai',
       aiByokDefaultModel: 'gpt-4o-mini',
     });
-    mockDb.userAIProvider.findUnique.mockResolvedValue({
-      status: 'active',
-      encryptedCredential: encryptCredential(personalKey),
-      modelPreferences: JSON.stringify({ defaultModel: 'gpt-4o-mini' }),
+    mockDb.userAIProvider.findUnique.mockImplementation(async (args: {
+      where: { userId_provider: { userId: string; provider: string } };
+    }) => {
+      const lookup = args.where.userId_provider;
+      if (lookup.userId !== 'user-1' || lookup.provider !== 'openai') return null;
+      return {
+        status: 'active',
+        encryptedCredential: encryptCredential(personalKey),
+        modelPreferences: JSON.stringify({ defaultModel: 'gpt-4o-mini' }),
+      };
     });
 
     const { runAgent } = await import('@/lib/ai/agent-runtime');
@@ -720,6 +726,9 @@ describe('Agent runtime account-level provider inheritance', () => {
       triggerSource: 'manual',
     });
 
+    expect(mockDb.userAIProvider.findUnique).toHaveBeenCalledWith(expect.objectContaining({
+      where: { userId_provider: { userId: 'user-1', provider: 'openai' } },
+    }));
     expect(result.status, result.error || 'Agent runtime failed without an error message').toBe('completed');
     expect(result.finalAnswer).toBe('execution complete');
     expect(mockExecuteAICompletion).toHaveBeenCalledWith(

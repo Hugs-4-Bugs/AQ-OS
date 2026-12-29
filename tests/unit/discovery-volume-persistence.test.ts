@@ -131,6 +131,12 @@ const zaiState = vi.hoisted(() => {
   };
 });
 
+const mockExecuteAICompletion = vi.hoisted(() => vi.fn());
+
+vi.mock('@/lib/ai/ai-provider', () => ({
+  executeAICompletion: mockExecuteAICompletion,
+}));
+
 vi.mock('z-ai-web-dev-sdk', () => ({
   default: {
     create: async () => ({
@@ -198,6 +204,24 @@ const baseParams = (over: Partial<import('@/lib/lead-discovery-service').Discove
 });
 
 beforeEach(() => {
+  vi.clearAllMocks();
+  mockExecuteAICompletion.mockReset();
+  mockExecuteAICompletion.mockImplementation(async (request: {
+    messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>;
+  }) => {
+    const sdk = (await import('z-ai-web-dev-sdk')).default;
+    const client = await sdk.create();
+    const response = await client.chat.completions.create({ messages: request.messages });
+    return {
+      success: true,
+      content: response.choices?.[0]?.message?.content || '',
+      provider: 'z-ai',
+      model: 'test-model',
+      tokensUsed: 10,
+      latencyMs: 1,
+      retries: 0,
+    };
+  });
   state.createdLeads.length = 0;
   state.jobUpdates.length = 0;
   state.duplicateOf = null;

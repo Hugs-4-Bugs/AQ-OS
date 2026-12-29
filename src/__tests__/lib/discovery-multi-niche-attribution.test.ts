@@ -143,7 +143,7 @@ function makeZai(scenario: SdkScenario) {
     },
     chat: {
       completions: {
-        create: vi.fn(async ({ messages }: { messages: Array<{ role: string; content: string }> }) => {
+        create: vi.fn(async ({ messages }: { messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> }) => {
           const userPrompt = messages.find((m) => m.role === 'user')?.content ?? '';
           const ctx = parseExtractionContext(userPrompt);
           const key = `${ctx.niche}|${ctx.country}`;
@@ -182,7 +182,7 @@ async function runJob(
   const zai = makeZai(scenario) as unknown as ZAI;
   vi.mocked(ZAI.create).mockResolvedValue(zai);
   mockExecuteAICompletion.mockImplementation(async (
-    request: { messages: Array<{ role: string; content: string }> },
+    request: { messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> },
     userId: string,
     action: string
   ) => {
