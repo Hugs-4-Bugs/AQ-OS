@@ -30,7 +30,7 @@ vi.mock('@/lib/db', () => ({
     },
     workflowLog: { create: vi.fn() },
     auditLog: { create: vi.fn(), findMany: vi.fn(), count: vi.fn() },
-    notification: { create: vi.fn(), findMany: vi.fn(), update: vi.fn(), count: vi.fn() },
+    notification: { create: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), update: vi.fn(), count: vi.fn() },
     competitorData: { findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn(), count: vi.fn() },
     gdprRequest: { create: vi.fn(), findFirst: vi.fn(), update: vi.fn() },
     userSettings: { findUnique: vi.fn(), upsert: vi.fn(), update: vi.fn() },
@@ -77,7 +77,9 @@ vi.mock('@/lib/workflow-credits', () => ({
 }));
 
 vi.mock('@/lib/realtime-event-bus', () => ({
-  publishEvent: vi.fn(),
+  // publishNotificationCreated() calls .catch() on the result — the double
+  // must return a promise, exactly like the real event bus.
+  publishEvent: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('@/lib/feature-flags', () => ({
@@ -90,8 +92,63 @@ vi.mock('@/lib/email', () => ({
 }));
 
 import { executeWorkflow, pauseExecution, resumeExecution, cancelExecution, retryExecution, getExecutionMetrics } from '@/lib/workflow-engine';
+import { checkExecutionLimit } from '@/lib/workflow-credits';
 import { db } from '@/lib/db';
 const mockDb = db as any;
+
+// ═════════════════════════════════════════════════════════════
+// Notification persistence double
+//
+// createNotificationOnce (used by the workflow engine for
+// workflow_completed / workflow_failed) performs a dedupe lookup
+// via db.notification.findFirst and then persists via
+// db.notification.create. The mock must therefore:
+//   • provide findFirst (returning null by default — no prior row)
+//   • return a realistic persisted Prisma row shape from create
+//   • reset its sequence/state safely before every test
+// ═════════════════════════════════════════════════════════════
+
+interface MockNotificationData {
+  userId: string;
+  type: string;
+  title: string;
+  message: string;
+  actionUrl?: string | null;
+  metadata?: string | null;
+  deliveredVia?: string;
+}
+
+let notificationSeq = 0;
+
+function persistedNotificationRow(data: MockNotificationData) {
+  notificationSeq += 1;
+  return {
+    id: `notif_${notificationSeq}`,
+    userId: data.userId,
+    type: data.type,
+    title: data.title,
+    message: data.message,
+    read: false,
+    actionUrl: data.actionUrl ?? null,
+    metadata: data.metadata ?? null,
+    deliveredVia: data.deliveredVia ?? 'in_app',
+    createdAt: new Date(),
+  };
+}
+
+function setupNotificationMocks() {
+  // Dedupe lookups find no prior row by default; individual tests override
+  // this to simulate an already-delivered notification or a lookup failure.
+  mockDb.notification.findFirst.mockResolvedValue(null);
+  mockDb.notification.create.mockImplementation(
+    async ({ data }: { data: MockNotificationData }) => persistedNotificationRow(data),
+  );
+}
+
+beforeEach(() => {
+  notificationSeq = 0;
+  setupNotificationMocks();
+});
 
 // ═══════════════════════════════════════════════════════════════════
 // FULL EXECUTION PIPELINE (trigger → steps → completion)
@@ -170,6 +227,37 @@ describe('Full Workflow Execution Pipeline', () => {
 
     const result = await executeWorkflow('wf_pipeline', 'user_1', { leadId: 'lead_1' });
     expect(result.status).toBeDefined();
+
+    // ── Completion notification persistence ────────────────────────────
+    // A successful full run must persist exactly one workflow_completed
+    // notification for the user who owns the workflow (engine path via
+    // createNotificationOnce).
+    const completedIndex = mockDb.notification.create.mock.calls.findIndex(
+      ([{ data }]: [{ data: { type: string } }]) => data?.type === 'workflow_completed',
+    );
+    expect(completedIndex).toBeGreaterThanOrEqual(0);
+    const createArg = mockDb.notification.create.mock.calls[completedIndex][0] as {
+      data: MockNotificationData & { metadata: string };
+    };
+    expect(createArg.data.userId).toBe('user_1');
+    expect(createArg.data.title).toBe('Workflow completed');
+    // createNotificationOnce embeds the dedupe key in the row metadata —
+    // the replay/retry of the same execution id must dedupe on it.
+    expect(createArg.data.metadata).toContain('"dedupeKey":"wfexec:exec_pipeline:completed"');
+    // The create double returns a realistic persisted Prisma row — prove the
+    // persisted row carries the requested identity and lifecycle fields.
+    const completedResult = (await mockDb.notification.create.mock.results[
+      completedIndex
+    ].value) as Record<string, unknown>;
+    expect(completedResult).toMatchObject({
+      userId: 'user_1',
+      type: 'workflow_completed',
+      read: false,
+      title: 'Workflow completed',
+      message: expect.stringContaining('workflow run finished successfully'),
+    });
+    expect(completedResult.id).toMatch(/^notif_/);
+    expect(completedResult.createdAt).toBeInstanceOf(Date);
   });
 
   it('should create execution record with correct initial state', async () => {
@@ -271,16 +359,36 @@ describe('Scheduled Trigger', () => {
   });
 
   it('should respect cron schedule timing', () => {
+    // NOTE: this simplified local helper is NOT the production scheduler.
+    // The real implementation is shouldFireSchedule()/evaluateCron() in
+    // src/lib/workflow-triggers.ts (timezone-aware, catch-up window,
+    // missed-job policy), covered by
+    // tests/unit/workflow-schedule-timezone.test.ts. This helper must still
+    // be timezone-independent so the test is deterministic on any host: the
+    // fixtures below are UTC instants, so compare against UTC wall-clock
+    // parts (getUTCHours/getUTCMinutes), never the host's local time.
     function shouldExecuteNow(cron: string, now: Date): boolean {
       // Simplified cron parser — just checks hour for "0 9 * * *"
       if (cron === '0 9 * * *') {
-        return now.getHours() === 9 && now.getMinutes() === 0;
+        return now.getUTCHours() === 9 && now.getUTCMinutes() === 0;
       }
       return false;
     }
 
     expect(shouldExecuteNow('0 9 * * *', new Date('2024-01-15T09:00:00Z'))).toBe(true);
     expect(shouldExecuteNow('0 9 * * *', new Date('2024-01-15T10:00:00Z'))).toBe(false);
+  });
+
+  it('agrees with the real scheduler for the same cron expression', async () => {
+    // Bridge to the production scheduler so this suite cannot silently
+    // drift from it: the same UTC instants must evaluate identically through
+    // shouldFireSchedule (with an explicit UTC timezone).
+    const { shouldFireSchedule } = await import('@/lib/workflow-triggers');
+    const config = { frequency: 'cron', cron: '0 9 * * *', timezone: 'UTC' };
+    // 09:05 UTC is inside the 15-minute catch-up window after 09:00.
+    expect(shouldFireSchedule(config, new Date('2024-01-15T09:05:00Z'))).toBe(true);
+    // 10:00 UTC is far past the catch-up window.
+    expect(shouldFireSchedule(config, new Date('2024-01-15T10:00:00Z'))).toBe(false);
   });
 });
 
@@ -399,5 +507,151 @@ describe('Cross-Service Steps', () => {
     } catch (error) {
       expect((error as Error).message).toBe('External service unavailable');
     }
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════
+// WORKFLOW COMPLETION NOTIFICATIONS (persistence, dedupe, failure)
+// ═══════════════════════════════════════════════════════════════════
+
+describe('Workflow Completion Notifications', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockDb.$transaction.mockImplementation((callback: (tx: unknown) => unknown) =>
+      typeof callback === 'function' ? callback(mockDb) : callback
+    );
+    mockDb.workflowExecutionLead.count.mockResolvedValue(0);
+    mockDb.workflowExecution.updateMany.mockResolvedValue({ count: 1 });
+    mockDb.workflowExecution.findFirst.mockImplementation(async ({ where }: {
+      where?: { id?: string; idempotencyKey?: string; workflowId?: string };
+    }) => {
+      if (where?.idempotencyKey) return null;
+      if (where?.id) {
+        return {
+          id: where.id,
+          status: 'running',
+          retryCount: 0,
+          maxRetries: 3,
+          workflowId: where.workflowId ?? 'wf_notify',
+          workflow: { userId: 'user_1', id: where.workflowId ?? 'wf_notify' },
+        };
+      }
+      return null;
+    });
+    // The pipeline suite's "limit reached" test pins checkExecutionLimit to
+    // allowed:false; mock implementations persist across describes, so every
+    // suite that runs a real executeWorkflow() must re-pin it to allowed.
+    (checkExecutionLimit as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      allowed: true,
+      current: 0,
+      limit: 100,
+    });
+    // Re-apply the file-level notification double defaults after this
+    // describe's clearAllMocks (implementations survive, but be explicit).
+    setupNotificationMocks();
+  });
+
+  async function runCompletingWorkflow() {
+    const workflow = createTestWorkflow({
+      id: 'wf_notify',
+      status: 'active',
+      triggerType: 'lead_discovered',
+    });
+
+    mockDb.workflowDefinition.findFirst.mockResolvedValue({
+      ...workflow,
+      workflowSteps: [
+        { id: 's1', type: 'send_email', name: 'Send Welcome', config: '{}', order: 0, nextStepId: null },
+      ],
+    });
+
+    mockDb.workflowExecution.create.mockResolvedValue({
+      id: 'exec_notify',
+      status: 'running',
+      currentStep: 0,
+      totalSteps: 1,
+      maxRetries: 3,
+      timeoutMs: 300000,
+    });
+
+    mockDb.workflowExecution.update.mockResolvedValue({});
+    mockDb.workflowExecution.findUnique.mockResolvedValue({
+      id: 'exec_notify',
+      status: 'running',
+      error: null,
+      retryCount: 0,
+      maxRetries: 3,
+    });
+
+    const { executeAction } = await import('@/lib/workflow-actions');
+    (executeAction as ReturnType<typeof vi.fn>).mockResolvedValue({
+      success: true,
+      output: { sent: true },
+    });
+
+    return executeWorkflow('wf_notify', 'user_1', { leadId: 'lead_1' });
+  }
+
+  function completedCreateCalls() {
+    return mockDb.notification.create.mock.calls.filter(
+      ([{ data }]: [{ data: { type: string } }]) => data?.type === 'workflow_completed',
+    );
+  }
+
+  it('prevents duplicate completion notifications for repeated dedupe keys (replay/retry)', async () => {
+    // First run: no prior notification — lookup misses, notification created.
+    await runCompletingWorkflow();
+    expect(completedCreateCalls()).toHaveLength(1);
+
+    // Simulate a replay/retry of the same execution: the dedupe lookup now
+    // finds the already-persisted notification (as the real database would).
+    mockDb.notification.findFirst.mockImplementation(async ({ where }: {
+      where?: { userId?: string; metadata?: { contains?: string } };
+    }) => {
+      if (where?.metadata?.contains?.includes('wfexec:exec_notify:completed')) {
+        return { id: 'notif_existing' };
+      }
+      return null;
+    });
+
+    const second = await runCompletingWorkflow();
+    expect(second.status).toBeDefined();
+    // The dedupe lookup must be consulted and must suppress a second create.
+    expect(mockDb.notification.findFirst).toHaveBeenCalled();
+    expect(completedCreateCalls()).toHaveLength(1);
+  });
+
+  it('does not create a completion notification when the dedupe lookup already matches before the run', async () => {
+    mockDb.notification.findFirst.mockImplementation(async ({ where }: {
+      where?: { metadata?: { contains?: string } };
+    }) => {
+      if (where?.metadata?.contains?.includes('wfexec:exec_notify:completed')) {
+        return { id: 'notif_existing' };
+      }
+      return null;
+    });
+
+    await runCompletingWorkflow();
+    expect(completedCreateCalls()).toHaveLength(0);
+  });
+
+  it('survives notification persistence failure — the execution still completes', async () => {
+    mockDb.notification.create.mockRejectedValue(new Error('notification table unavailable'));
+
+    // Must not throw: notification problems never fail the execution path.
+    const result = await runCompletingWorkflow();
+    expect(result.status).toBeDefined();
+  });
+
+  it('does not create a duplicate notification when the dedupe lookup itself fails (at-most-once)', async () => {
+    // Fail-closed contract: when the lookup fails we cannot prove the
+    // notification is absent, so createNotificationOnce must NOT create —
+    // creating anyway could yield a duplicate on the next retry.
+    mockDb.notification.findFirst.mockRejectedValue(new Error('dedupe lookup failed'));
+
+    const result = await runCompletingWorkflow();
+    expect(result.status).toBeDefined();
+    expect(mockDb.notification.findFirst).toHaveBeenCalled();
+    expect(completedCreateCalls()).toHaveLength(0);
   });
 });
