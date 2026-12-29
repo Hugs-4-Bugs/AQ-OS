@@ -18,6 +18,7 @@ const mockRecordAuditEvent = vi.hoisted(() => vi.fn().mockResolvedValue({
   sequence: 1,
   eventHash: 'test-hash',
 }));
+const mockExecuteAICompletion = vi.hoisted(() => vi.fn());
 
 const mockDb = {
   userSettings: {
@@ -72,7 +73,7 @@ vi.mock('@/lib/security/audit-chain', () => ({
 
 // Mock the AI provider (so agent runtime doesn't make real API calls)
 vi.mock('@/lib/ai/ai-provider', () => ({
-  executeAICompletion: vi.fn(),
+  executeAICompletion: mockExecuteAICompletion,
 }));
 
 // Mock the agent-tools registry (to avoid loading the real registry)
@@ -633,5 +634,138 @@ describe('Agent Service', () => {
     expect(isToolAllowed(agent, 'lead.update')).toBe(false);
     expect(isToolAllowed(agent, 'not.configured.tool')).toBe(false);
     expect(getToolPermission(agent, 'email.send')).toBe('send_with_approval');
+  });
+});
+
+
+describe('Agent runtime account-level provider inheritance', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.resetModules();
+    vi.doUnmock('@/lib/ai/user-ai-provider-service');
+
+    mockDb.userSettings.findUnique.mockResolvedValue({
+      aiExecutionMode: 'managed',
+      aiByokDefaultProvider: null,
+      aiByokDefaultModel: null,
+    });
+    mockDb.userAIProvider.findUnique.mockResolvedValue(null);
+    mockDb.agent.findFirst.mockResolvedValue(null);
+    mockDb.agentRun.create.mockResolvedValue({ id: 'agent-run-1' });
+    mockDb.agentRun.update.mockResolvedValue({});
+    mockDb.agent.update.mockResolvedValue({});
+    mockDb.agentMemory.findMany.mockResolvedValue([]);
+    mockDb.agentMemory.create.mockImplementation(async ({ data }) => ({
+      id: 'agent-memory-1',
+      ...data,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    }));
+    mockExecuteAICompletion.mockResolvedValue({
+      success: true,
+      content: 'FINAL_ANSWER: execution complete',
+      provider: 'openai',
+      model: 'gpt-4o-mini',
+      tokensUsed: 12,
+      latencyMs: 5,
+      retries: 0,
+    });
+  });
+
+  function systemAgent(overrides: Record<string, unknown> = {}) {
+    return {
+      id: 'system-agent-1',
+      userId: 'user-1',
+      orgId: null,
+      name: 'Research Agent',
+      description: 'Researches an assigned lead',
+      objective: 'Research thoroughly',
+      classification: 'system',
+      systemKey: 'RESEARCH',
+      provider: 'z-ai',
+      model: 'glm-4.6',
+      modelStrategy: JSON.stringify({ strategy: 'single' }),
+      memoryScopes: JSON.stringify(['agent']),
+      executionState: 'idle',
+      toolPermissions: '{}',
+      memoryConfig: JSON.stringify({ windowSize: 20, maxTokens: 4000 }),
+      retryPolicy: JSON.stringify({ maxRetries: 0, backoffMs: 1000 }),
+      maxIterations: 1,
+      timeoutMs: 30000,
+      status: 'active',
+      ...overrides,
+    };
+  }
+
+  it('routes a seeded single-brain system agent through the user BYOK default', async () => {
+    const { encryptCredential } = await import('@/lib/crypto/encryption');
+    const personalKey = 'personal-openai-key-for-agent-runtime-test';
+
+    mockDb.agent.findFirst.mockResolvedValueOnce(systemAgent());
+    mockDb.userSettings.findUnique.mockResolvedValueOnce({
+      aiExecutionMode: 'byok',
+      aiByokDefaultProvider: 'openai',
+      aiByokDefaultModel: 'gpt-4o-mini',
+    });
+    mockDb.userAIProvider.findUnique.mockResolvedValueOnce({
+      status: 'active',
+      encryptedCredential: encryptCredential(personalKey),
+      modelPreferences: JSON.stringify({ defaultModel: 'gpt-4o-mini' }),
+    });
+
+    const { runAgent } = await import('@/lib/ai/agent-runtime');
+    const result = await runAgent({
+      agentId: 'system-agent-1',
+      userId: 'user-1',
+      triggerSource: 'manual',
+    });
+
+    expect(result.status).toBe('completed');
+    expect(result.finalAnswer).toBe('execution complete');
+    expect(mockExecuteAICompletion).toHaveBeenCalledWith(
+      expect.objectContaining({
+        config: expect.objectContaining({
+          provider: 'openai',
+          model: 'gpt-4o-mini',
+        }),
+      }),
+      'user-1',
+      expect.stringContaining('agent:system-agent-1:run:agent-run-1'),
+      { credential: personalKey },
+    );
+  });
+
+  it('preserves an explicit custom-agent Z-AI choice instead of overriding it with the account default', async () => {
+    mockDb.agent.findFirst.mockResolvedValueOnce(systemAgent({
+      id: 'custom-agent-1',
+      classification: 'custom',
+      systemKey: null,
+    }));
+    mockDb.userSettings.findUnique.mockResolvedValue({
+      aiExecutionMode: 'byok',
+      aiByokDefaultProvider: 'openai',
+      aiByokDefaultModel: 'gpt-4o-mini',
+    });
+
+    const { runAgent } = await import('@/lib/ai/agent-runtime');
+    const result = await runAgent({
+      agentId: 'custom-agent-1',
+      userId: 'user-1',
+      triggerSource: 'manual',
+    });
+
+    expect(result.status).toBe('completed');
+    expect(mockDb.userSettings.findUnique).not.toHaveBeenCalled();
+    expect(mockExecuteAICompletion).toHaveBeenCalledWith(
+      expect.objectContaining({
+        config: expect.objectContaining({
+          provider: 'z-ai',
+          model: 'glm-4.6',
+        }),
+      }),
+      'user-1',
+      expect.stringContaining('agent:custom-agent-1:run:agent-run-1'),
+      undefined,
+    );
   });
 });

@@ -73,7 +73,11 @@ import { evaluateAuthorization, authorizeAndInvokeTool, type AgentToolAuthContex
 import { escalateApproval } from '@/lib/ai/approval-escalation';
 import { executeAICompletion } from '@/lib/ai/ai-provider';
 import { debug as logDebug } from '@/lib/logger';
-import { resolveProviderApiKey, markProviderInvalid } from '@/lib/ai/user-ai-provider-service';
+import {
+  resolveDefaultAIProvider,
+  resolveProviderApiKey,
+  markProviderInvalid,
+} from '@/lib/ai/user-ai-provider-service';
 import {
   appendMemoryScoped,
   readMemoryScoped,
@@ -243,14 +247,37 @@ export async function runAgent(opts: AgentRunOptions): Promise<AgentRunResult> {
   let apiKey: string | undefined;
   let credentialSource: 'user' | 'platform' | undefined;
   let credentialVersion: string | undefined;
-  if (modelStrategy.strategy === 'single' && agent.provider !== 'z-ai') {
+  let aiExecutionProvider = agent.provider;
+  let aiExecutionModel = agent.model;
+
+  if (modelStrategy.strategy === 'single') {
     try {
-      const resolved = await resolveProviderApiKey(opts.userId, agent.provider);
-      apiKey = resolved.apiKey;
-      credentialSource = resolved.source;
-      credentialVersion = resolved.credentialVersion;
+      if (agent.classification === 'system' && agent.provider === 'z-ai') {
+        // Seeded system agents carry z-ai/glm-4.6 as their platform default.
+        // Treat that untouched seed as an account-policy default, not an
+        // irrevocable provider choice: BYOK accounts must use their selected
+        // personal provider, while managed accounts retain the Z-AI gateway.
+        const resolved = await resolveDefaultAIProvider(opts.userId);
+        aiExecutionProvider = resolved.provider;
+        aiExecutionModel = resolved.model || agent.model;
+        apiKey = resolved.credential;
+        credentialSource = resolved.source === 'user' ? 'user' : 'platform';
+        credentialVersion = resolved.credentialVersion;
+      } else if (agent.provider !== 'z-ai') {
+        // Custom agents and agents with an explicit non-Z-AI provider retain
+        // their configured provider and resolve only that provider's key.
+        const resolved = await resolveProviderApiKey(opts.userId, agent.provider);
+        apiKey = resolved.apiKey;
+        credentialSource = resolved.source;
+        credentialVersion = resolved.credentialVersion;
+      }
     } catch (err) {
-      return failRun(run.id, startedAt, `AI brain "${agent.provider}" is not available: ${err instanceof Error ? err.message : String(err)}`, agent.id);
+      return failRun(
+        run.id,
+        startedAt,
+        `AI brain "${aiExecutionProvider}" is not available: ${err instanceof Error ? err.message : String(err)}`,
+        agent.id,
+      );
     }
   }
 
@@ -348,8 +375,8 @@ export async function runAgent(opts: AgentRunOptions): Promise<AgentRunResult> {
                 ...boundedMemory.map(m => ({ role: m.role as 'user' | 'assistant' | 'system', content: m.content })),
               ],
               config: {
-                provider: agent.provider as never,
-                model: agent.model,
+                provider: aiExecutionProvider as never,
+                model: aiExecutionModel,
                 maxTokens: memoryConfig.maxTokens,
                 temperature: 0.7,
                 retries: retryPolicy.maxRetries,
@@ -364,7 +391,7 @@ export async function runAgent(opts: AgentRunOptions): Promise<AgentRunResult> {
               if (credentialSource === 'user') {
                 await markProviderInvalid({
                   userId: opts.userId,
-                  provider: agent.provider,
+                  provider: aiExecutionProvider,
                   error: result.error,
                   credentialVersion,
                 });

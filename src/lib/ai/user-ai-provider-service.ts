@@ -487,6 +487,7 @@ export interface ResolvedDefaultAIProvider {
   provider: ProviderType;
   model?: string;
   credential?: string;
+  credentialVersion?: string;
   source: 'managed' | 'user';
 }
 
@@ -640,6 +641,7 @@ export async function resolveDefaultAIProvider(userId: string): Promise<Resolved
     provider: provider as ProviderType,
     model: preferences.defaultModel || savedModel,
     credential: decryptCredential(row.encryptedCredential),
+    credentialVersion: createHash('sha256').update(row.encryptedCredential).digest('hex'),
     source: 'user',
   };
 }
