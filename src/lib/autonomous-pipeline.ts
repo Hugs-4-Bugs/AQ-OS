@@ -65,7 +65,7 @@ Return JSON with these exact keys:
 Be concise and accurate.`,
       },
     ],
-    config: { provider: 'z-ai', model: 'auto' },
+    config: { temperature: 0 },
   }, userId, 'autonomous_campaign_parse');
 
   if (!response.success) throw new Error(response.error || 'Campaign instruction parsing failed');
