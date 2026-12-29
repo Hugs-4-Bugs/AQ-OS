@@ -4,6 +4,10 @@ import ZAI from 'z-ai-web-dev-sdk';
 import { withAuth } from '@/lib/auth-middleware';
 import { canUserAccessLead } from '@/lib/lead-resolution';
 import { executeAICompletion } from '@/lib/ai/ai-provider';
+import {
+  AI_CONSENT_REQUIRED_CODE,
+  isAiConsentErrorMessage,
+} from '@/lib/ai/consent-gate';
 import { checkPlanEntitlement } from '@/lib/entitlement-middleware';
 import { loadPersonalContextForAi } from '@/lib/personal-context';
 
@@ -107,7 +111,19 @@ Be specific and analytical. Reference actual observations about the business. Re
           },
         ],
       }, user.id, 'lead_deep_analysis');
-      if (!completion.success) throw new Error(completion.error || 'AI lead analysis failed');
+      if (!completion.success) {
+        // Consent-blocked analysis is a client-actionable permission
+        // state — return 403 with a machine-readable code (and the real
+        // message) instead of a generic 500 so the UI can offer a
+        // one-click consent grant + retry.
+        if (completion.errorCode === AI_CONSENT_REQUIRED_CODE || isAiConsentErrorMessage(completion.error)) {
+          return NextResponse.json(
+            { error: completion.error, code: AI_CONSENT_REQUIRED_CODE },
+            { status: 403 }
+          );
+        }
+        throw new Error(completion.error || 'AI lead analysis failed');
+      }
       const responseText = completion.content || '';
 
       let analysis: Record<string, unknown>;

@@ -3,6 +3,10 @@ import { withAuth } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
 import { canUserAccessLead } from '@/lib/lead-resolution';
 import { executeAICompletion } from '@/lib/ai/ai-provider';
+import {
+  AI_CONSENT_REQUIRED_CODE,
+  isAiConsentErrorMessage,
+} from '@/lib/ai/consent-gate';
 
 // POST /api/leads/[id]/analyze-website - AI Website Analysis
 export async function POST(
@@ -84,6 +88,16 @@ Provide a comprehensive website analysis with scores and improvement recommendat
       ],
     }, user.id, 'lead_website_analysis');
     if (!completion.success) {
+      // Consent-blocked analysis is a client-actionable permission
+      // state — return 403 with a machine-readable code (and the real
+      // message) instead of a generic 500 so the UI can offer a
+      // one-click consent grant + retry.
+      if (completion.errorCode === AI_CONSENT_REQUIRED_CODE || isAiConsentErrorMessage(completion.error)) {
+        return NextResponse.json(
+          { error: completion.error, code: AI_CONSENT_REQUIRED_CODE },
+          { status: 403 }
+        );
+      }
       throw new Error(completion.error || 'AI website analysis failed');
     }
 

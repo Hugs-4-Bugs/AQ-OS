@@ -13,6 +13,7 @@ import { logAuditEvent } from '@/lib/lead-audit';
 import { canUserAccessLead } from '@/lib/lead-resolution';
 import { getActiveWorkspaceIdForUser } from '@/lib/workspace-context';
 import { executeAICompletion } from '@/lib/ai/ai-provider';
+import { AI_CONSENT_REQUIRED_CODE } from '@/lib/ai/consent-gate';
 import ZAI from 'z-ai-web-dev-sdk';
 
 // ===== TYPES =====
@@ -22,6 +23,9 @@ export interface EnrichmentResult {
   leadId: string;
   fieldsUpdated: string[];
   error?: string;
+  /** Machine-readable failure code, e.g. AI_CONSENT_REQUIRED when the
+   *  enrichment was blocked because the account lacks ai_processing consent. */
+  errorCode?: string;
 }
 
 export interface EnrichedLeadData {
@@ -83,6 +87,7 @@ export async function enrichLead(leadId: string, userId: string): Promise<Enrich
           leadId,
           fieldsUpdated: [],
           error: 'AI processing consent is not granted. Please grant AI processing consent in Privacy Settings to use lead enrichment.',
+          errorCode: AI_CONSENT_REQUIRED_CODE,
         };
       }
     } catch {
@@ -92,6 +97,7 @@ export async function enrichLead(leadId: string, userId: string): Promise<Enrich
         leadId,
         fieldsUpdated: [],
         error: 'AI processing consent check failed. Please try again or contact support.',
+        errorCode: AI_CONSENT_REQUIRED_CODE,
       };
     }
 

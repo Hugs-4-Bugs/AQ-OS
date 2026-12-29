@@ -18,6 +18,7 @@ import ZAI from 'z-ai-web-dev-sdk';
 import { readZaiGatewayConfigStatus } from './zai-gateway-config';
 import { getCircuitBreaker, BreakerOpenError } from '@/lib/resilience/circuit-breaker';
 import { hasConsent } from '@/lib/compliance/consent-enforcement';
+import { AI_CONSENT_REQUIRED_CODE } from '@/lib/ai/consent-gate';
 import { warn as logWarn } from '@/lib/logger';
 import { sanitizeProviderDiagnostic } from '@/lib/ai/provider-secret-redaction';
 
@@ -68,6 +69,9 @@ export interface AICompletionResult {
   latencyMs: number;
   retries: number;
   error?: string;
+  /** Machine-readable failure code, e.g. AI_CONSENT_REQUIRED when the
+   *  call was blocked because the account lacks ai_processing consent. */
+  errorCode?: string;
 }
 
 export interface AIStreamChunk {
@@ -735,6 +739,7 @@ export async function executeAICompletion(
         latencyMs: 0,
         retries: 0,
         error: 'AI processing consent is not granted. Please grant AI processing consent in Privacy Settings to use AI-powered features.',
+        errorCode: AI_CONSENT_REQUIRED_CODE,
       };
     }
   } catch (consentErr) {
@@ -748,6 +753,7 @@ export async function executeAICompletion(
       latencyMs: 0,
       retries: 0,
       error: `AI processing consent check failed: ${sanitizeProviderDiagnostic(consentErr instanceof Error ? consentErr.message : 'unknown error')}`,
+      errorCode: AI_CONSENT_REQUIRED_CODE,
     };
   }
 
