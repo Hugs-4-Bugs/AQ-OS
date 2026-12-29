@@ -17,7 +17,6 @@ const SOURCE_ROOT = path.join(REPOSITORY_ROOT, 'src');
 
 // Keep aligned with ACQUISITIONOS_CURRENT_STATE.md and the Phase 2 ledger.
 const REVIEWED_DIRECT_COMPLETION_BASELINE: Record<string, number> = {
-  'src/__tests__/lib/discovery-multi-niche-attribution.test.ts': 1, // synthetic fake-provider test harness only
   'src/lib/ai/ai-provider.ts': 1, // canonical Z-AI adapter, not a bypass
   'src/lib/lead-enrichment-service.ts': 1,
   'src/lib/vector-search-service.ts': 1,
