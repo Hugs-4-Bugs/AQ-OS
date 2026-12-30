@@ -117,7 +117,12 @@ const PIPELINE_STAGES_ORDER: string[] = [
   'contacted',
   'replied',
   'interested',
-  'meeting_booked',
+  // Canonical vocabulary (NEW-01 / EXP-01): every other writer
+  // (reply-intelligence-service, meetings/crm-sync, root meeting
+  // orchestration) persists `meeting_scheduled`; the previous
+  // `meeting_booked` literal here produced a contradictory stage value
+  // no pipeline reader could bucket.
+  'meeting_scheduled',
   'proposal_sent',
   'negotiation',
   'won',
@@ -1395,7 +1400,8 @@ function quickClassifyIntent(messageContent: string): ReplyClassification {
 /**
  * Determine the next pipeline stage based on current stage and trigger.
  */
-function determineNextStage(currentStage: string, trigger: PipelineTrigger): string | null {
+// Exported for focused regression tests (pure function, no side effects).
+export function determineNextStage(currentStage: string, trigger: PipelineTrigger): string | null {
   const stageIndex = PIPELINE_STAGES_ORDER.indexOf(currentStage);
 
   // Trigger-to-stage mapping
@@ -1404,7 +1410,7 @@ function determineNextStage(currentStage: string, trigger: PipelineTrigger): str
     email_opened: 'contacted',
     email_replied: 'replied',
     reply_classified: 'interested',
-    meeting_booked: 'meeting_booked',
+    meeting_booked: 'meeting_scheduled',
     proposal_sent: 'proposal_sent',
   };
 

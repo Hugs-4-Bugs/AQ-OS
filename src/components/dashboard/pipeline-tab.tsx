@@ -105,6 +105,18 @@ const STAGE_HEADER_COLORS: Record<string, string> = {
   lost: 'bg-red-500',
 };
 
+// NEW-01 / EXP-01: canonical persisted stages → board column, for the
+// unambiguous synonyms only (see src/lib/lead-stage-vocabulary.ts).
+// `meeting_scheduled` / `meeting_completed` intentionally have no column
+// here: mapping them to an existing column would be a semantic product
+// decision. Until the owner decides whether the board gains a meeting
+// column, those leads keep today's behaviour.
+const CANONICAL_STAGE_TO_COLUMN: Record<string, string> = {
+  proposal_sent: 'proposal',
+  closed_won: 'won',
+  closed_lost: 'lost',
+};
+
 // ─── Helper Functions ────────────────────────────────────
 function getDaysInStage(lead: Lead): number {
   const updated = new Date(lead.updatedAt);
@@ -429,14 +441,22 @@ export default function PipelineTab() {
   const leads = leadsResult?.leads ?? [];
 
   // Group leads by stage (declared before use)
+  //
+  // NEW-01 / EXP-01: the lifecycle writers persist the canonical stage
+  // vocabulary (proposal_sent / closed_won / closed_lost …). Resolve the
+  // unambiguous synonyms onto the existing board columns so canonical
+  // values stay visible; unknown values keep the previous behaviour
+  // (grouped under their own key). STAGE_ORDER itself is unchanged —
+  // which columns the board shows is an owner product decision.
   const leadsByStage = React.useMemo(() => {
     const grouped: Record<string, Lead[]> = {};
     for (const stage of STAGE_ORDER) {
       grouped[stage] = [];
     }
     for (const lead of leads) {
-      if (!grouped[lead.stage]) grouped[lead.stage] = [];
-      grouped[lead.stage].push(lead);
+      const column = CANONICAL_STAGE_TO_COLUMN[lead.stage] ?? lead.stage;
+      if (!grouped[column]) grouped[column] = [];
+      grouped[column].push(lead);
     }
     for (const stage of Object.keys(grouped)) {
       grouped[stage].sort((a, b) => b.conversionScore - a.conversionScore);

@@ -9,7 +9,15 @@ export type LeadStage =
   | "proposal"
   | "negotiation"
   | "won"
-  | "lost";
+  | "lost"
+  // Canonical persisted vocabulary (NEW-01 / EXP-01, src/lib/lead-stage-vocabulary.ts).
+  // The lifecycle writers persist these values; the display maps below cover
+  // them so badges/charts render real labels instead of `undefined`.
+  | "meeting_scheduled"
+  | "meeting_completed"
+  | "proposal_sent"
+  | "closed_won"
+  | "closed_lost";
 
 export const STAGE_ORDER: LeadStage[] = [
   "discovered",
@@ -33,6 +41,12 @@ export const STAGE_LABELS: Record<LeadStage, string> = {
   negotiation: "Negotiation",
   won: "Won",
   lost: "Lost",
+  // Canonical persisted stages (see src/lib/lead-stage-vocabulary.ts)
+  meeting_scheduled: "Meeting Scheduled",
+  meeting_completed: "Meeting Completed",
+  proposal_sent: "Proposal Sent",
+  closed_won: "Closed Won",
+  closed_lost: "Closed Lost",
 };
 
 export const STAGE_COLORS: Record<LeadStage, string> = {
@@ -45,6 +59,12 @@ export const STAGE_COLORS: Record<LeadStage, string> = {
   negotiation: "bg-pink-500",
   won: "bg-emerald-500",
   lost: "bg-red-500",
+  // Canonical persisted stages (see src/lib/lead-stage-vocabulary.ts)
+  meeting_scheduled: "bg-indigo-500",
+  meeting_completed: "bg-teal-500",
+  proposal_sent: "bg-violet-500",
+  closed_won: "bg-emerald-500",
+  closed_lost: "bg-red-500",
 };
 
 // FIX (2026-09-09): Hex color mapping for SVG/recharts usage.
@@ -62,6 +82,12 @@ export const STAGE_CHART_COLORS: Record<LeadStage, string> = {
   negotiation: "#ec4899",// pink-500
   won: "#10b981",       // emerald-500
   lost: "#ef4444",      // red-500
+  // Canonical persisted stages (see src/lib/lead-stage-vocabulary.ts)
+  meeting_scheduled: "#6366f1", // indigo-500
+  meeting_completed: "#14b8a6", // teal-500
+  proposal_sent: "#8b5cf6",    // violet-500
+  closed_won: "#10b981",     // emerald-500
+  closed_lost: "#ef4444",     // red-500
 };
 
 export type Niche =

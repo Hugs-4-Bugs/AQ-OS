@@ -10,6 +10,7 @@ import { db } from '@/lib/db';
 import { getActiveWorkspaceIdForUser } from '@/lib/workspace-context';
 import { logAuditEvent } from '@/lib/lead-audit';
 import { recalcLeadScores } from '@/lib/lead-score-recalc';
+import { CANONICAL_LEAD_STAGES, toCanonicalStage } from '@/lib/lead-stage-vocabulary';
 
 // ===== TYPES =====
 
@@ -122,12 +123,30 @@ export async function getPipelineStages(orgId?: string): Promise<PipelineStageWi
 /**
  * Move a lead to a different pipeline stage.
  * Creates audit log entry.
+ *
+ * Stage vocabulary (NEW-01 / EXP-01): the target stage is validated and
+ * normalized against the canonical lead-stage vocabulary. Unambiguous
+ * legacy synonyms (e.g. `proposal`, `won`, `meeting_booked`) are
+ * normalized to their canonical form before persisting, so every writer
+ * converges on one vocabulary; unknown values are rejected instead of
+ * silently storing a stage no reader can bucket.
  */
 export async function moveLeadToStage(
   leadId: string,
-  newStage: string,
+  requestedStage: string,
   userId: string
 ): Promise<MoveResult> {
+  const canonical = toCanonicalStage(requestedStage);
+  if (!canonical) {
+    return {
+      success: false,
+      leadId,
+      fromStage: '',
+      toStage: requestedStage,
+      error: `Invalid pipeline stage "${requestedStage}". Valid stages: ${CANONICAL_LEAD_STAGES.join(', ')}`,
+    };
+  }
+  const newStage: string = canonical;
   try {
     const lead = await db.lead.findFirst({
       where: { id: leadId, isActive: true },

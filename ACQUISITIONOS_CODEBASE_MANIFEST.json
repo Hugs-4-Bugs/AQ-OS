@@ -1,16 +1,16 @@
 {
   "$schema_note": "ACQUISITIONOS_CODEBASE_MANIFEST.json — integrity manifest per AGENTS.md section 6. Purpose: detect CURRENT CODE != OLD CODE before an agent continues from a stale workspace. Hashes are first-16-hex of SHA256 recorded at generation time.",
-  "generatedAtUTC": "2026-12-28T16:12:51.605Z",
-  "generatedByAgentSession": "Phase 2 extended direct provider completion audit; refreshed routing bypass lower bound and CI evidence",
+  "generatedAtUTC": "2026-12-30T04:39:16.000Z",
+  "generatedByAgentSession": "NEW-01 / EXP-01 core 12-stage workflow integrity slice: canonical lead-stage vocabulary module + writer canonicalization (pipeline-service, deals-create route, autonomous-outreach-engine), UI display-safety for canonical stages, ai_analysis_complete notification type added to notification-service contract, and 12-stage lifecycle E2E regression + focused unit suites.",
   "workspace": {
-    "path": "/home/z/my-project",
+    "path": "/home/z/my-project/aqos",
     "branch": "test",
-    "headCommit": "68701e64b1ed0a37ddb6a808da271d5675dbc467",
-    "priorRecordedHead": "60fdbbba17a66baa663c5fd5de302318434029f6",
-    "direction": "FORWARD — extended static audit of AI-related route and service callsites, updating exact source/test and doc verification; no provider credentials, local checkout/database, merge or deployment.",
-    "headCommitSubject": "docs(ai): record provider-routing audit and Phase 2 evidence",
-    "headCommitDateUTC": "2026-12-28T15:57:59Z",
-    "sourceOfTruth": "GitHub test branch; latest exact source/test head and CI recorded separately from this documentation-only follow-on."
+    "headCommit": "48ae90745a745e2cd8afd418da7a2ba6ed932570",
+    "priorRecordedHead": "68701e64b1ed0a37ddb6a808da271d5675dbc467",
+    "direction": "FORWARD — NEW-01 vertical slice on GitHub test: canonical stage vocabulary validation/normalization at Lead.stage write boundaries, canonical proposal_sent write from deals-create (previously UI-only `proposal`), meeting_booked→meeting_scheduled engine target fix, UI STAGE_LABELS/COLORS for canonical values, board column alias resolution, ai_analysis_complete notification type, 12-stage E2E + unit regression tests. No security, consent, rate-limit, credit or entitlement control was removed or weakened.",
+    "headCommitSubject": "fix(notifications): align service contract with emitted workflow types",
+    "headCommitDateUTC": "2026-12-29/30 (canonical head at slice start; this slice commits on top)",
+    "sourceOfTruth": "GitHub test branch; exact source/test head and CI recorded separately after this slice is pushed."
   },
   "implementationMilestone": "AUDIT+IMPLEMENT: deductCredits/refundCredits idempotency write-path fixed; discovery resume-on-navigation (discovery-resume.ts + mount re-attach + poll failure cutoff); assistant durable conversation store (assistant-conversation-store.ts + restore + regenerate guard); Business Profiles end-to-end (BusinessProfile model additive, business_profiles entitlement free=1/starter=1/pro=3/elite=7, /api/business-profiles CRUD, settings section, discover profile-mode, workflow profileId association); workflow scheduler wired (/api/cron/workflow-scheduler + timezone-aware catch-up + stuck-run recovery + execute/duplicate entitlement + requiresApproval human-approval gate + starter limits); signup EXACTLY 50 credits + signup_reward ledger + onboarding +25 removed; personal context in workflow ai_outreach/outreach-sender/lead-outreach/sales-assistant; anti-fabrication prompt hardening; robots.txt compliance; prompt-injection sanitization; phone validation on leads API; gmail send lead-ownership; sequence AI sends draft-by-default; AI no longer auto-marks closed_lost; batch-research repaired against current schema",
   "criticalFeatureMarkers": {
@@ -153,6 +153,23 @@
         "src/lib/credit-service.ts"
       ],
       "marker": "SIGNUP_REWARD_CREDITS=50; action signup_reward ledger"
+    },
+    "canonical_lead_stage_vocabulary": {
+      "verdict": "EXISTS — single canonical Lead.stage vocabulary (discovered, analyzed, contacted, replied, interested, meeting_scheduled, meeting_completed, negotiation, proposal_sent, closed_won, closed_lost) validated at moveLeadToStage + canonical writes from deals-create and the autonomous engine; unambiguous aliases (proposal, meeting_booked, won, lost) normalized; unknown values rejected; UI board resolves canonical values onto existing columns",
+      "files": [
+        "src/lib/lead-stage-vocabulary.ts",
+        "src/lib/pipeline-service.ts",
+        "src/app/api/leads/[id]/deals/route.ts",
+        "src/lib/autonomous-outreach-engine.ts",
+        "src/lib/types.ts",
+        "src/components/dashboard/pipeline-tab.tsx",
+        "tests/unit/lead-stage-vocabulary.test.ts",
+        "tests/unit/move-stage-canonicalization.test.ts",
+        "tests/unit/deal-proposal-stage-canonicalization.test.ts",
+        "tests/unit/autonomous-engine-stage-targets.test.ts",
+        "tests/e2e/twelve-stage-lifecycle.test.ts"
+      ],
+      "marker": "CANONICAL_LEAD_STAGES + toCanonicalStage + CANONICAL_PRE_PROPOSAL_STAGES in lead-stage-vocabulary.ts"
     }
   },
   "files": {
@@ -253,7 +270,18 @@
     "src/__tests__/lib/discovery-resume.test.ts": "e983938371f72d0b",
     "src/__tests__/lib/assistant-conversation-store.test.ts": "cff5b2206a3403de",
     "tests/integration/business-profiles.test.ts": "d241fee530da5ca2",
-    "tests/unit/workflow-schedule-timezone.test.ts": "d15e84c0c57755a8"
+    "tests/unit/workflow-schedule-timezone.test.ts": "d15e84c0c57755a8",
+    "src/lib/lead-stage-vocabulary.ts": "82a962d2f8792501 — NEW — canonical lead stage vocabulary, aliases, pre-proposal gate set",
+    "tests/unit/lead-stage-vocabulary.test.ts": "c142ecac9a10a312 — NEW — vocabulary unit suite (6 tests)",
+    "tests/unit/move-stage-canonicalization.test.ts": "9b6b5c2b7c313e6e — NEW — moveLeadToStage validation/normalization suite (8 tests)",
+    "tests/unit/deal-proposal-stage-canonicalization.test.ts": "961681f3a7568ec8 — NEW — deals-create canonical proposal_sent suite (9 tests)",
+    "tests/unit/autonomous-engine-stage-targets.test.ts": "dde469d2919c493d — NEW — engine trigger→stage canonical target suite (4 tests)",
+    "tests/e2e/twelve-stage-lifecycle.test.ts": "ea4b93e3248e9d0c — NEW — 12-stage lifecycle E2E regression (11 tests)",
+    "src/lib/pipeline-service.ts": "1f9b0d38bd5d6653 — UPDATED in NEW-01 slice (stage canonicalization / notification contract / display safety)",
+    "src/lib/autonomous-outreach-engine.ts": "ae967030bd2af26d — UPDATED in NEW-01 slice (stage canonicalization / notification contract / display safety)",
+    "src/lib/notification-service.ts": "de3583eea28b3022 — UPDATED in NEW-01 slice (stage canonicalization / notification contract / display safety)",
+    "src/lib/types.ts": "87402b10694056f3 — UPDATED in NEW-01 slice (stage canonicalization / notification contract / display safety)",
+    "src/components/dashboard/pipeline-tab.tsx": "7324c8103bc356a1 — UPDATED in NEW-01 slice (stage canonicalization / notification contract / display safety)"
   },
   "untrackedApplicationFiles": [
     "ACQUISITIONOS_CURRENT_STATE.md (created this session)",

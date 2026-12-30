@@ -80,6 +80,10 @@ describe('notification type contract', () => {
     // platform operations (previously missing)
     'api_key_created', 'api_key_revoked',
     'credit_critical', 'system_failure',
+    // AI completion (previously missing; emitted by prospecting/pipeline,
+    // autonomous-sdr-pipeline, gap-analysis-service; established in
+    // notification-engine.ts and use-live-ai.ts)
+    'ai_analysis_complete',
   ];
 
   it('accepts every established product notification type without warnings', async () => {

@@ -3,6 +3,11 @@ import { withAuth } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
 import { canUserAccessLead } from '@/lib/lead-resolution';
 import { executeAICompletion } from '@/lib/ai/ai-provider';
+import {
+  CANONICAL_PRE_PROPOSAL_STAGES,
+  toCanonicalStage,
+  type CanonicalLeadStage,
+} from '@/lib/lead-stage-vocabulary';
 
 // GET /api/leads/[id]/deals - Get deals for a lead
 export async function GET(
@@ -150,12 +155,17 @@ ${leadContext}`,
       },
     });
 
-    // Update lead stage to proposal if appropriate
-    const updatableStages = ['interested', 'discussion', 'replied', 'contacted'];
-    if (updatableStages.includes(lead.stage)) {
+    // Update lead stage to proposal_sent if appropriate (NEW-01 / EXP-01).
+    // Canonical vocabulary: persist `proposal_sent` (the seeded pipeline
+    // stage), not the UI-only `proposal` — previously this write stored a
+    // value the pipeline view could not bucket, and it skipped leads in
+    // the real post-meeting stages (`meeting_scheduled`/`meeting_completed`)
+    // even though a proposal clearly exists for them.
+    const resolvedStage = toCanonicalStage(lead.stage) ?? lead.stage;
+    if (CANONICAL_PRE_PROPOSAL_STAGES.includes(resolvedStage as CanonicalLeadStage)) {
       await db.lead.update({
         where: { id },
-        data: { stage: 'proposal' },
+        data: { stage: 'proposal_sent' },
       });
     }
 

@@ -90,7 +90,13 @@ export type NotificationType =
   | 'api_key_created'
   | 'api_key_revoked'
   | 'credit_critical'
-  | 'system_failure';
+  | 'system_failure'
+  // AI completion notifications
+  // (prospecting/pipeline, autonomous-sdr-pipeline, gap-analysis-service —
+  // established product type, also recognized by notification-engine.ts
+  // and use-live-ai.ts; previously missing here, so every pipeline
+  // completion logged an unknown-type warning)
+  | 'ai_analysis_complete';
 
 export interface CreateNotificationParams {
   userId: string;
@@ -140,6 +146,8 @@ const VALID_NOTIFICATION_TYPES = new Set<NotificationType>([
   'api_key_revoked',
   'credit_critical',
   'system_failure',
+  // AI completion (prospecting pipeline, autonomous SDR, gap analysis)
+  'ai_analysis_complete',
 ]);
 
 // ---------------------------------------------------------------------------
