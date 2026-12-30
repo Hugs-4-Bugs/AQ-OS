@@ -31,6 +31,8 @@ import {
   LogOut,
   ChevronDown,
   LifeBuoy,
+  Webhook,
+  Plug,
 } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, DropdownMenuLabel, DropdownMenuShortcut } from '@/components/ui/dropdown-menu';
@@ -56,6 +58,8 @@ import NotificationCenter from './notification-center';
 const OverviewTab = React.lazy(() => import('./overview-tab'));
 const LeadsTab = React.lazy(() => import('./leads-tab'));
 const CrmTab = React.lazy(() => import('./crm-tab'));
+const WebhooksTab = React.lazy(() => import('./webhooks-tab'));
+const IntegrationsTab = React.lazy(() => import('./integrations-tab'));
 const PipelineTab = React.lazy(() => import('./pipeline-tab'));
 const DiscoverTab = React.lazy(() => import('./discover-tab'));
 const OutreachTab = React.lazy(() => import('./outreach-tab'));
@@ -121,6 +125,8 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'insights', label: 'Insights', icon: BarChart3 },
   { id: 'deals', label: 'Deals', icon: HandshakeIcon },
   { id: 'competitors', label: 'Competitors', icon: Shield, shortLabel: 'Rivals' },
+  { id: 'webhooks', label: 'Webhooks', icon: Webhook, shortLabel: 'Hooks' },
+  { id: 'integrations', label: 'Integrations', icon: Plug, shortLabel: 'Integ' },
   { id: 'settings', label: 'Settings', icon: Settings, shortLabel: 'Config' },
 ];
 
@@ -493,6 +499,8 @@ export default function DashboardLayout({
             case 'insights': return <InsightsTab />;
             case 'deals': return <DealsTab />;
             case 'competitors': return <PlanGate requiredPlan="pro" featureName="Competitor Analysis" onUpgrade={() => setUpgradeModalOpen(true)}><CompetitorTab /></PlanGate>;
+            case 'webhooks': return <WebhooksTab />;
+            case 'integrations': return <IntegrationsTab />;
             case 'notifications': return <NotificationsTab />;
             case 'settings': return <SettingsShell />;
             default: return <OverviewTab />;
