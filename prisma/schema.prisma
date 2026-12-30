@@ -699,6 +699,7 @@ model Lead {
   scoreReasoning        String?
 
   stage       String  @default("discovered")
+  customStageId String? // NEW-05: workspace PipelineCustomStage reference (service-enforced, no FK)
   emailStatus String? // none, sent, bounced, opened, replied, unsubscribed
 
   hasWebsite        Boolean @default(false)
@@ -3900,6 +3901,7 @@ model Task {
   userId      String
   orgId       String?
   leadId      String?
+  meetingId   String? // NEW-04: originating meeting (service-enforced link, no FK)
   title       String
   priority    String    @default("medium") // low | medium | high | urgent
   status      String    @default("open") // open | in_progress | completed | cancelled
@@ -3910,6 +3912,7 @@ model Task {
 
   @@index([userId])
   @@index([leadId])
+  @@index([meetingId])
   @@index([status])
   @@index([dueAt])
 }
@@ -4372,4 +4375,345 @@ model SensitiveActionConfirmation {
   @@index([status])
   @@index([actionType])
   @@index([expiresAt])
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// NEW-01..NEW-12 EXPANSION — ADDITIVE FOUNDATION (2026-12-30)
+//
+// Six additive migration groups (20261230150000..20261230200000):
+//   20261230150000_meeting_intelligence   → MeetingIntelligence (+ Task.meetingId)
+//   20261230160000_crm_foundation          → Company, LeadCompany,
+//                                            CustomFieldDefinition,
+//                                            CustomFieldValue, SavedView
+//                                            (+ Lead.customStageId)
+//   20261230170000_public_api_webhooks     → WebhookEndpoint, WebhookDelivery
+//   20261230180000_integration_framework   → IntegrationConnection, SyncRun,
+//                                            SyncConflict
+//   20261230190000_onboarding_adoption     → AdoptionEvent
+//   20261230200000_enterprise_custom_objects→ CustomObject, CustomObjectField,
+//                                            CustomObjectRecord
+//
+// Design rules (identical to the NEW-02/NEW-03 precedent):
+//   - Additive plain tables ONLY; no foreign keys to/from existing tables,
+//     no existing column changes, no data migration required.
+//   - Tenant isolation (userId/orgId scoping) is enforced in the service
+//     layer; the DB keeps per-table unique constraints for integrity.
+//   - JSON-shaped columns are stored as TEXT (SQLite/PostgreSQL portable).
+//   - Each migration.sql header documents its rollback statement.
+// ═══════════════════════════════════════════════════════════════════
+
+// NEW-04 — structured meeting intelligence extracted from post-meeting
+// notes: agenda context, outcomes, objections, buying signals, pain
+// points, next actions, proposal-relevant facts and a confirmed
+// pipeline update. One row per meeting (upsert semantics).
+model MeetingIntelligence {
+  id             String   @id @default(cuid())
+  meetingId      String   @unique
+  userId         String
+  orgId          String?
+  researchContext String? // JSON: lead research snapshot at meeting time
+  facts          String   @default("{}") // JSON: { outcomes, objections, buyingSignals, requirements, painPoints }
+  nextActions    String   @default("[]") // JSON: [{ text, dueAt, assignee }]
+  proposedStage  String? // canonical Lead.stage candidate
+  stageReasoning String? // human-readable evidence trace
+  confidence     String   @default("medium") // low | medium | high
+  pipelineStatus String   @default("pending") // pending | confirmed | rejected
+  confirmedBy    String?
+  confirmedAt    DateTime?
+  source         String   @default("notes") // notes | manual (recording/transcription disabled by design)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([userId])
+  @@index([orgId])
+  @@index([pipelineStatus])
+}
+
+// NEW-05 — companies and lead↔company associations.
+model Company {
+  id        String   @id @default(cuid())
+  userId    String
+  orgId     String?
+  name      String
+  domain    String?
+  industry  String?
+  size      String?
+  website   String?
+  phone     String?
+  address   String?
+  notes     String?
+  createdBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, orgId, name])
+  @@index([userId])
+  @@index([orgId])
+  @@index([domain])
+}
+
+model LeadCompany {
+  id           String   @id @default(cuid())
+  leadId       String
+  companyId    String
+  userId       String
+  orgId        String?
+  relationship String   @default("contact") // contact | primary | partner | vendor
+  title        String? // contact's role/title at the company
+  isPrimary    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  @@unique([leadId, companyId])
+  @@index([leadId])
+  @@index([companyId])
+  @@index([userId])
+  @@index([orgId])
+}
+
+// NEW-05 — workspace-scoped custom fields on lead/company/deal entities.
+model CustomFieldDefinition {
+  id          String   @id @default(cuid())
+  userId      String
+  orgId       String?
+  entityType  String // lead | company | deal
+  apiName     String // stable key, [a-z][a-z0-9_]{0,39}
+  label       String
+  fieldType   String // text | number | date | select | multiselect | boolean | url | email
+  options     String   @default("[]") // JSON: select/multiselect choices
+  description String?
+  isActive    Boolean  @default(true)
+  createdBy   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([userId, orgId, entityType, apiName])
+  @@index([userId])
+  @@index([orgId])
+  @@index([entityType])
+}
+
+model CustomFieldValue {
+  id           String   @id @default(cuid())
+  definitionId String
+  entityType   String
+  entityId     String
+  value        String?
+  updatedBy    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([definitionId, entityId])
+  @@index([entityType, entityId])
+  @@index([definitionId])
+}
+
+// NEW-05 — saved/advanced filters per entity with optional sharing.
+model SavedView {
+  id         String   @id @default(cuid())
+  userId     String
+  orgId      String?
+  name       String
+  entityType String // lead | company | deal | task
+  filters    String   @default("{}") // JSON: { field, op, value }[]
+  sortBy     String   @default("createdAt")
+  sortDir    String   @default("desc")
+  columns    String   @default("[]") // JSON: visible column keys
+  isShared   Boolean  @default(false)
+  createdBy  String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([userId])
+  @@index([orgId])
+  @@index([entityType])
+}
+
+// NEW-07 — outbound webhook endpoints. The signing secret is AES-256-GCM
+// encrypted at rest ("v1:<iv>:<tag>:<ct>") and only ever returned in
+// plaintext ONCE (at creation/rotation).
+model WebhookEndpoint {
+  id                 String    @id @default(cuid())
+  userId             String
+  orgId              String?
+  url                String // https:// enforced
+  description        String?
+  events             String    @default("[]") // JSON: subscribed event types
+  secretEncrypted    String
+  status             String    @default("active") // active | paused
+  pausedReason       String?
+  consecutiveFailures Int      @default(0)
+  lastSuccessAt      DateTime?
+  lastFailureAt      DateTime?
+  lastRotatedAt      DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([orgId])
+  @@index([status])
+}
+
+// NEW-07 — one row per delivery attempt batch (at-least-once semantics;
+// eventId is the idempotency key the receiver uses to deduplicate).
+model WebhookDelivery {
+  id             String    @id @default(cuid())
+  endpointId     String
+  eventId        String // idempotency key (unique per endpoint)
+  eventType      String
+  payload        String // JSON string
+  sequence       Int // per-endpoint monotonic ordering
+  status         String    @default("pending") // pending | delivered | failed | dead
+  attempts       Int       @default(0)
+  nextAttemptAt  DateTime?
+  lastAttemptAt  DateTime?
+  lastStatusCode Int?
+  lastError      String?
+  responseSnippet String?
+  createdAt      DateTime  @default(now())
+  deliveredAt    DateTime?
+
+  @@unique([endpointId, eventId])
+  @@index([endpointId, sequence])
+  @@index([status, nextAttemptAt])
+}
+
+// NEW-08 — external system connections (connector-based). Credentials are
+// AES-256-GCM encrypted; status lifecycle draft → testing → active with
+// automatic pause on repeated failure. All external side effects require
+// an ACTIVE connection and are audited.
+model IntegrationConnection {
+  id                  String   @id @default(cuid())
+  userId              String
+  orgId               String?
+  connectorId         String // registry key (generic_rest | csv_source | …)
+  name                String
+  status              String   @default("draft") // draft | testing | active | paused | disconnected
+  credentialsEncrypted String?
+  config              String   @default("{}") // JSON: connector-specific options
+  fieldMappings       String   @default("[]") // JSON: [{ source, target, transform }]
+  conflictPolicy      String   @default("manual") // newest_wins | source_wins | target_wins | manual
+  syncDirection       String   @default("pull") // pull | push | bidirectional
+  lastCursor          String? // JSON: connector-specific resume cursor
+  lastHealth          String   @default("{}") // JSON: { ok, checkedAt, detail }
+  createdBy           String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@index([userId])
+  @@index([orgId])
+  @@index([connectorId])
+  @@index([status])
+}
+
+// NEW-08 — one row per sync execution with resumable cursor state.
+model SyncRun {
+  id               String    @id @default(cuid())
+  connectionId     String
+  direction        String // pull | push
+  status           String    @default("running") // running | completed | failed | canceled
+  recordsProcessed Int       @default(0)
+  recordsCreated   Int       @default(0)
+  recordsUpdated   Int       @default(0)
+  recordsSkipped   Int       @default(0)
+  conflictsDetected Int      @default(0)
+  cursor           String? // JSON: resume point
+  error            String?
+  startedAt        DateTime  @default(now())
+  finishedAt       DateTime?
+
+  @@index([connectionId])
+  @@index([status])
+  @@index([startedAt])
+}
+
+// NEW-08 — detected field/record conflicts with explicit resolution state.
+model SyncConflict {
+  id             String    @id @default(cuid())
+  connectionId   String
+  runId          String?
+  entityType     String
+  externalId     String
+  localId        String?
+  localSnapshot  String? // JSON
+  remoteSnapshot String? // JSON
+  status         String    @default("pending") // pending | resolved | skipped
+  resolution     String? // source_wins | target_wins | manual_merge | skipped
+  resolvedBy     String?
+  resolvedAt     DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([connectionId, status])
+  @@index([runId])
+}
+
+// NEW-09 — product adoption events. (userId, eventType, entityRef) is
+// unique: recordAdoptionEvent is idempotent (replays are no-ops).
+model AdoptionEvent {
+  id         String   @id @default(cuid())
+  userId     String
+  orgId      String?
+  eventType  String // e.g. guide_step_completed, first_lead_discovered, workflow_completed
+  entityRef  String   @default("") // dedup scope ("" when not applicable)
+  metadata   String   @default("{}") // JSON
+  occurredAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, eventType, entityRef])
+  @@index([userId])
+  @@index([orgId])
+  @@index([eventType])
+}
+
+// NEW-11 — enterprise custom objects: definitions, fields and records.
+// DDL (create/drop) is owner/admin-gated; apiName is stable once records
+// exist. Records are JSONB-style dataValues validated against the field
+// definitions in the service layer.
+model CustomObject {
+  id           String   @id @default(cuid())
+  userId      String
+  orgId       String?
+  apiName     String // stable plural key, [a-z][a-z0-9_]{1,39}
+  label       String
+  labelPlural String
+  description String?
+  primaryField String? // apiName of the display field
+  isActive    Boolean  @default(true)
+  createdBy   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([userId, orgId, apiName])
+  @@index([userId])
+  @@index([orgId])
+}
+
+model CustomObjectField {
+  id          String   @id @default(cuid())
+  objectId    String
+  apiName     String
+  label       String
+  fieldType   String // text | number | date | boolean | select | multiselect | email | url
+  options     String   @default("[]") // JSON
+  isRequired  Boolean  @default(false)
+  validation  String   @default("{}") // JSON: { min, max, pattern }
+  createdAt   DateTime @default(now())
+
+  @@unique([objectId, apiName])
+  @@index([objectId])
+}
+
+model CustomObjectRecord {
+  id          String   @id @default(cuid())
+  objectId    String
+  userId      String
+  orgId       String?
+  dataValues  String   @default("{}") // JSON: { fieldApiName: value }
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([objectId])
+  @@index([userId])
+  @@index([orgId])
 }
