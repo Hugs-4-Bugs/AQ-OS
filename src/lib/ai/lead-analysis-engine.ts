@@ -12,7 +12,7 @@ import { resolveLeadForExecution } from '@/lib/lead-resolution';
 import { executeAICompletion, type AICompletionRequest, AI_CONFIG } from './ai-provider';
 import { getPrompt, sanitizePromptInput } from './prompt-manager';
 import { logAnalysisGenerated, logAIAudit } from './ai-audit';
-import { deductCredits, checkCreditSufficiency, type CreditAction } from '@/lib/credit-service';
+import { deductCredits, refundCredits, checkCreditSufficiency, type CreditAction } from '@/lib/credit-service';
 
 // ===== TYPES =====
 
@@ -250,7 +250,11 @@ export async function analyzeLead(input: LeadAnalysisInput): Promise<LeadAnalysi
 
     if (!result.success || !result.content) {
       // Refund credits on failure
-      await deductCredits({ userId, action: `${ANALYSIS_ACTION}_refund` as CreditAction, cost: -ANALYSIS_CREDIT_COST, referenceId: leadId });
+      // NEW-01 billing-integrity fix: deductCredits REJECTS cost <= 0, so the
+      // previous negative-cost 'refund' call never executed — failed or
+      // consent-blocked analyses kept the 5-credit charge. Use the real
+      // refundCredits API instead (idempotent, positive amount).
+      await refundCredits({ userId, amount: ANALYSIS_CREDIT_COST, originalAction: ANALYSIS_ACTION, referenceId: leadId });
       return { success: false, error: result.error || 'AI analysis failed' };
     }
 
@@ -281,7 +285,11 @@ export async function analyzeLead(input: LeadAnalysisInput): Promise<LeadAnalysi
     } catch (parseError) {
       console.error('[LeadAnalysis] Failed to parse AI response:', parseError);
       // Refund credits
-      await deductCredits({ userId, action: `${ANALYSIS_ACTION}_refund` as CreditAction, cost: -ANALYSIS_CREDIT_COST, referenceId: leadId });
+      // NEW-01 billing-integrity fix: deductCredits REJECTS cost <= 0, so the
+      // previous negative-cost 'refund' call never executed — failed or
+      // consent-blocked analyses kept the 5-credit charge. Use the real
+      // refundCredits API instead (idempotent, positive amount).
+      await refundCredits({ userId, amount: ANALYSIS_CREDIT_COST, originalAction: ANALYSIS_ACTION, referenceId: leadId });
       return { success: false, error: 'Failed to parse AI analysis' };
     }
 

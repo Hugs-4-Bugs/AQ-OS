@@ -7,7 +7,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
 import { logAuditEvent } from '@/lib/lead-audit';
-import { STAGE_ORDER, type LeadStage } from '@/lib/types';
+import {
+  CANONICAL_LEAD_STAGES,
+  STAGE_ALIASES,
+  toCanonicalStage,
+} from '@/lib/lead-stage-vocabulary';
 
 /**
  * Org-shared lead access must follow the live membership lifecycle, not only
@@ -133,19 +137,29 @@ export async function PUT(
         }
       }
 
-      // Actionable stage validation: an unknown stage previously reached
-      // Prisma and surfaced as a raw 500. Return a clear 400 instead.
+      // NEW-01 / EXP-01 canonical vocabulary at the write boundary: accept
+      // the canonical stages plus the four documented unambiguous aliases
+      // (normalized on write); reject everything else with a 400 — the
+      // same contract as POST /api/leads/[id]/move-stage. The old check
+      // validated against the UI column list, which REJECTED canonical
+      // values the lifecycle writers persist (`interested`, meeting
+      // stages, `proposal_sent`, …) while ACCEPTING ambiguous legacy
+      // values (`discussion`).
       if (updateData.stage !== undefined && updateData.stage !== null) {
         const stageVal = String(updateData.stage);
-        if (!STAGE_ORDER.includes(stageVal as LeadStage)) {
+        const canonicalStage = toCanonicalStage(stageVal);
+        if (!canonicalStage) {
           return NextResponse.json(
             {
-              error: `Invalid stage "${stageVal}". Valid stages: ${STAGE_ORDER.join(', ')}`,
+              error:
+                `Invalid stage "${stageVal}". Valid stages: ${CANONICAL_LEAD_STAGES.join(', ')} ` +
+                `(or the documented aliases: ${Object.keys(STAGE_ALIASES).join(', ')})`,
               code: 'INVALID_STAGE',
             },
             { status: 400 }
           );
         }
+        updateData.stage = canonicalStage;
       }
 
       // Handle rating separately (numeric)

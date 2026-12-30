@@ -13,6 +13,7 @@ export type LeadStage =
   // Canonical persisted vocabulary (NEW-01 / EXP-01, src/lib/lead-stage-vocabulary.ts).
   // The lifecycle writers persist these values; the display maps below cover
   // them so badges/charts render real labels instead of `undefined`.
+  | "interested"
   | "meeting_scheduled"
   | "meeting_completed"
   | "proposal_sent"
@@ -42,6 +43,7 @@ export const STAGE_LABELS: Record<LeadStage, string> = {
   won: "Won",
   lost: "Lost",
   // Canonical persisted stages (see src/lib/lead-stage-vocabulary.ts)
+  interested: "Interested",
   meeting_scheduled: "Meeting Scheduled",
   meeting_completed: "Meeting Completed",
   proposal_sent: "Proposal Sent",
@@ -60,6 +62,7 @@ export const STAGE_COLORS: Record<LeadStage, string> = {
   won: "bg-emerald-500",
   lost: "bg-red-500",
   // Canonical persisted stages (see src/lib/lead-stage-vocabulary.ts)
+  interested: "bg-lime-500",
   meeting_scheduled: "bg-indigo-500",
   meeting_completed: "bg-teal-500",
   proposal_sent: "bg-violet-500",
@@ -83,6 +86,7 @@ export const STAGE_CHART_COLORS: Record<LeadStage, string> = {
   won: "#10b981",       // emerald-500
   lost: "#ef4444",      // red-500
   // Canonical persisted stages (see src/lib/lead-stage-vocabulary.ts)
+  interested: "#84cc16",      // lime-500
   meeting_scheduled: "#6366f1", // indigo-500
   meeting_completed: "#14b8a6", // teal-500
   proposal_sent: "#8b5cf6",    // violet-500
@@ -414,6 +418,8 @@ export interface WebsiteAnalysisResult {
     suggestion: string;
   }[];
   analysisSummary: string;
+  /** NEW-01 honesty basis: 'measured' = real fetch produced these numbers; 'unreachable' = the site could not be fetched (no fabricated scores). */
+  basis?: 'measured' | 'unreachable';
 }
 
 export type LeadActivityType =

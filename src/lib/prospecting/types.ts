@@ -121,6 +121,8 @@ export interface PipelineState {
   research: PipelineResearch | null;
   gaps: PipelineGaps | null;
   match: PipelineMatch | null;
+  /** STEP 3b — "How We Can Help" strategy report (NEW-01). Null on rows predating the step. */
+  strategy: PipelineStrategy | null;
   pitch: PipelinePitch | null;
   email: PipelineEmail | null;
   overallScore: number | null;

@@ -36,6 +36,7 @@ import {
   runStepResearch,
   type LeadContext,
 } from './pipeline-steps';
+import { runStepStrategy, fallbackStrategy } from './strategy';
 import type {
   OfferService,
   PipelineEmail,
@@ -45,6 +46,7 @@ import type {
   PipelineResearch,
   PipelineState,
   PipelineStepState,
+  PipelineStrategy,
 } from './types';
 import { PIPELINE_CREDIT_COST } from './types';
 
@@ -146,6 +148,7 @@ export async function startProspectPipeline(
         '1': 'running',
         '2': 'pending',
         '3': 'pending',
+        '3b': 'pending',
         '4': 'pending',
         '5': 'pending',
       }),
@@ -192,7 +195,7 @@ export async function startProspectPipeline(
 
 function markStep(
   stepStatus: Record<string, PipelineStepState>,
-  step: number,
+  step: number | string,
   state: PipelineStepState
 ): Record<string, PipelineStepState> {
   return { ...stepStatus, [String(step)]: state };
@@ -200,7 +203,7 @@ function markStep(
 
 async function saveStepResult(
   pipelineId: string,
-  step: number,
+  step: number | string,
   state: PipelineStepState,
   patch: Record<string, unknown>
 ) {
@@ -211,10 +214,21 @@ async function saveStepResult(
   const parsed = safeParseStepStatus(current?.stepStatus);
   const next = markStep(parsed, step, state);
   const completedCount = Object.values(next).filter((s) => s === 'completed' || s === 'skipped').length;
-  const progress = Math.round((completedCount / 5) * 100);
+  // Denominator = tracked step keys (5 major steps; '3b' adds a sixth
+  // key when the strategy sub-step runs) so progress stays 0-100 and
+  // monotonic for both legacy and new rows.
+  const totalTracked = Math.max(5, Object.keys(next).length);
+  const progress = Math.round((completedCount / totalTracked) * 100);
   await db.prospectPipeline.update({
     where: { id: pipelineId },
-    data: { stepStatus: JSON.stringify(next), progress, currentStep: step, ...patch },
+    data: {
+      stepStatus: JSON.stringify(next),
+      progress,
+      // currentStep is an Int column — only numeric steps advance it;
+      // the '3b' sub-step runs within step 3.
+      ...(typeof step === 'number' ? { currentStep: step } : {}),
+      ...patch,
+    },
   });
 }
 
@@ -300,6 +314,26 @@ export async function runProspectPipeline(pipelineId: string): Promise<void> {
     await saveStepResult(pipelineId, 3, match.skipped ? 'skipped' : 'completed', {
       step3MatchJson: JSON.stringify(match),
       overallScore: match.skipped ? null : match.matchScore,
+    });
+
+    // ── STEP 3b: "How We Can Help" strategy report (NEW-01 §2.3) ──
+    // The strategy engine (observed/inferred opportunities, service
+    // mapping, prioritization, angles, decision-maker, qualification —
+    // deep-research spec §6-§13/§20/§23) was implemented but never
+    // invoked. It runs inside the SAME flat-credit pipeline run (no
+    // additional billing event) and never fails the run: AI/consent
+    // failures fall back to the deterministic strategy (same pattern as
+    // the other steps' rule-based fallbacks).
+    await saveStepResult(pipelineId, '3b', 'running', {});
+    let strategy: PipelineStrategy;
+    try {
+      strategy = await runStepStrategy(ctx, research, gaps, match, userId);
+    } catch (strategyErr) {
+      console.warn('[ProspectPipeline] Strategy step failed, using deterministic fallback:', strategyErr);
+      strategy = fallbackStrategy(ctx, research, gaps, match);
+    }
+    await saveStepResult(pipelineId, '3b', 'completed', {
+      step3bStrategyJson: JSON.stringify(strategy),
     });
 
     // ── STEP 4: Personalized Pitch ──
@@ -466,6 +500,7 @@ export async function getLatestPipelineForLead(
     research: safeParse<PipelineResearch | null>(pipeline.step1ResearchJson, null),
     gaps: safeParse<PipelineGaps | null>(pipeline.step2GapsJson, null),
     match: safeParse<PipelineMatch | null>(pipeline.step3MatchJson, null),
+    strategy: safeParse<PipelineStrategy | null>(pipeline.step3bStrategyJson, null),
     pitch: safeParse<PipelinePitch | null>(pipeline.step4PitchJson, null),
     email: safeParse<PipelineEmail | null>(pipeline.step5EmailJson, null),
     overallScore: pipeline.overallScore,

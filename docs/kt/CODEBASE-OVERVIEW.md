@@ -96,8 +96,10 @@ Two **parallel folder trees** exist and both are live:
 
 | Tree | Contents | Used by |
 |---|---|---|
-| `src/lib/meeting/` (6 files) | autonomy-engine, crm-sync, meeting-email, meeting-reminders, meeting-service, platform-adapter | **`lib/meeting-orchestration-service.ts`** (top-level, the engine actually invoked by `POST /api/meetings`), `api/meetings/{approve,reminders,pending-approvals}`, `ai/chat-service.ts` |
+| `src/lib/meeting/` (4 files) | autonomy-engine, crm-sync, meeting-email, meeting-reminders | **`lib/meeting-orchestration-service.ts`** (top-level, the engine actually invoked by `POST /api/meetings`), `api/meetings/{approve,reminders,pending-approvals}`, `ai/chat-service.ts` |
 | `src/lib/meetings/` (8 files) | same files **plus** calendar-intelligence, meeting-assistant, meeting-orchestration-service | `gmail-reply-processor`, `lead-discovery/reply-handler`, `api/cron/meeting-reminders`, `api/meetings/[id]/{agenda,status,prep,follow-up,…}`, `api/dashboard/meetings`, `api/calendar/events/[id]`, `api/settings/*` |
+
+**NEW-01 (2026-12-30) consolidation note:** the dead duplicates `meeting/meeting-service.ts` (2,933 lines, superseded by the root orchestration service) and `meeting/platform-adapter.ts` (superseded by `meetings/platform-adapter.ts`) were removed after a verified zero-importer audit. The remaining split is LIVE architecture (approval-engine vs policy-engine roles), not dead code: the meeting-completion stage transition is now unified (both completion routes persist `meeting_completed`), and the reminder cron no longer double-writes in-app notifications. Full structural merge of the two trees remains a tracked owner decision.
 
 Similarly `lib/calendar/` holds both `calendar-service.ts` and `calendar-intelligence.ts`, and `meetings/calendar-intelligence.ts` duplicates the latter. **Do not "clean this up" casually** — both trees have live callers; dedup is a tracked tech-debt item (see HANDOVER-CHECKLIST.md). When adding meeting features, check which tree the calling route already imports.
 

@@ -48,10 +48,17 @@ export const MEETING_STAGE_TRANSITIONS: Record<string, Record<string, string>> =
     contacted: 'meeting_scheduled',
     replied: 'meeting_scheduled',
   },
-  // When a meeting is completed → move lead to negotiation stage
+  // When a meeting is completed → persist the canonical meeting_completed
+  // stage (NEW-01 unification: the root orchestration path — POST
+  // /api/meetings/[id]/complete and the 12-stage E2E — already persists
+  // meeting_completed; this map previously jumped straight to negotiation,
+  // so the SAME business event produced two different lead stages
+  // depending on which route completed the meeting. Completion now
+  // consistently records meeting_completed; the lead advances to
+  // negotiation afterwards via the proposal/deal/user-driven moves.)
   completed: {
-    meeting_scheduled: 'negotiation',
-    interested: 'negotiation',
+    meeting_scheduled: 'meeting_completed',
+    interested: 'meeting_completed',
   },
   // When a meeting is cancelled → revert to previous stage
   cancelled: {

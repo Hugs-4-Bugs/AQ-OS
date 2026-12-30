@@ -316,31 +316,11 @@ export async function processDueReminders(): Promise<ReminderProcessingResult> {
           }
         }
 
-        // Dispatch in-app notification with type 'meeting_reminder'
-        try {
-          const timeUntil = reminder.minutesBefore >= 60
-            ? `${Math.floor(reminder.minutesBefore / 60)} hour${Math.floor(reminder.minutesBefore / 60) > 1 ? 's' : ''}`
-            : `${reminder.minutesBefore} minute${reminder.minutesBefore > 1 ? 's' : ''}`;
-
-          await db.notification.create({
-            data: {
-              userId: reminder.userId,
-              type: 'meeting_reminder',
-              title: 'Meeting Reminder',
-              message: `"${meeting.title}" starts in ${timeUntil}`,
-              actionUrl: meeting.meetingUrl || `/meetings/${meeting.id}`,
-              deliveredVia: 'in_app',
-              metadata: JSON.stringify({
-                meetingId: meeting.id,
-                reminderId: reminder.id,
-                minutesBefore: reminder.minutesBefore,
-              }),
-            },
-          });
-        } catch (notifError) {
-          console.warn(`${LOG_PREFIX} Failed to create in-app notification for reminder ${reminder.id}:`, notifError);
-        }
-
+        // In-app reminder notification: dispatched ONCE through the
+        // notification engine below. (NEW-01 fix: this previously ALSO
+        // wrote a direct db.notification.create row — sendNotification
+        // already persists the notification record itself, so every
+        // reminder produced a DUPLICATE in-app notification.)
         // Mark reminder as sent
         await db.meetingReminder.update({
           where: { id: reminder.id },
@@ -350,7 +330,8 @@ export async function processDueReminders(): Promise<ReminderProcessingResult> {
         result.sent++;
         console.log(`${LOG_PREFIX} Reminder sent for meeting ${meeting.id} (${reminder.minutesBefore}min before)`);
 
-        // Dispatch in-app notification for meeting reminder
+        // Dispatch in-app notification for meeting reminder (the engine
+        // creates the DB record and handles rate limiting + delivery)
         try {
           await sendNotification({
             userId: meeting.userId,

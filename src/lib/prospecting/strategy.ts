@@ -103,7 +103,10 @@ function buildQualification(
 
 // ===== Deterministic fallback strategy (used when the AI pass fails) =====
 
-function fallbackStrategy(
+// Exported for the pipeline's belt-and-braces guard: STEP 3b must never
+// fail a pipeline run (same pattern as the other steps' rule-based
+// fallbacks).
+export function fallbackStrategy(
   lead: LeadContext,
   research: PipelineResearch,
   gaps: PipelineGaps,

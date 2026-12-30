@@ -3118,6 +3118,7 @@ model ProspectPipeline {
   step1ResearchJson String? // STEP 1: company deep research result (JSON)
   step2GapsJson     String? // STEP 2: detected gaps (JSON)
   step3MatchJson    String? // STEP 3: offer-vs-gap match result (JSON)
+  step3bStrategyJson String? // STEP 3b: how-we-can-help strategy report (observed/inferred opportunities, NEW-01)
   step4PitchJson    String? // STEP 4: personalized pitch (JSON)
   step5EmailJson    String? // STEP 5: smart email draft (JSON)
   overallScore      Float? // 0-100 offer-fit score

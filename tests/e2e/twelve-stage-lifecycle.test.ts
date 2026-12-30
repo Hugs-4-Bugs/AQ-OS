@@ -204,6 +204,14 @@ vi.mock('@/lib/ai/ai-provider', () => ({
               'Scope: rebuild of the public site with an integrated booking flow.\n\n' +
               'Grounded in lead context: no booking CTA on the homepage and no structured data on menu pages.',
           };
+        // STEP 3b strategy: NOT reached in this E2E — the lead's website is
+        // unresolvable and web search returns nothing, so runStepStrategy
+        // takes the honest insufficient-data path (spec §23) WITHOUT an AI
+        // call. The strategy assertion below proves that honesty. The
+        // evidence-backed AI path has its own unit suite
+        // (tests/unit/prospect-strategy-step.test.ts).
+        case 'prospect_pipeline_strategy':
+          return { success: false, provider: 'mock', error: 'prospect_pipeline_strategy must not be called on the insufficient-data path' };
         default:
           return { success: false, provider: 'mock', error: `Unexpected AI action in 12-stage E2E: ${action}` };
       }
@@ -434,6 +442,8 @@ describe('12-stage acquisition lifecycle — connected-system regression (NEW-01
   it('STAGES 2-4 — Research / Find Gaps / Opportunity Report: real 5-step prospecting pipeline', async () => {
     const { startProspectPipeline } = await import('@/lib/prospecting/pipeline');
     const started = await startProspectPipeline(TENANT_A.id, rec.leadId!);
+    // eslint-disable-next-line no-console
+    console.log('[E2E-DEBUG] startProspectPipeline result:', JSON.stringify(started), 'leadId:', rec.leadId, 'userId:', TENANT_A.id);
     expect(started.success).toBe(true);
     expect(started.pipelineId).toBeTruthy();
     rec.pipelineId = started.pipelineId;
@@ -478,6 +488,23 @@ describe('12-stage acquisition lifecycle — connected-system regression (NEW-01
     expect(match.matches[0].offerLabel).toBe('Website Redesign & Booking Setup');
     const pitch = JSON.parse((pipelineRow!.step4PitchJson as string) ?? '{}');
     expect(pitch.pitch).toContain('rebuild');
+
+    // Stage 4b — "How We Can Help" strategy report (NEW-01 §2.3): the
+    // previously-unwired step now persists on the pipeline row. For this
+    // lead (unresolvable website, no search data) the report must be the
+    // HONEST insufficient-data result — no invented opportunities, and
+    // the strategy AI pass must NOT have been called (§23 discipline).
+    const strategy = JSON.parse((pipelineRow!.step3bStrategyJson as string) ?? 'null');
+    expect(strategy).not.toBeNull();
+    expect(strategy.howWeCanHelpSummary).toContain('Insufficient Research Data');
+    expect(strategy.opportunities).toEqual([]);
+    expect(strategy.serviceMapping).toBeNull();
+    expect(strategy.qualification.insufficientData).toBe(true);
+    expect(strategy.qualification.disqualifiers.length).toBeGreaterThan(0);
+    expect(strategy.strategyVersion).toBe(2);
+    expect(pipelineRow!.stepStatus).toContain('"3b":"completed"');
+    // currentStep stays numeric — the sub-step runs within step 3.
+    expect(typeof pipelineRow!.currentStep).toBe('number');
   }, 60_000);
 
   it('STAGE 5 — Score: real analyzeLead engine persists explainable 4-dimension analysis', async () => {
