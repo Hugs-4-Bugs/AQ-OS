@@ -175,6 +175,7 @@ export function tabToPath(tab: TabId): string {
   const TAB_PATH_MAP: Record<TabId, string> = {
     overview: '/',
     leads: '/business-ai/leads',
+    crm: '/business-ai/crm',
     pipeline: '/business-ai/pipeline',
     discover: '/business-ai/discover',
     outreach: '/business-ai/outreach',
@@ -204,6 +205,7 @@ export function pathToTab(pathname: string): TabId | null {
   const PATH_TAB_MAP: Record<string, TabId> = {
     '/': 'overview',
     '/business-ai/leads': 'leads',
+    '/business-ai/crm': 'crm',
     '/business-ai/pipeline': 'pipeline',
     '/business-ai/discover': 'discover',
     '/business-ai/outreach': 'outreach',

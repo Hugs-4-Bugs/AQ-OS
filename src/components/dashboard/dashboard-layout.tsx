@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   LayoutDashboard,
   Users,
+  Building2,
   GitBranchPlus,
   Search,
   Send,
@@ -54,6 +55,7 @@ import { ThemeToggle } from './theme-toggle';
 import NotificationCenter from './notification-center';
 const OverviewTab = React.lazy(() => import('./overview-tab'));
 const LeadsTab = React.lazy(() => import('./leads-tab'));
+const CrmTab = React.lazy(() => import('./crm-tab'));
 const PipelineTab = React.lazy(() => import('./pipeline-tab'));
 const DiscoverTab = React.lazy(() => import('./discover-tab'));
 const OutreachTab = React.lazy(() => import('./outreach-tab'));
@@ -107,6 +109,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard, shortLabel: 'Home' },
   { id: 'discover', label: 'Discover', icon: Search },
   { id: 'leads', label: 'Leads', icon: Users },
+  { id: 'crm', label: 'CRM', icon: Building2, shortLabel: 'CRM' },
   { id: 'pipeline', label: 'Pipeline', icon: LayoutGrid },
   { id: 'outreach', label: 'Outreach', icon: Send },
   { id: 'workflows', label: 'Workflows', icon: GitBranch, shortLabel: 'Flows' },
@@ -477,6 +480,7 @@ export default function DashboardLayout({
           switch (activeTab) {
             case 'overview': return <OverviewTab />;
             case 'leads': return <LeadsTab />;
+            case 'crm': return <CrmTab />;
             case 'pipeline': return <PipelineTab />;
             case 'discover': return <CreditGate action="lead_discovery" onUpgrade={() => setUpgradeModalOpen(true)}><DiscoverTab /></CreditGate>;
             case 'outreach': return <CreditGate action="outreach_message" onUpgrade={() => setUpgradeModalOpen(true)}><OutreachTab /></CreditGate>;
