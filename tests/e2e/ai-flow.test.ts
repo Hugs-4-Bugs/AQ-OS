@@ -6,10 +6,29 @@
 // engine — only the Z-AI SDK boundary is mocked (no paid calls). Flow:
 // consent-blocked analysis → grant via the real GDPR consent API →
 // analysis succeeds → credits charged exactly once → scores clamped.
+//
+// HERMETIC Z-AI BOUNDARY (CI fix): callZAI()'s pre-flight reads the
+// host's .z-ai-config files (cwd → home → /etc). CI runners have none,
+// so without mocking the gateway status the provider layer fails fast
+// with CONFIGURATION_ERROR and the analysis can never succeed there.
+// Mock the gateway status alongside the SDK, per the established
+// convention in tests/unit/provider-routing.test.ts. No secrets are
+// involved — the mock only reports that a gateway is configured.
 // ═══════════════════════════════════════════════════════════════════
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { NextRequest, NextResponse } from 'next/server';
 import { db as flowDb } from '@/lib/db';
+
+vi.mock('@/lib/ai/zai-gateway-config', () => ({
+  readZaiGatewayConfigStatus: () => ({
+    resolved: true,
+    hasBaseUrl: true,
+    hasApiKey: true,
+    hasToken: true,
+    path: null,
+    reason: null,
+  }),
+}));
 
 vi.mock('z-ai-web-dev-sdk', () => ({
   default: {
@@ -68,18 +87,18 @@ beforeAll(async () => {
   const signup = (await import('@/app/api/auth/signup/route')).POST;
   await signup(buildRequest('http://localhost/api/auth/signup', 'POST', {
     name: 'AI Flow', email: EMAIL, password: PASSWORD,
-  }), undefined as never);
+  }));
   const user = await flowDb.user.findUnique({ where: { email: EMAIL } });
   expect(user).not.toBeNull();
   userId = user!.id;
   const verify = (await import('@/app/api/auth/verify-email/route')).POST;
   await verify(buildRequest('http://localhost/api/auth/verify-email', 'POST', {
     email: EMAIL, otp: user!.emailVerificationOtp,
-  }), undefined as never);
+  }));
   const signin = (await import('@/app/api/auth/signin/route')).POST;
   const res = (await signin(buildRequest('http://localhost/api/auth/signin', 'POST', {
     email: EMAIL, password: PASSWORD,
-  }), undefined as never)) as NextResponse;
+  }))) as NextResponse;
   cookies = extractCookies(res);
   expect(cookies.access_token).toBeTruthy();
 
@@ -117,7 +136,6 @@ describe('E2E: AI Flow (real consent gate → analysis → credits)', () => {
       buildRequest('http://localhost/api/gdpr/consent', 'POST', {
         purpose: 'ai_processing', action: 'grant', source: 'api',
       }, cookies),
-      undefined as never,
     )) as NextResponse;
     expect([200, 201]).toContain(grant.status);
 
@@ -156,7 +174,6 @@ describe('E2E: AI Flow (real consent gate → analysis → credits)', () => {
       buildRequest('http://localhost/api/gdpr/consent', 'POST', {
         purpose: 'ai_processing', action: 'withdraw', source: 'api',
       }, cookies),
-      undefined as never,
     );
 
     // A different lead (no cache) must now be consent-blocked again.

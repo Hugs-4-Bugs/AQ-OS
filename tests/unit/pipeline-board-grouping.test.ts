@@ -102,8 +102,11 @@ describe('pipeline board grouping — NEW-01 §2.1 display safety', () => {
     for (const stage of CANONICAL_LEAD_STAGES) {
       const grouped = groupLeadsByBoardColumn([lead('x', stage)], STAGE_ORDER);
       const column = boardColumnForStage(stage);
+      // boardColumnForStage returns string (derived columns may be non-UI values by design),
+      // so the membership check uses a readonly string[] view of the base columns.
+      const baseColumns: readonly string[] = STAGE_ORDER;
       const visible =
-        STAGE_ORDER.includes(column) || derivedBoardColumns(grouped, STAGE_ORDER).includes(column);
+        baseColumns.includes(column) || derivedBoardColumns(grouped, STAGE_ORDER).includes(column);
       expect(visible, `stage ${stage} must map to a visible board column`).toBe(true);
       expect(grouped[column].map((l) => l.id)).toEqual(['x']);
     }

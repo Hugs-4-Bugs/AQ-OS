@@ -1,3 +1,11 @@
+## CI repair slice on 35ebd406 — 2026-12-30
+
+- **Base head:** `35ebd406c470e9915aa01fb8bcbb3b8f6843686f` (whose CI run 52723835617 failed the Vitest and TypeScript jobs). This slice repairs the failing tests; no runtime code changed.
+- **Root causes fixed:** 37 tsc errors (extra `undefined as never` second arguments to 1-parameter route handlers; three fixture/contract mismatches) and the CI-only `ai-flow` failure (consent granted → `analyzeLead` still failed → refund → `expected 50 to be 45`) caused by `callZAI()`'s host `.z-ai-config` pre-flight on secretless CI runners. The test now mocks the gateway status (established convention; no secrets), as does `ai-load` whose CI run had been a silent no-op for the same reason.
+- **Local verification on this head + fixes:** tsc clean; lint 0 errors; full suite 3890 passed / 19 failed / 6 skipped — zero failures in the new E2E/load/unit suites; the 19 known failures individually re-evaluated (18 auth-api HTTP tests verified passing against a locally started `next dev`; 1 sandbox-path SAFETY guard that passes on CI runners).
+- **Migration verification:** 22/22 assertions of the workspace-seat/audit-chain apply+rollback (local python-sqlite3 replica; sqlite3 CLI absent in sandbox, CI runs the script itself).
+- **Phase position unchanged:** Phase 1 IN PROGRESS — NOT COMPLETE / NOT ACCEPTED; Phase 2 IN PROGRESS (owner-authorized early start); Phases 3-10 NOT STARTED.
+
 ## NEW-01 / EXP-01 12-stage workflow integrity slice — 2026-12-30
 
 - **Base head:** `48ae90745a745e2cd8afd418da7a2ba6ed932570` on `test` (synchronized fresh single-branch clone at `/home/z/my-project/aqos`; workspace HEAD proven equal to `origin/test` before any edit). This slice commits on top of that head.

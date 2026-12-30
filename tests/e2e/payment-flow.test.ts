@@ -49,19 +49,17 @@ describe('E2E: Payment Flow (sandbox/mock provider boundary)', () => {
   it('Step 1: payment configuration status is admin-gated (non-admin refused)', async () => {
     const res = (await configStatus(
       new NextRequest('http://localhost/api/payments/config-status') as never,
-      undefined as never,
     )) as NextResponse;
     // Real security contract: the provider-config report is admin-only.
     expect(res.status).toBe(403);
   });
 
   it('Step 2: coupon validation rejects a missing code and an invalid plan', async () => {
-    const noCode = (await validateCoupon(req({ plan: 'pro', baseAmount: 1000 }), undefined as never)) as NextResponse;
+    const noCode = (await validateCoupon(req({ plan: 'pro', baseAmount: 1000 }))) as NextResponse;
     expect(noCode.status).toBe(400);
 
     const badPlan = (await validateCoupon(
       req({ code: 'SAVE10', plan: 'enterprise', baseAmount: 1000 }),
-      undefined as never,
     )) as NextResponse;
     expect(badPlan.status).toBe(400);
   });
@@ -69,7 +67,6 @@ describe('E2E: Payment Flow (sandbox/mock provider boundary)', () => {
   it('Step 3: an unknown coupon is rejected without leaking brute-force signal detail', async () => {
     const res = (await validateCoupon(
       req({ code: 'DEFFINITELY_NOT_A_COUPON', plan: 'pro', baseAmount: 1000 }),
-      undefined as never,
     )) as NextResponse;
     // Hardened contract: unknown codes fail generically (no oracle).
     expect([400, 404]).toContain(res.status);
@@ -79,7 +76,7 @@ describe('E2E: Payment Flow (sandbox/mock provider boundary)', () => {
 
   it('Step 4: unauthenticated coupon validation is refused', async () => {
     state.user = null;
-    const res = (await validateCoupon(req({ code: 'X', plan: 'pro' }), undefined as never)) as NextResponse;
+    const res = (await validateCoupon(req({ code: 'X', plan: 'pro' }))) as NextResponse;
     expect(res.status).toBe(401);
   });
 });

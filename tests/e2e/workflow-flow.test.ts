@@ -50,18 +50,18 @@ beforeAll(async () => {
   const signup = (await import('@/app/api/auth/signup/route')).POST;
   await signup(buildRequest('http://localhost/api/auth/signup', 'POST', {
     name: 'WF Flow', email: EMAIL, password: 'WfFlow-Password-1!',
-  }), undefined as never);
+  }));
   const user = await flowDb.user.findUnique({ where: { email: EMAIL } });
   expect(user).not.toBeNull();
   userId = user!.id;
   const verify = (await import('@/app/api/auth/verify-email/route')).POST;
   await verify(buildRequest('http://localhost/api/auth/verify-email', 'POST', {
     email: EMAIL, otp: user!.emailVerificationOtp,
-  }), undefined as never);
+  }));
   const signin = (await import('@/app/api/auth/signin/route')).POST;
   const signinRes = (await signin(buildRequest('http://localhost/api/auth/signin', 'POST', {
     email: EMAIL, password: 'WfFlow-Password-1!',
-  }), undefined as never)) as NextResponse;
+  }))) as NextResponse;
   cookies = extractCookies(signinRes);
   expect(cookies.access_token).toBeTruthy();
   // Workflows are an entitlement-gated feature (workflow_access):
@@ -117,7 +117,6 @@ describe('E2E: Workflow Flow (real engine, real database)', () => {
     const { POST } = await import('@/app/api/workflows/validate/route');
     const res = (await POST(
       buildRequest('http://localhost/api/workflows/validate', 'POST', { nodes: [], edges: [] }, cookies),
-      undefined as never,
     )) as NextResponse;
     expect([400, 200]).toContain(res.status);
     if (res.status === 200) {

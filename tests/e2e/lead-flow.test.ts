@@ -38,7 +38,7 @@ async function setupUser() {
   const signup = (await import('@/app/api/auth/signup/route')).POST;
   await signup(buildRequest('http://localhost/api/auth/signup', 'POST', {
     name: 'Lead Flow User', email: EMAIL, password: 'LeadFlow-Password-1!',
-  }), undefined as never);
+  }));
   const user = await flowDb.user.findUnique({ where: { email: EMAIL } });
   expect(user).not.toBeNull();
   userId = user!.id;
@@ -46,11 +46,11 @@ async function setupUser() {
   const verify = (await import('@/app/api/auth/verify-email/route')).POST;
   await verify(buildRequest('http://localhost/api/auth/verify-email', 'POST', {
     email: EMAIL, otp: user!.emailVerificationOtp,
-  }), undefined as never);
+  }));
   const signin = (await import('@/app/api/auth/signin/route')).POST;
   const res = (await signin(buildRequest('http://localhost/api/auth/signin', 'POST', {
     email: EMAIL, password: 'LeadFlow-Password-1!',
-  }), undefined as never)) as NextResponse;
+  }))) as NextResponse;
   cookies = extractCookies(res);
   expect(cookies.access_token).toBeTruthy();
 }
@@ -176,13 +176,13 @@ describe('E2E: Lead Flow (real routes, real database)', () => {
     const signup = (await import('@/app/api/auth/signup/route')).POST;
     await signup(buildRequest('http://localhost/api/auth/signup', 'POST', {
       name: 'Foreign', email: foreignEmail, password: 'Foreign-Password-1!',
-    }), undefined as never);
+    }));
     const foreignUser = await flowDb.user.findUnique({ where: { email: foreignEmail } });
     await flowDb.user.update({ where: { id: foreignUser!.id }, data: { emailVerified: true } });
     const signin = (await import('@/app/api/auth/signin/route')).POST;
     const signinRes = (await signin(buildRequest('http://localhost/api/auth/signin', 'POST', {
       email: foreignEmail, password: 'Foreign-Password-1!',
-    }), undefined as never)) as NextResponse;
+    }))) as NextResponse;
     const foreignCookies = extractCookies(signinRes);
 
     const { GET } = await import('@/app/api/leads/[id]/route');

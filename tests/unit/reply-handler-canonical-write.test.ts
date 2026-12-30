@@ -95,8 +95,6 @@ describe('processLeadReply — canonical stage writes (NEW-01)', () => {
         from: 'client@example.com',
         subject: 'Re: offer',
         body: 'This sounds interesting, what are your prices?',
-        receivedAt: new Date().toISOString(),
-        to: 'seller@example.com',
       },
       'user-reply-1'
     );
@@ -130,8 +128,6 @@ describe('processLeadReply — canonical stage writes (NEW-01)', () => {
           from: 'client@example.com',
           subject: 'Re: offer',
           body: 'Interested',
-          receivedAt: new Date().toISOString(),
-          to: 'seller@example.com',
         },
         'user-reply-1'
       )

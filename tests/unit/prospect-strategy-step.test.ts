@@ -55,7 +55,7 @@ const LEAD: LeadContext = {
   email: 'owner@example.test',
   phone: null,
   rating: 4.2,
-  reviews: 40,
+  reviews: '40',
   ownerName: 'Meera',
   hasWebsite: true,
 };
@@ -77,7 +77,7 @@ const RESEARCH: PipelineResearch = {
   businessModel: { type: 'b2c', confidence: 'medium' },
   industry: 'food',
   subIndustry: 'restaurants',
-  dataSources: { websiteFetched: true, webSearchUsed: true, websiteScore: 55 },
+  dataSources: { websiteFetched: true, pagesFetched: ['https://example.test'], webSearchUsed: true, websiteScore: 55 },
 };
 
 const GAPS: PipelineGaps = {
@@ -111,7 +111,7 @@ const MATCH: PipelineMatch = {
 
 const RESEARCH_NO_DATA: PipelineResearch = {
   ...RESEARCH,
-  dataSources: { websiteFetched: false, webSearchUsed: false, websiteScore: 0 },
+  dataSources: { websiteFetched: false, pagesFetched: [], webSearchUsed: false, websiteScore: 0 },
   confidence: 'low',
 };
 

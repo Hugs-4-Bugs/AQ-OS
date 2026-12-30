@@ -76,7 +76,6 @@ describe('E2E: Signup Flow (real routes, real database)', () => {
     const { POST } = await import('@/app/api/auth/signup/route');
     const missing = (await POST(
       buildRequest('http://localhost/api/auth/signup', 'POST', { name: 'X', password: 'Whatever-123!' }),
-      undefined as never,
     )) as NextResponse;
     expect([400, 500]).toContain(missing.status); // validation error, never a created account
     const weak = (await POST(
@@ -85,7 +84,6 @@ describe('E2E: Signup Flow (real routes, real database)', () => {
         email: `missing-${RUN_ID}@test.local`,
         password: 'short',
       }),
-      undefined as never,
     )) as NextResponse;
     expect(weak.status).toBe(400);
     const noUser = await flowDb.user.findUnique({ where: { email: `missing-${RUN_ID}@test.local` } });
@@ -96,7 +94,6 @@ describe('E2E: Signup Flow (real routes, real database)', () => {
     const { POST } = await import('@/app/api/auth/signup/route');
     const first = (await POST(
       buildRequest('http://localhost/api/auth/signup', 'POST', USER_A),
-      undefined as never,
     )) as NextResponse;
     expect([201, 503]).toContain(first.status); // 503 = SMTP to @test.local may fail; account exists either way
 
@@ -107,7 +104,6 @@ describe('E2E: Signup Flow (real routes, real database)', () => {
 
     const duplicate = (await POST(
       buildRequest('http://localhost/api/auth/signup', 'POST', { ...USER_A, name: 'Duplicate' }),
-      undefined as never,
     )) as NextResponse;
     // No second account is created: the route answers 409 (duplicate) or
     // 429 (signup rate limiter) — both refuse the duplicate registration.
@@ -123,7 +119,6 @@ describe('E2E: Signup Flow (real routes, real database)', () => {
 
     const wrong = (await POST(
       buildRequest('http://localhost/api/auth/verify-email', 'POST', { email: USER_A.email, otp: '000000' }),
-      undefined as never,
     )) as NextResponse;
     expect(wrong.status).toBe(400);
 
@@ -132,7 +127,6 @@ describe('E2E: Signup Flow (real routes, real database)', () => {
         email: USER_A.email,
         otp: user!.emailVerificationOtp,
       }),
-      undefined as never,
     )) as NextResponse;
     expect([200, 201]).toContain(good.status);
 
@@ -144,13 +138,11 @@ describe('E2E: Signup Flow (real routes, real database)', () => {
     const { POST } = await import('@/app/api/auth/signin/route');
     const wrong = (await POST(
       buildRequest('http://localhost/api/auth/signin', 'POST', { email: USER_A.email, password: 'Wrong-Password-1!' }),
-      undefined as never,
     )) as NextResponse;
     expect(wrong.status).toBe(401);
 
     const right = (await POST(
       buildRequest('http://localhost/api/auth/signin', 'POST', { email: USER_A.email, password: USER_A.password }),
-      undefined as never,
     )) as NextResponse;
     expect([200, 201]).toContain(right.status);
     cookiesA = extractCookies(right);
@@ -167,7 +159,6 @@ describe('E2E: Signup Flow (real routes, real database)', () => {
         email: lockEmail,
         password: 'Lockable-Password-1!',
       }),
-      undefined as never,
     );
     const lockUser = await flowDb.user.findUnique({ where: { email: lockEmail } });
     expect(lockUser).not.toBeNull();
@@ -178,20 +169,17 @@ describe('E2E: Signup Flow (real routes, real database)', () => {
         email: lockEmail,
         otp: lockUser!.emailVerificationOtp,
       }),
-      undefined as never,
     );
 
     for (let i = 0; i < 8; i++) {
       await POST(
         buildRequest('http://localhost/api/auth/signin', 'POST', { email: lockEmail, password: 'Wrong-Pw-1!' }),
-        undefined as never,
       );
     }
     // After repeated failures the CORRECT password must also be refused
     // while the account is locked (the route enforces maxFailedAttempts).
     const locked = (await POST(
       buildRequest('http://localhost/api/auth/signin', 'POST', { email: lockEmail, password: 'Lockable-Password-1!' }),
-      undefined as never,
     )) as NextResponse;
     expect([401, 403, 423]).toContain(locked.status);
   });
@@ -200,7 +188,6 @@ describe('E2E: Signup Flow (real routes, real database)', () => {
     const { GET } = await import('@/app/api/auth/me/route');
     const authed = (await GET(
       buildRequest('http://localhost/api/auth/me', 'GET', null, cookiesA),
-      undefined as never,
     )) as NextResponse;
     expect(authed.status).toBe(200);
     const me = await authed.json();
@@ -208,7 +195,6 @@ describe('E2E: Signup Flow (real routes, real database)', () => {
 
     const anon = (await GET(
       buildRequest('http://localhost/api/auth/me', 'GET', null),
-      undefined as never,
     )) as NextResponse;
     expect(anon.status).toBe(401);
   });

@@ -4,9 +4,28 @@
 // provider SDK mocked (no paid calls). What the stub's scenarios meant
 // at service level: concurrent AI calls never double-bill, never leak
 // across users, and rate limiting stays fair under burst.
+//
+// HERMETIC Z-AI BOUNDARY (CI fix): without a mocked gateway status,
+// callZAI()'s host .z-ai-config pre-flight fails on CI runners (no
+// config file there) and every concurrent analysis dies at the
+// provider boundary before exercising the charge/refund/cache paths
+// this smoke exists to bound. Mock the gateway status alongside the
+// SDK (same convention as tests/unit/provider-routing.test.ts) so the
+// load actually flows through the real billing/analysis code.
 // ═══════════════════════════════════════════════════════════════════
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { db as flowDb } from '@/lib/db';
+
+vi.mock('@/lib/ai/zai-gateway-config', () => ({
+  readZaiGatewayConfigStatus: () => ({
+    resolved: true,
+    hasBaseUrl: true,
+    hasApiKey: true,
+    hasToken: true,
+    path: null,
+    reason: null,
+  }),
+}));
 
 vi.mock('z-ai-web-dev-sdk', () => ({
   default: {

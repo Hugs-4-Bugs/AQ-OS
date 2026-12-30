@@ -1,3 +1,11 @@
+## CI repair slice — NEW-01 test-boundary fixes — 2026-12-30
+
+- **Work package:** NEW-01 CI defects on `35ebd406` (failed run 52723835617: Vitest + TypeScript). Test-side fixes only.
+- **Requirement-to-test map:** one-argument route-handler call contract → corrected call sites in `tests/e2e/{ai,lead,payment,signup,workflow}-flow.test.ts` (31 TS2554 sites); canonical stage/board typing → `tests/unit/pipeline-board-grouping.test.ts`; real `LeadContext`/`PipelineResearch` fixture contract → `tests/unit/prospect-strategy-step.test.ts`; real `EmailReplyData` contract → `tests/unit/reply-handler-canonical-write.test.ts`; hermetic Z-AI provider boundary (gateway pre-flight + SDK) → `tests/e2e/ai-flow.test.ts`, `tests/load/ai-load.test.ts`.
+- **Root cause of the CI-only ai-flow failure:** `callZAI()` pre-flight reads host `.z-ai-config` files; CI runners have none → `CONFIGURATION_ERROR` → analysis fails + refunds → `expected 50 to be 45`. Local sandboxes with `/etc/.z-ai-config` masked it. Fixed by mocking the gateway status per the established `provider-routing.test.ts` convention — no secret material, no weakened assertions.
+- **Verification:** tsc 0 errors; lint 0 errors; full suite 3890/19/6 with zero failures in the new suites; the 19 failures re-evaluated one by one: 18 auth-api HTTP tests pass with the CI dev server (verified locally against `next dev`), 1 is the sandbox-path SAFETY guard (passes on CI runners). Exact-head CI on the pushed SHA recorded on issues #207/#219-#222.
+- Phase status unchanged (Phase 1 #150 IN PROGRESS — NOT ACCEPTED; Phase 2 #151 owner-authorized early start; Phases 3-10 NOT STARTED).
+
 ## NEW-01 completion slice — 2026-12-30
 
 - **Work package:** expansion NEW-01 (milestone #31; parent #207; children #219-#222). Completes the remaining gaps from the first slice (3ba56ed): board display safety, legacy vocabulary policy, strategy wiring, analyze-website honesty, meeting-tree consolidation, stub completion, plus a billing-integrity refund fix.
