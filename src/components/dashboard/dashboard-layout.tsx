@@ -35,6 +35,7 @@ import {
   Plug,
   Gauge,
   CreditCard as CreditCardIcon,
+  Database,
 } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, DropdownMenuLabel, DropdownMenuShortcut } from '@/components/ui/dropdown-menu';
@@ -64,6 +65,7 @@ const WebhooksTab = React.lazy(() => import('./webhooks-tab'));
 const IntegrationsTab = React.lazy(() => import('./integrations-tab'));
 const AnalyticsMetricsTab = React.lazy(() => import('./analytics-metrics-tab'));
 const BillingTransparencyTab = React.lazy(() => import('./billing-transparency-tab'));
+const CustomObjectsTab = React.lazy(() => import('./custom-objects-tab'));
 const PipelineTab = React.lazy(() => import('./pipeline-tab'));
 const DiscoverTab = React.lazy(() => import('./discover-tab'));
 const OutreachTab = React.lazy(() => import('./outreach-tab'));
@@ -118,6 +120,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'discover', label: 'Discover', icon: Search },
   { id: 'leads', label: 'Leads', icon: Users },
   { id: 'crm', label: 'CRM', icon: Building2, shortLabel: 'CRM' },
+  { id: 'objects', label: 'Custom Objects', icon: Database, shortLabel: 'Objects' },
   { id: 'pipeline', label: 'Pipeline', icon: LayoutGrid },
   { id: 'outreach', label: 'Outreach', icon: Send },
   { id: 'workflows', label: 'Workflows', icon: GitBranch, shortLabel: 'Flows' },
@@ -493,6 +496,7 @@ export default function DashboardLayout({
             case 'overview': return <OverviewTab />;
             case 'leads': return <LeadsTab />;
             case 'crm': return <CrmTab />;
+            case 'objects': return <CustomObjectsTab />;
             case 'pipeline': return <PipelineTab />;
             case 'discover': return <CreditGate action="lead_discovery" onUpgrade={() => setUpgradeModalOpen(true)}><DiscoverTab /></CreditGate>;
             case 'outreach': return <CreditGate action="outreach_message" onUpgrade={() => setUpgradeModalOpen(true)}><OutreachTab /></CreditGate>;

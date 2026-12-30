@@ -368,6 +368,7 @@ export type TabId =
   | "overview"
   | "leads"
   | "crm"
+  | "objects"
   | "webhooks"
   | "integrations"
   | "metrics"
