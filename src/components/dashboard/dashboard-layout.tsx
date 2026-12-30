@@ -33,6 +33,8 @@ import {
   LifeBuoy,
   Webhook,
   Plug,
+  Gauge,
+  CreditCard as CreditCardIcon,
 } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, DropdownMenuLabel, DropdownMenuShortcut } from '@/components/ui/dropdown-menu';
@@ -60,6 +62,8 @@ const LeadsTab = React.lazy(() => import('./leads-tab'));
 const CrmTab = React.lazy(() => import('./crm-tab'));
 const WebhooksTab = React.lazy(() => import('./webhooks-tab'));
 const IntegrationsTab = React.lazy(() => import('./integrations-tab'));
+const AnalyticsMetricsTab = React.lazy(() => import('./analytics-metrics-tab'));
+const BillingTransparencyTab = React.lazy(() => import('./billing-transparency-tab'));
 const PipelineTab = React.lazy(() => import('./pipeline-tab'));
 const DiscoverTab = React.lazy(() => import('./discover-tab'));
 const OutreachTab = React.lazy(() => import('./outreach-tab'));
@@ -125,8 +129,10 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'insights', label: 'Insights', icon: BarChart3 },
   { id: 'deals', label: 'Deals', icon: HandshakeIcon },
   { id: 'competitors', label: 'Competitors', icon: Shield, shortLabel: 'Rivals' },
+  { id: 'metrics', label: 'Metrics', icon: Gauge, shortLabel: 'Stats' },
   { id: 'webhooks', label: 'Webhooks', icon: Webhook, shortLabel: 'Hooks' },
   { id: 'integrations', label: 'Integrations', icon: Plug, shortLabel: 'Integ' },
+  { id: 'billing', label: 'Plans & Credits', icon: CreditCardIcon, shortLabel: 'Billing' },
   { id: 'settings', label: 'Settings', icon: Settings, shortLabel: 'Config' },
 ];
 
@@ -499,8 +505,10 @@ export default function DashboardLayout({
             case 'insights': return <InsightsTab />;
             case 'deals': return <DealsTab />;
             case 'competitors': return <PlanGate requiredPlan="pro" featureName="Competitor Analysis" onUpgrade={() => setUpgradeModalOpen(true)}><CompetitorTab /></PlanGate>;
+            case 'metrics': return <AnalyticsMetricsTab />;
             case 'webhooks': return <WebhooksTab />;
             case 'integrations': return <IntegrationsTab />;
+            case 'billing': return <BillingTransparencyTab />;
             case 'notifications': return <NotificationsTab />;
             case 'settings': return <SettingsShell />;
             default: return <OverviewTab />;

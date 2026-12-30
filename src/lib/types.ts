@@ -370,6 +370,8 @@ export type TabId =
   | "crm"
   | "webhooks"
   | "integrations"
+  | "metrics"
+  | "billing"
   | "pipeline"
   | "discover"
   | "outreach"
