@@ -1,3 +1,10 @@
+## NEW-02 email verification + NEW-03 social draft library — 2026-12-30
+
+- **NEW-02 core implemented:** verification service (syntax, bounded MX, configurable MillionVerifier adapter, honest `unknown` without a provider, freshness-cached persistence, safe provider failure) + pre-send eligibility gate (suppression/unsubscribe/hard-bounce/verification) wired into the sequence engine and outreach dispatch with the DOCUMENTED at-least-once dispatch contract preserved (duplicate-prevention capability implemented, not enabled — owner decision). Migrations `20261230130000_email_verification_foundation`. 43 unit tests. NOT implemented: SPF/DKIM/DMARC visibility, sender-domain verification, warmup (no authorized provider contract).
+- **NEW-03 implemented:** draft-only social library (service + `/api/social/drafts` API + Social Drafts dashboard tab) with platform character limits, bounded revision history, human-approval boundary (handoff impossible without approval) and tenant isolation; no publishing path exists (honest limitation disclosed). Migration `20261230140000_social_draft_library`. 16 unit tests.
+- **Local verification:** tsc 0 errors; lint 0 errors; focused+related 180 tests green; clean full suite **3949 passed / 19 failed / 6 skipped** (the 19 = documented environment-dependent set: 18 auth-api HTTP tests needing the CI dev server + 1 sandbox-path SAFETY guard; zero regressions).
+- **Phase position unchanged:** Phase 1 IN PROGRESS — NOT COMPLETE / NOT ACCEPTED; Phase 2 IN PROGRESS (owner-authorized early start); Phases 3-10 NOT STARTED.
+
 ## CI repair slice on 35ebd406 — 2026-12-30
 
 - **Base head:** `35ebd406c470e9915aa01fb8bcbb3b8f6843686f` (whose CI run 52723835617 failed the Vitest and TypeScript jobs). This slice repairs the failing tests; no runtime code changed.

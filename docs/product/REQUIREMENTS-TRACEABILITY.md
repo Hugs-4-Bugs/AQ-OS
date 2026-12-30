@@ -1,3 +1,12 @@
+## NEW-02 email verification + NEW-03 social draft library — 2026-12-30
+
+- **NEW-02 requirement-to-test map:** syntax/MX/provider classification + persistence/freshness → `tests/unit/email-verification.test.ts` (26: syntax taxonomy, no-MX vs DNS-outage, bounded timeout, provider verdicts + safe failure, cache/freshness/force, persistence resilience); pre-send eligibility gate → `tests/unit/pre-send-eligibility.test.ts` (17: syntax hard-block, invalid blocks while risky/catch_all/unknown warn, personal + workspace suppression with tenant isolation, legacy unsubscribe/hard-bounce, duplicate window + skip). Boundary wiring verified through the existing documented-contract suite (`idempotency-retry-duplication` green — at-least-once dispatch contract preserved).
+- **Owner decisions recorded:** (1) verified-only sending policy (blocking on `unknown` when no provider is configured) is NOT defaulted — only `invalid` blocks; (2) duplicate-recipient prevention is implemented/tested but NOT enabled on the at-least-once dispatch route; both await explicit owner approval.
+- **NEW-03 requirement-to-test map:** platform limits + lifecycle + approval boundary + revision history + tenant isolation → `tests/unit/social-drafts.test.ts` (16). UI: `SocialDraftsTab` (new dashboard tab) with the honest draft-only disclosure. No publishing path exists by design.
+- **Migrations:** `20261230130000_email_verification_foundation`, `20261230140000_social_draft_library` — additive; constraints + rollback verified (python-sqlite3 replica of the repo convention).
+- **Local verification:** tsc/lint clean; full suite 3949/19/6 (19 = the documented environment-dependent set; zero regressions). Exact-head CI recorded on issues #208/#209 children after the run.
+- Phase status unchanged (Phase 1 #150 IN PROGRESS — NOT ACCEPTED; Phase 2 #151 owner-authorized early start; Phases 3-10 NOT STARTED).
+
 ## CI repair slice — NEW-01 test-boundary fixes — 2026-12-30
 
 - **Work package:** NEW-01 CI defects on `35ebd406` (failed run 52723835617: Vitest + TypeScript). Test-side fixes only.

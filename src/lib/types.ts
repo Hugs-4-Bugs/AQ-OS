@@ -374,6 +374,7 @@ export type TabId =
   | "autopilot"
   | "agents"
   | "messaging"
+  | "social"
   | "assistant"
   | "insights"
   | "deals"

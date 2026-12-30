@@ -182,6 +182,7 @@ export function tabToPath(tab: TabId): string {
     autopilot: '/business-ai/autopilot',
     agents: '/business-ai/agents',
     messaging: '/business-ai/messaging',
+    social: '/business-ai/social',
     assistant: '/business-ai/assistant',
     insights: '/business-ai/analytics',
     deals: '/business-ai/proposals',

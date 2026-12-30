@@ -58,6 +58,7 @@ const PipelineTab = React.lazy(() => import('./pipeline-tab'));
 const DiscoverTab = React.lazy(() => import('./discover-tab'));
 const OutreachTab = React.lazy(() => import('./outreach-tab'));
 const MessagingTab = React.lazy(() => import('./messaging-tab'));
+const SocialDraftsTab = React.lazy(() => import('./social-drafts-tab'));
 const AssistantTab = React.lazy(() => import('./assistant-tab'));
 const InsightsTab = React.lazy(() => import('./insights-tab'));
 const DealsTab = React.lazy(() => import('./deals-tab'));
@@ -112,6 +113,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'autopilot', label: 'Autopilot', icon: Rocket, shortLabel: 'Auto' },
   { id: 'agents', label: 'Agents', icon: Bot, shortLabel: 'Agents' },
   { id: 'messaging', label: 'Messaging', icon: MessageSquare, shortLabel: 'Msgs' },
+  { id: 'social', label: 'Social Drafts', icon: MessageSquare, shortLabel: 'Social' },
   { id: 'assistant', label: 'Assistant', icon: Bot, shortLabel: 'AI' },
   { id: 'insights', label: 'Insights', icon: BarChart3 },
   { id: 'deals', label: 'Deals', icon: HandshakeIcon },
@@ -482,6 +484,7 @@ export default function DashboardLayout({
             case 'autopilot': return <PlanGate requiredPlan="pro" featureName="Autopilot" onUpgrade={() => setUpgradeModalOpen(true)}><AutopilotTab /></PlanGate>;
             case 'agents': return <PlanGate requiredPlan="pro" featureName="AI Agents" onUpgrade={() => setUpgradeModalOpen(true)}><AgentsTab /></PlanGate>;
             case 'messaging': return <MessagingTab />;
+            case 'social': return <SocialDraftsTab />;
             case 'assistant': return <CreditGate action="sales_coaching" onUpgrade={() => setUpgradeModalOpen(true)}><AssistantTab /></CreditGate>;
             case 'insights': return <InsightsTab />;
             case 'deals': return <DealsTab />;

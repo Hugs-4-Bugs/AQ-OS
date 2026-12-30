@@ -8,6 +8,7 @@
 
 import { db } from '@/lib/db';
 import { executeAICompletion } from '@/lib/ai/ai-provider';
+import { checkPreSendEligibility } from '@/lib/email/pre-send-eligibility';
 
 // ===== TYPES =====
 
@@ -247,6 +248,28 @@ Return ONLY valid JSON. No markdown, no explanations.`;
       // user dispatch messages to another tenant's lead.
       if (!lead || !userId || lead.userId !== userId) {
         throw new Error('Lead not found');
+      }
+
+      // NEW-02: server-side pre-send eligibility gate — email verification
+      // (invalid blocks; risky/catch_all/unknown are surfaced honestly) and
+      // suppression (unsubscribe / hard bounce / complaint / manual) block
+      // the send before any row is created. Duplicate-recipient prevention
+      // is intentionally NOT applied here: the dispatch route has a
+      // DOCUMENTED at-least-once, no-automatic-dedup contract (see
+      // tests/e2e/idempotency-retry-duplication.test.ts — "2 calls → 2
+      // rows. No dedup by design"; callers own idempotency). The capability
+      // exists in the eligibility service and can be enabled on a path
+      // basis after an explicit owner decision.
+      if (channel === 'email' && lead.email) {
+        const eligibility = await checkPreSendEligibility({
+          email: lead.email,
+          userId,
+          leadId,
+          skipDuplicateCheck: true,
+        });
+        if (!eligibility.eligible) {
+          throw new Error(`Outreach blocked: ${eligibility.blocks[0]?.message ?? 'pre-send check failed'}`);
+        }
       }
 
       // Create the outreach message record

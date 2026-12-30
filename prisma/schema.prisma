@@ -1137,6 +1137,100 @@ model EmailUnsubscribe {
 }
 
 // ═══════════════════════════════════════════════════════════════════
+// EMAIL VERIFICATION & SUPPRESSION (NEW-02 / expansion package)
+// [MIGRATE-NOTE] EmailVerification is an address-level deliverability
+//   fact (like a DNS cache), keyed by the normalized email address.
+//   It stores NO tenant content beyond the address itself.
+// [MIGRATE-NOTE] EmailSuppression unifies unsubscribe / hard-bounce /
+//   complaint / manual suppression for pre-send eligibility. Scope:
+//   userId (personal) and optionally orgId (workspace-wide). Service
+//   level dedupe; see src/lib/email/pre-send-eligibility.ts.
+// ═══════════════════════════════════════════════════════════════════
+model EmailVerification {
+  id         String   @id @default(cuid())
+  email      String   @unique
+  // valid | invalid | risky | unknown | catch_all
+  status     String
+  // Adapter that produced the result: none (local syntax+MX only),
+  // millionverifier, or another configured adapter id.
+  provider   String
+  // What the classification is based on: syntax | mx | provider | cache | provider_error
+  source     String
+  confidence Float?
+  // Adapter detail summary (classification codes, no credentials, no raw response bodies).
+  detail     String?
+  checkedAt  DateTime @default(now())
+  // Freshness window; NULL for statuses that do not go stale (invalid).
+  expiresAt  DateTime?
+
+  @@index([status])
+  @@index([checkedAt])
+}
+
+model EmailSuppression {
+  id        String   @id @default(cuid())
+  email     String
+  // Owning user (always set — the sending account's owner).
+  userId    String
+  // Workspace scope when the suppression applies to the whole workspace.
+  orgId     String?
+  // unsubscribe | hard_bounce | complaint | manual
+  reason    String
+  // system | import | manual
+  source    String   @default("system")
+  note      String?
+  createdAt DateTime @default(now())
+
+  @@unique([email, userId, orgId])
+  @@index([email])
+  @@index([userId])
+  @@index([orgId])
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// SOCIAL DRAFT LIBRARY (NEW-03 / expansion package)
+// [MIGRATE-NOTE] DRAFT-ONLY by design: AcquisitionOS does NOT publish
+//   to LinkedIn/Instagram (no platform API authorization exists).
+//   Drafts are created, edited (revision history), submitted for HUMAN
+//   approval, approved/rejected, and marked handed off for the user to
+//   act on manually. There is no automated-publishing code path — that
+//   is the honest limitation, disclosed in UI and docs.
+// [MIGRATE-NOTE] Plain String userId (Phase 26 v2 pattern — no
+//   back-relation on User required).
+// ═══════════════════════════════════════════════════════════════════
+model SocialDraft {
+  id          String   @id @default(cuid())
+  userId      String
+  orgId       String?
+  leadId      String?
+  campaignId  String?
+  // linkedin | instagram
+  platform    String
+  // connection_note | direct_message | follow_up
+  contentType String
+  content     String
+  charCount   Int
+  // draft | pending_approval | approved | rejected | handed_off
+  status      String   @default("draft")
+  revision    Int      @default(1)
+  // Bounded JSON array of { content, charCount, savedAt } entries.
+  revisionHistory String?
+  reviewedBy  String?
+  reviewedAt  DateTime?
+  reviewNote  String?
+  handoffNote String?
+  handoffAt   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([userId, platform, status])
+  @@index([leadId])
+  @@index([status])
+}
+
+// ═══════════════════════════════════════════════════════════════════
 // CONVERSATIONS TABLES
 // [MIGRATE-NOTE] ConversationMessage.content can be large text.
 //   buyingSignals and hesitationReasons are [JSON-FIELD]s.
