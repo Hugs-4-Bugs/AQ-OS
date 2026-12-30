@@ -131,6 +131,19 @@ export async function PATCH(
         const newStatus = body.status as string;
         const leadId = deal.leadId;
 
+        // NEW-07 — emit deal.won / deal.lost webhook events (lazy import,
+        // never-throw: webhook problems must never break the deal update).
+        if (newStatus === 'accepted' || newStatus === 'rejected') {
+          import('@/lib/webhooks/event-emitters')
+            .then((emitters) =>
+              (newStatus === 'accepted'
+                ? emitters.emitDealWon({ userId: user.id, orgId: user.orgId ?? null, deal, leadId: leadId ?? undefined })
+                : emitters.emitDealLost({ userId: user.id, orgId: user.orgId ?? null, deal, leadId: leadId ?? undefined })
+              ).catch(() => {})
+            )
+            .catch(() => {});
+        }
+
         // 1. Create LeadActivity record (if deal has associated leadId)
         if (leadId) {
           try {

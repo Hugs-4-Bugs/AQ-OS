@@ -209,6 +209,20 @@ export async function moveLeadToStage(
       businessName: lead.businessName,
     });
 
+    // NEW-07 — emit the lead.stage_changed webhook event (lazy import,
+    // never-throw: a webhook failure must never break the stage move).
+    void import('@/lib/webhooks/event-emitters')
+      .then(({ emitLeadStageChanged }) =>
+        emitLeadStageChanged({
+          userId: lead.userId ?? userId,
+          orgId: lead.orgId ?? null,
+          leadId,
+          fromStage,
+          toStage: newStage,
+        })
+      )
+      .catch(() => {});
+
     return {
       success: true,
       leadId,

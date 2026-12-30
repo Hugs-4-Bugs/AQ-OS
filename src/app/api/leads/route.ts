@@ -248,6 +248,17 @@ export const POST = withMonitoring(async (request: NextRequest) => {
         ).catch(() => {});
       }
 
+      // NEW-07 — emit the lead.created webhook event for any registered
+      // endpoint of this user (lazy import, never-throw; webhook problems
+      // must never break lead creation).
+      import('@/lib/webhooks/event-emitters').then(({ emitLeadCreated }) =>
+        emitLeadCreated({
+          userId: leadOwnerId ?? null,
+          orgId: (leadData.orgId as string) ?? null,
+          lead,
+        }).catch(() => {})
+      ).catch(() => {});
+
       // Record a dedicated ApiKeyUsage entry for the successful creation so
       // the per-month lead limit counter (status 201) can find it. Fire and
       // forget — must never block the response.
