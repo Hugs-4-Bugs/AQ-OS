@@ -32,6 +32,7 @@ import {
   type MetricCategory,
   type MetricUnit,
 } from './metric-catalog';
+import { reconcileProviderSources } from './source-reconciliation';
 
 // ── Types ───────────────────────────────────────────────────────────
 
@@ -587,6 +588,32 @@ const HANDLERS: Record<string, MetricHandler> = {
       ctx,
       value,
       'Derived estimate: sum of recorded AiCostRecord.costUsd per model. Usage without a recorded cost row contributes 0; no price is invented.'
+    );
+  },
+
+  async provider_source_reconciliation(ctx) {
+    // #240 — observed cross-source counts from source-reconciliation.ts
+    // (same tenant scope: AiUsageEvent/AiCostRecord are userId-only
+    // models, so orgId is not part of the query).
+    const report = await reconcileProviderSources({
+      actor: { id: ctx.userId, orgId: ctx.orgId },
+      from: ctx.from,
+      to: ctx.to,
+    });
+    if (report.status === 'too_large') {
+      return metricShell('provider_source_reconciliation', ctx, null, report.reason);
+    }
+    return metricShell(
+      'provider_source_reconciliation',
+      ctx,
+      {
+        matched: report.matched ?? 0,
+        usage_without_cost: report.usageWithoutCost ?? 0,
+        cost_without_usage: report.costWithoutUsage ?? 0,
+        duplicate_usage_request_ids: report.duplicateUsageRequestIds.length,
+        duplicate_cost_keys: report.duplicateCostKeys.length,
+      },
+      'Observed cross-source counts (linkage: AiUsageEvent.requestId ↔ AiCostRecord.requestId; cost rows with a null requestId are unlinkable and counted under cost_without_usage). Full report with sampled ids: GET /api/analytics/metrics/reconciliation.'
     );
   },
 

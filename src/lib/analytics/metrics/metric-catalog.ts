@@ -587,6 +587,29 @@ export const METRIC_CATALOG: MetricDefinition[] = [
     filters: { dateRange: true, scope: 'user_only', channel: false },
     available: true,
   },
+  {
+    id: 'provider_source_reconciliation',
+    label: 'Provider source reconciliation (usage ↔ cost)',
+    description:
+      'Cross-source reconciliation of AI usage events against recorded cost rows in the window (#240): matched pairs, usage events without a cost row, cost rows without a matching usage event, and defensively counted duplicate linkage keys. Every count is OBSERVED from loaded rows (bounded at 10,000 rows per source) — never estimated. The full report with sampled ids and notes is served by GET /api/analytics/metrics/reconciliation.',
+    category: 'providers',
+    formula:
+      'Load AiUsageEvent and AiCostRecord rows (userId-scoped, createdAt window, ≤ 10000 rows each — beyond that the metric is honestly null). Linkage key: AiUsageEvent.requestId ↔ AiCostRecord.requestId (nullable on cost rows; null = unlinkable). matched = COUNT(usage rows whose requestId appears on ≥1 cost row); usage_without_cost = usage rows − matched; cost_without_usage = cost rows keyed to no loaded usage event + cost rows with a null requestId (unlinkable); duplicate_usage_request_ids / duplicate_cost_keys = number of sampled duplicate linkage keys (≤10 each).',
+    sources: [
+      'AiUsageEvent.requestId',
+      'AiCostRecord.requestId',
+      'AiUsageEvent.createdAt',
+      'AiCostRecord.createdAt',
+      'AiUsageEvent.userId',
+      'AiCostRecord.userId',
+    ],
+    dedupKey:
+      'Per row: usage rows by unique AiUsageEvent.id (requestId is @unique at the DB level — duplicates still counted defensively), cost rows by unique AiCostRecord.id. Unrecorded cost is never estimated (provider usage/spend separation).',
+    observed: true,
+    unit: 'distribution',
+    filters: { dateRange: true, scope: 'user_only', channel: false },
+    available: true,
+  },
 
   // ── Data quality ───────────────────────────────────────────────────
   {

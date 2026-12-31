@@ -20,8 +20,8 @@ vi.mock('@/lib/db', () => ({
     creditsLedger: { aggregate: vi.fn() },
     autopilotRun: { count: vi.fn() },
     agentApproval: { count: vi.fn() },
-    aiUsageEvent: { groupBy: vi.fn() },
-    aiCostRecord: { groupBy: vi.fn() },
+    aiUsageEvent: { groupBy: vi.fn(), findMany: vi.fn() },
+    aiCostRecord: { groupBy: vi.fn(), findMany: vi.fn() },
   },
 }));
 
@@ -59,6 +59,10 @@ beforeEach(() => {
   mockDb.agentApproval.count.mockResolvedValue(0);
   mockDb.aiUsageEvent.groupBy.mockResolvedValue([]);
   mockDb.aiCostRecord.groupBy.mockResolvedValue([]);
+  // provider_source_reconciliation (#240) loads bounded rows from both
+  // AI telemetry sources.
+  mockDb.aiUsageEvent.findMany.mockResolvedValue([]);
+  mockDb.aiCostRecord.findMany.mockResolvedValue([]);
 });
 
 // ── Discovery ──────────────────────────────────────────────────────
@@ -458,7 +462,7 @@ describe('unavailable paths and input guards', () => {
 
   it('computing all metrics by default covers every available catalog entry', async () => {
     const result = await computeMetrics({ userId: 'u1', from: FROM, to: TO, permissions: { teamRead: true } });
-    expect(result.metrics.length + result.unavailable.length).toBe(29);
+    expect(result.metrics.length + result.unavailable.length).toBe(30);
   });
 
   it('every computed metric carries window + computedAt + catalog observed flag', async () => {
