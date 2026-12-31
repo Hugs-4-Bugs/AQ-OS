@@ -163,6 +163,7 @@ export async function searchSecEdgar(niche: string, _location: string, maxResult
   if (!needle) {
     return { leads: [], error: { kind: 'invalid_targeting', message: 'SEC EDGAR needs a company-name keyword to search (it indexes names, not industries).' } };
   }
+  const leads: DiscoveredLead[] = [];
   let entries: EdgarTickerEntry[];
   try {
     entries = await loadEdgarCompanies();
@@ -170,7 +171,6 @@ export async function searchSecEdgar(niche: string, _location: string, maxResult
     return { leads, error: { kind: 'api_error', message: `SEC EDGAR search failed: ${e instanceof Error ? e.message : String(e)}` } };
   }
 
-  const leads: DiscoveredLead[] = [];
   for (const entry of entries) {
     if (entry.name.toLowerCase().includes(needle)) {
       leads.push({

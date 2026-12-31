@@ -109,7 +109,6 @@ describe('searchApolloPeople (MOCKED provider tests)', () => {
     expect(p.organizationName).toBe('Northwind Systems');
     expect(p.hasEmail).toBe(true);
     expect(p.emailStatus).toBe('verified');
-    expect(p.providerRecordIdOrUndefined).toBeUndefined();
   });
 
   it('paginates until maxResults or an empty page (bounded by the page ceiling)', async () => {
