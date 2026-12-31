@@ -53,10 +53,11 @@ def tables_of(db_path):
 
 tmp = tempfile.mkdtemp(prefix='aqos-mig-verify-')
 
-print('[1] Baseline DB via db push of the PREVIOUS schema (HEAD)…')
+print('[1] Baseline DB via db push of the PREVIOUS schema (pre-foundation commit)…')
+PRE_FOUNDATION_COMMIT = '2f092d9fc'  # test head immediately before this migration
 prev_schema = os.path.join(tmp, 'schema-prev.prisma')
 with open(prev_schema, 'w') as f:
-    f.write(subprocess.run(['git', '-C', REPO, 'show', 'HEAD:prisma/schema.prisma'],
+    f.write(subprocess.run(['git', '-C', REPO, 'show', f'{PRE_FOUNDATION_COMMIT}:prisma/schema.prisma'],
                            capture_output=True, text=True).stdout)
 baseline_db = os.path.join(tmp, 'baseline.db')
 baseline_url = f'file:{baseline_db}'

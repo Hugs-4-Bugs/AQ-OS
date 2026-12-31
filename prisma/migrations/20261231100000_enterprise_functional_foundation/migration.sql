@@ -150,6 +150,7 @@ CREATE TABLE "CampaignMembership" (
     "contactRef" TEXT,
     "status" TEXT NOT NULL DEFAULT 'active',
     "currentStepPosition" INTEGER NOT NULL DEFAULT 0,
+    "stepEnteredAt" DATETIME,
     "enteredAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "exitedAt" DATETIME,
     "exitReason" TEXT
