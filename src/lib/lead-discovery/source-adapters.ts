@@ -14,6 +14,7 @@
 
 import type { DiscoverySourceId } from './source-registry';
 import { extractCountryFromLocation } from '@/lib/countries';
+import { safeCheerioLoad, HtmlParseDepthError } from '@/lib/security/html-parse-guard';
 
 // ===== SHARED TYPES =====
 
@@ -963,7 +964,6 @@ export async function scrapeYellowPages(
   );
   if (coverageErr) return { leads: [], error: coverageErr };
 
-  const cheerio = await import('cheerio');
   const leads: DiscoveredLead[] = [];
   const target = Math.min(Math.max(maxResults, 1), MAX_SCRAPE_RESULTS);
 
@@ -998,7 +998,16 @@ export async function scrapeYellowPages(
       }
 
       const html = await res.text();
-      const $ = cheerio.load(html);
+      let $: ReturnType<typeof import('cheerio').load>;
+      try {
+        $ = await safeCheerioLoad(html);
+      } catch (err) {
+        if (err instanceof HtmlParseDepthError) {
+          if (leads.length > 0) break; // keep what we already honestly fetched
+          return { leads: [], error: { kind: 'scrape_failed', message: `yellowpages.com returned adversarially nested HTML (depth ${err.depth}); parsing refused without a crash.` } };
+        }
+        throw err;
+      }
 
       $('.result .v-card, .result.v-card').each((_, el) => {
         if (leads.length >= target) return;
@@ -1069,7 +1078,6 @@ export async function scrapeSulekha(
   );
   if (coverageErr) return { leads: [], error: coverageErr };
 
-  const cheerio = await import('cheerio');
   const target = Math.min(Math.max(maxResults, 1), MAX_SCRAPE_RESULTS);
 
   // Sulekha listing URLs follow /{service}/{city} — build candidates and try in order
@@ -1096,7 +1104,15 @@ export async function scrapeSulekha(
       if (!res.ok) continue; // try next URL pattern
 
       const html = await res.text();
-      const $ = cheerio.load(html);
+      let $: ReturnType<typeof import('cheerio').load>;
+      try {
+        $ = await safeCheerioLoad(html);
+      } catch (err) {
+        if (err instanceof HtmlParseDepthError) {
+          return { leads: [], error: { kind: 'scrape_failed', message: `sulekha.com returned adversarially nested HTML (depth ${err.depth}); parsing refused without a crash.` } };
+        }
+        throw err;
+      }
       const leads: DiscoveredLead[] = [];
 
       // Listing cards vary — try several known containers
