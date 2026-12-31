@@ -4857,6 +4857,7 @@ model CampaignMembership {
   contactRef          String?   // normalized email used for suppression/caps
   status              String    @default("active") // 'active' | 'awaiting_approval' | 'exited' | 'failed'
   currentStepPosition Int       @default(0)
+  stepEnteredAt      DateTime?
   enteredAt           DateTime  @default(now())
   exitedAt            DateTime?
   exitReason          String?   // 'completed' | 'suppressed' | 'frequency_capped' | 'campaign_paused' | 'error'
