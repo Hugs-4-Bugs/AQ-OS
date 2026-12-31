@@ -4717,3 +4717,328 @@ model CustomObjectRecord {
   @@index([userId])
   @@index([orgId])
 }
+
+// ═══════════════════════════════════════════════════════════════════
+// NEW-11 functional foundation (issues #254–#256): custom-object
+// relationships (S1), workflow rules (S2), segments (S3), campaigns +
+// marketing-automation data model (S4), business units + reporting (S5).
+// All tables additive; no FK constraints (house convention — tenant
+// isolation enforced in the service layer); tenancy follows the F1
+// (userId = scope owner, orgId nullable for personal scope) pattern.
+// ═══════════════════════════════════════════════════════════════════
+
+// S1 — link DDL between two custom objects (v1: custom_object → custom_object
+// only; links to core records are a pending product-owner decision).
+model CustomObjectLink {
+  id               String   @id @default(cuid())
+  objectId         String
+  relatedObjectType String  @default("custom_object") // v1: 'custom_object' only
+  relatedObjectId  String
+  apiName          String
+  label            String
+  cardinality      String   // 'one_to_many' | 'many_to_many'
+  onDeletePolicy   String   @default("detach") // 'detach' | 'block' | 'cascade_archive'
+  description      String?
+  createdBy        String
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([objectId, apiName])
+  @@index([relatedObjectId])
+}
+
+// S1 — link VALUES: junction rows attaching a record to a related record.
+model CustomObjectLinkValue {
+  id              String   @id @default(cuid())
+  linkId          String
+  recordId        String
+  relatedRecordId String
+  userId          String
+  orgId           String?
+  createdBy       String
+  createdAt       DateTime @default(now())
+
+  @@unique([linkId, recordId, relatedRecordId])
+  @@index([linkId, recordId])
+  @@index([recordId])
+  @@index([userId, orgId])
+}
+
+// S2 — workflow rule attached to a custom object (triggers use the F3
+// filter vocabulary; actions are ordered; outbound-message actions park
+// in awaiting_approval — never an autonomous send).
+model CustomObjectWorkflowRule {
+  id               String   @id @default(cuid())
+  objectId         String
+  apiName          String
+  label            String
+  triggerType      String   // 'record_created' | 'field_changed' | 'filter_matched'
+  triggerConfig    String   @default("{}") // JSON: e.g. { fieldApiName }
+  conditionFilters String   @default("[]") // JSON: F3 filter shape
+  actions          String   @default("[]") // JSON: ordered action list
+  isActive         Boolean  @default(true)
+  maxRunsPerDay    Int      @default(100) // per-rule rate cap
+  createdBy        String
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([objectId, apiName])
+  @@index([objectId, isActive])
+}
+
+// S2 — one row per rule execution (status includes awaiting_approval).
+model CustomObjectWorkflowRun {
+  id                String    @id @default(cuid())
+  ruleId            String
+  recordId          String
+  status            String    // 'succeeded' | 'failed' | 'awaiting_approval'
+  output            String?   // JSON: per-action outcomes
+  error             String?
+  triggeredByRunId  String?   // loop guard: set when a run's own write triggered this run
+  startedAt         DateTime  @default(now())
+  finishedAt        DateTime?
+
+  @@index([ruleId, recordId])
+  @@index([recordId])
+}
+
+// S3 — named segment over a custom object's records (count-only previews).
+model CustomObjectSegment {
+  id        String   @id @default(cuid())
+  objectId  String
+  name      String
+  filters   String   @default("[]") // JSON: F3 filter shape
+  isShared  Boolean  @default(false)
+  createdBy String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([objectId, createdBy, name])
+  @@index([objectId, isShared])
+}
+
+// S4 — campaign (entry segment + ordered journey). Outbound steps are
+// draft/approval-gated only; suppression + frequency caps are engine-level.
+model Campaign {
+  id             String   @id @default(cuid())
+  userId         String
+  orgId          String?
+  name           String
+  status         String   @default("draft") // 'draft' | 'active' | 'paused' | 'archived'
+  entrySegmentId String?
+  description    String?
+  createdBy      String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([userId, orgId, name])
+  @@index([userId, orgId, status])
+  @@index([entrySegmentId])
+}
+
+// S4 — ordered journey step.
+model CampaignStep {
+  id                  String  @id @default(cuid())
+  campaignId          String
+  position            Int
+  stepType           String  // 'wait' | 'approval_gate' | 'email_draft' | 'social_draft' | 'task' | 'webhook'
+  config              String  @default("{}") // JSON: per-type config
+  suppressionEnforced Boolean @default(true)
+  frequencyCapKey     String?
+
+  @@unique([campaignId, position])
+}
+
+// S4 — one membership per record per campaign.
+model CampaignMembership {
+  id                  String    @id @default(cuid())
+  campaignId          String
+  recordId            String    // CustomObjectRecord.id
+  contactRef          String?   // normalized email used for suppression/caps
+  status              String    @default("active") // 'active' | 'awaiting_approval' | 'exited' | 'failed'
+  currentStepPosition Int       @default(0)
+  enteredAt           DateTime  @default(now())
+  exitedAt            DateTime?
+  exitReason          String?   // 'completed' | 'suppressed' | 'frequency_capped' | 'campaign_paused' | 'error'
+
+  @@unique([campaignId, recordId])
+  @@index([campaignId, status])
+  @@index([contactRef])
+}
+
+// S4 — workspace suppression list (evaluated before ANY step executes).
+model SuppressionEntry {
+  id         String   @id @default(cuid())
+  userId     String
+  orgId      String?
+  contactRef String
+  reason     String
+  createdBy  String
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, orgId, contactRef])
+  @@index([userId, orgId])
+}
+
+// S5 — business unit (workspace sub-grouping for rollup access boundaries).
+model BusinessUnit {
+  id          String   @id @default(cuid())
+  userId      String
+  orgId       String
+  name        String
+  description String?
+  createdBy   String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([orgId, name])
+}
+
+// S5 — unit membership drives rollup visibility (unit members + owner/admin).
+model BusinessUnitMember {
+  id        String   @id @default(cuid())
+  unitId    String
+  userId    String
+  role      String   @default("member") // 'member' | 'lead'
+  createdAt DateTime @default(now())
+
+  @@unique([unitId, userId])
+}
+
+// S5 — saved rollup definition over a custom object (computed on demand,
+// bounded scans — no pre-aggregation tables).
+model CustomObjectReport {
+  id         String   @id @default(cuid())
+  userId     String
+  orgId      String?
+  unitId     String?
+  objectId   String
+  name       String
+  definition String   @default("{}") // JSON: { field, aggregation, filters? }
+  isShared   Boolean  @default(false)
+  createdBy  String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([userId, orgId])
+  @@index([unitId])
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// NEW-02 (#226): mailbox warmup provider abstraction + governed
+// lifecycle. NO provider is authorized yet — the activation blocker is
+// documented in docs/product/email/WARMUP-PROVIDER-EVALUATION.md; no
+// credentials are stored and no warmup exchange is claimed to run.
+// ═══════════════════════════════════════════════════════════════════
+
+model WarmupMailbox {
+  id               String    @id @default(cuid())
+  userId           String
+  orgId            String?
+  emailAddress     String
+  displayName      String?
+  providerKey      String?   // registry key of the provider selected for this mailbox
+  status           String    @default("not_configured") // 'not_configured' | 'evaluation' | 'provisioned' | 'warming' | 'active' | 'paused' | 'stopped' | 'failed'
+  rampStage        Int       @default(0) // current position on the ramp schedule (day index)
+  dailyVolumeCap   Int       @default(0) // hard cap; 0 while not warming/active
+  sentToday        Int       @default(0)
+  lastActivityAt   DateTime?
+  consecutiveFailures Int    @default(0)
+  pauseReason      String?
+  createdBy        String
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@unique([userId, orgId, emailAddress])
+  @@index([userId, orgId, status])
+}
+
+// One evaluation/config row per provider per workspace. Authorization is
+// deliberately NOT storable yet — an authorized provider contract does
+// not exist (see the evaluation document).
+model WarmupProviderConfig {
+  id              String   @id @default(cuid())
+  userId          String
+  orgId           String?
+  providerKey     String
+  status          String   @default("not_authorized") // 'not_authorized' | 'evaluation' | 'rejected' | 'authorized'
+  evaluationNotes String?  // JSON: evaluation record (technical/policy/legal)
+  config          String   @default("{}") // JSON: non-secret settings only
+  createdBy       String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([userId, orgId, providerKey])
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// NEW-03 (#230): social account connection lifecycle + governed
+// external actions. There is NO publishing path: official platform
+// outreach APIs are not available to this product, and every external
+// action requires an explicit recorded approval before execution.
+// ═══════════════════════════════════════════════════════════════════
+
+model SocialAccountConnection {
+  id            String    @id @default(cuid())
+  userId        String
+  orgId         String?
+  platform      String    // 'linkedin' | 'instagram'
+  status        String    @default("pending_authorization") // 'pending_authorization' | 'connected' | 'revoked' | 'expired' | 'failed'
+  accountHandle String?
+  grantedScopes String    @default("[]") // JSON list of granted capability scopes
+  consentAt     DateTime?
+  authorizedAt  DateTime?
+  revokedAt     DateTime?
+  revocationReason String?
+  lastCheckedAt DateTime?
+  rateLimitState String    @default("{}") // JSON: per-window counters
+  createdBy     String
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([userId, orgId, platform])
+  @@index([userId, orgId, status])
+}
+
+// Governed external action: an approved draft may be REQUESTED for
+// external publishing; it is executed only after an explicit, recorded
+// approval — and today the execution adapter refuses honestly because
+// no platform API access exists.
+model SocialExternalAction {
+  id             String    @id @default(cuid())
+  userId         String
+  orgId          String?
+  connectionId   String?
+  draftId        String?   // SocialDraft.id this action refers to
+  actionType     String    // 'publish' | 'message' | 'follow'
+  status         String    @default("pending_approval") // 'pending_approval' | 'approved' | 'executed' | 'refused' | 'failed'
+  requestedBy    String
+  approvedBy     String?
+  approvedAt     DateTime?
+  executedAt     DateTime?
+  refusalReason  String?
+  outcome        String?   // JSON: execution outcome record
+  createdAt      DateTime  @default(now())
+
+  @@index([userId, orgId, status])
+  @@index([draftId])
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// NEW-05 (#236): queryable lead stage history (append-only journal of
+// every stage transition, written best-effort by moveLeadToStage).
+// ═══════════════════════════════════════════════════════════════════
+
+model LeadStageHistory {
+  id        String   @id @default(cuid())
+  leadId    String
+  orgId     String?
+  fromStage String?
+  toStage   String
+  changedBy String
+  source    String   @default("manual") // 'manual' | 'workflow' | 'reply' | 'meeting' | 'api' | 'autopilot'
+  changedAt DateTime @default(now())
+
+  @@index([leadId, changedAt])
+  @@index([orgId, changedAt])
+}
