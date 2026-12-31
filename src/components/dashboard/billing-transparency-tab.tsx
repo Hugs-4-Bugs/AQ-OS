@@ -857,6 +857,21 @@ export default function BillingTransparencyTab() {
                 {transition.creditsImpact?.statement} {transition.creditsImpact?.upgradeSemantics}{' '}
                 {transition.creditsImpact?.downgradeSemantics}
               </div>
+              {/* #253 — the preview's data-preservation facts (over-limit
+                  autopilots "preserved but not fired", profiles kept
+                  read-only, workflow auto-pause) are returned by the API
+                  but were never rendered before; shown here so downgrade
+                  behavior is visible BEFORE any plan change is confirmed. */}
+              {(transition.creditsImpact?.dataPreservation ?? []).length > 0 && (
+                <div className="rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground">
+                  <div className="mb-1 font-medium">What happens to your data on downgrade</div>
+                  <ul className="list-disc space-y-0.5 pl-4">
+                    {(transition.creditsImpact?.dataPreservation ?? []).map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </>
           )}
         </CardContent>

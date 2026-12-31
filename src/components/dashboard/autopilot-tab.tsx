@@ -22,7 +22,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Rocket, Plus, Play, Pause, Trash2, RefreshCw, Pencil, ChevronDown,
   Clock, CheckCircle2, XCircle, AlertTriangle, Layers, Globe2, Workflow as WorkflowIcon, Link2,
-  Sparkles, Search, X,
+  Sparkles, Search, X, Calculator,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -147,6 +147,39 @@ interface AutopilotRun {
   createdAt: string;
 }
 
+// NEW-10 (#253) — pre-approval consumption estimate from
+// /api/credits/autopilot-estimate (server computes every number from
+// the published cost tables; the client only renders what it returns).
+interface AutopilotEstimateLineItem {
+  key: string;
+  label: string;
+  min: number;
+  expected: number;
+  max: number;
+  formula: string;
+  note: string;
+}
+
+interface AutopilotEstimate {
+  ok: true;
+  config: {
+    niches: string[];
+    countries: string[];
+    worldwide: boolean;
+    discoveryJobs: number;
+  };
+  lineItems: AutopilotEstimateLineItem[];
+  totalEstimate: { min: number; expected: number; max: number };
+  currentBalance: { total: number; plan: string };
+  sufficient: boolean;
+  shortfall: number | null;
+  requiredForRunnerPreflight: number;
+  possibleWorkflowActionCosts: Array<{ action: string; credits: number }>;
+  aiProviderSpend: { notAvailable: true; reason: string };
+  estimateNote: string;
+  noAutoChargeStatement: string;
+}
+
 // Phase 22 — configurable scheduling UI state (create dialog + per-row
 // editor). One shared datalist serves both timezone inputs; the server
 // re-validates everything authoritatively.
@@ -227,6 +260,16 @@ export default function AutopilotTab() {
   const [duplicateWarning, setDuplicateWarning] = useState<string | null>(null);
   // Phase 20 — selected niche → profile mapping (nicheKey → profileId).
   const [profileMap, setProfileMap] = useState<Record<string, string>>({});
+
+  // NEW-10 (#253) — pre-approval estimate flow: clicking "Run now" first
+  // shows the estimated consumption for THIS configuration; the run only
+  // starts after the explicit "Start run now" approval click. An estimate
+  // API failure NEVER blocks the run — the runner's own pre-flight check
+  // remains authoritative server-side.
+  const [estimateTarget, setEstimateTarget] = useState<AutopilotListItem | null>(null);
+  const [estimate, setEstimate] = useState<AutopilotEstimate | null>(null);
+  const [estimateLoadState, setEstimateLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [estimateError, setEstimateError] = useState<string | null>(null);
 
   // create form state
   const [name, setName] = useState('');
@@ -608,6 +651,45 @@ export default function AutopilotTab() {
     }
   };
 
+  // NEW-10 (#253) — open the pre-approval estimate panel for a run that is
+  // ABOUT to start (fetches the estimate for the saved configuration).
+  const fetchEstimate = useCallback(async (ap: AutopilotListItem) => {
+    setEstimateLoadState('loading');
+    setEstimate(null);
+    setEstimateError(null);
+    try {
+      const res = await fetch(`/api/credits/autopilot-estimate?autopilotId=${encodeURIComponent(ap.id)}`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Estimate unavailable (HTTP ${res.status})`);
+      setEstimate(data as AutopilotEstimate);
+      setEstimateLoadState('ready');
+    } catch (e) {
+      setEstimate(null);
+      setEstimateError(e instanceof Error ? e.message : 'Unknown error');
+      setEstimateLoadState('error');
+    }
+  }, []);
+
+  const openEstimate = (ap: AutopilotListItem) => {
+    setEstimateTarget(ap);
+    fetchEstimate(ap);
+  };
+
+  const closeEstimate = () => {
+    setEstimateTarget(null);
+    setEstimate(null);
+    setEstimateError(null);
+    setEstimateLoadState('loading');
+  };
+
+  // The approval click — only now does the run actually start.
+  const confirmStartRun = () => {
+    const target = estimateTarget;
+    if (!target) return;
+    closeEstimate();
+    handleRun(target.id);
+  };
+
   const handleRun = async (id: string) => {
     setBusyId(id);
     try {
@@ -898,7 +980,7 @@ export default function AutopilotTab() {
                   </div>
                   <div className="flex items-center gap-2 flex-wrap">
                     {(ap.status === 'ACTIVE') && (
-                      <Button size="sm" variant="outline" disabled={busyId === ap.id} onClick={() => handleRun(ap.id)}>
+                      <Button size="sm" variant="outline" disabled={busyId === ap.id} onClick={() => openEstimate(ap)}>
                         {busyId === ap.id ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
                         <span className="ml-1">Run now</span>
                       </Button>
@@ -1157,6 +1239,153 @@ export default function AutopilotTab() {
       )}
 
       {/* create dialog */}
+      {/* NEW-10 (#253) — pre-approval consumption estimate dialog. The run
+          is NOT started by the "Run now" click — it starts only after the
+          user reviews this estimate and explicitly approves with "Start run
+          now". Every number comes from /api/credits/autopilot-estimate
+          (published cost tables; the runner's own pre-flight remains
+          authoritative). An estimate error NEVER disables the start — the
+          user can still attempt the run. */}
+      <Dialog open={!!estimateTarget} onOpenChange={(o) => !o && closeEstimate()}>
+        <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Calculator className="h-4 w-4" /> Estimated credits — {estimateTarget?.name}
+            </DialogTitle>
+            <DialogDescription>
+              What this run is expected to consume, before you start it. Estimates are pre-run
+              approximations from the published cost tables; actual consumption is charged per real
+              action as the run executes.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2" aria-live="polite">
+            {estimateLoadState === 'loading' && (
+              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                <RefreshCw className="h-4 w-4 animate-spin" /> Loading the estimate…
+              </div>
+            )}
+            {estimateLoadState === 'error' && (
+              <div className="rounded-md border border-red-500/30 bg-red-500/5 p-3 text-xs text-red-400">
+                <p className="font-medium inline-flex items-center gap-1.5">
+                  <AlertTriangle className="h-4 w-4 shrink-0" /> Estimate unavailable
+                </p>
+                <p className="mt-1 break-words">{estimateError}</p>
+                <p className="mt-1.5 text-muted-foreground">
+                  You can still start the run — the server re-checks your credits before any work
+                  begins and refuses honestly if the balance is short.
+                </p>
+                {estimateTarget && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="mt-2 h-7 text-xs"
+                    onClick={() => fetchEstimate(estimateTarget)}
+                  >
+                    <RefreshCw className="h-3 w-3 mr-1" /> Retry
+                  </Button>
+                )}
+              </div>
+            )}
+            {estimateLoadState === 'ready' && estimate && (
+              <>
+                <div className="flex items-center gap-2 flex-wrap text-xs text-muted-foreground">
+                  <span className="inline-flex items-center gap-1">
+                    <Layers className="h-3.5 w-3.5" /> {estimate.config.niches.length} niche{estimate.config.niches.length === 1 ? '' : 's'}
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <Globe2 className="h-3.5 w-3.5" />
+                    {estimate.config.worldwide
+                      ? 'Worldwide'
+                      : estimate.config.countries.length === 1
+                        ? estimate.config.countries[0]
+                        : `${estimate.config.countries[0]} + ${estimate.config.countries.length - 1} more`}
+                  </span>
+                  <span>{estimate.config.discoveryJobs} discovery job{estimate.config.discoveryJobs === 1 ? '' : 's'}</span>
+                </div>
+                <div
+                  className={cn(
+                    'rounded-md border px-3 py-2 text-sm',
+                    estimate.sufficient
+                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400'
+                      : 'border-red-500/30 bg-red-500/10 text-red-400'
+                  )}
+                >
+                  {estimate.sufficient ? (
+                    <>Credits sufficient — your balance covers the runner&apos;s pre-flight requirement of {estimate.requiredForRunnerPreflight} credits.</>
+                  ) : (
+                    <>
+                      Insufficient credits — shortfall {estimate.shortfall}. The runner refuses to
+                      start until you top up (top-ups are deliberate purchases — never automatic).
+                    </>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 gap-2 text-sm">
+                  <div className="rounded-lg border p-2.5">
+                    <p className="text-xs text-muted-foreground">Estimated credits</p>
+                    <p className="text-lg font-semibold">
+                      {estimate.totalEstimate.min === estimate.totalEstimate.max
+                        ? estimate.totalEstimate.max
+                        : `${estimate.totalEstimate.min}–${estimate.totalEstimate.max}`}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">expected {estimate.totalEstimate.expected}</p>
+                  </div>
+                  <div className="rounded-lg border p-2.5">
+                    <p className="text-xs text-muted-foreground">Current balance</p>
+                    <p className="text-lg font-semibold">{estimate.currentBalance.total}</p>
+                    <p className="text-[11px] text-muted-foreground">{estimate.currentBalance.plan} plan</p>
+                  </div>
+                </div>
+                <div className="rounded-lg border divide-y text-xs">
+                  {estimate.lineItems.map((item) => (
+                    <div key={item.key} className="p-2.5">
+                      <div className="flex items-center justify-between gap-2 font-medium">
+                        <span>{item.label}</span>
+                        <span>
+                          {item.min === item.max ? item.max : `${item.min}–${item.max}`} credits
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-muted-foreground">{item.formula}</p>
+                      <p className="mt-0.5 text-muted-foreground">{item.note}</p>
+                    </div>
+                  ))}
+                </div>
+                <div className="rounded-lg border p-2.5 text-xs">
+                  <p className="font-medium">Possible workflow action credits — charged only when executed</p>
+                  <div className="mt-1 grid max-h-28 grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-0.5 overflow-y-auto text-muted-foreground">
+                    {estimate.possibleWorkflowActionCosts.map((a) => (
+                      <span key={a.action} className="truncate">
+                        {a.action}: {a.credits}
+                      </span>
+                    ))}
+                  </div>
+                  <p className="mt-1 text-muted-foreground">
+                    The runner does not pre-compute these — each step of your linked workflow is
+                    charged only if it actually executes.
+                  </p>
+                </div>
+                <p className="text-[11px] text-muted-foreground">{estimate.aiProviderSpend.reason}</p>
+                <p className="text-[11px] text-muted-foreground">{estimate.estimateNote}</p>
+                <p className="text-[11px] text-muted-foreground">{estimate.noAutoChargeStatement}</p>
+              </>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={closeEstimate} disabled={!!estimateTarget && busyId === estimateTarget.id}>
+              Cancel
+            </Button>
+            <Button onClick={confirmStartRun} disabled={!!estimateTarget && busyId === estimateTarget.id}>
+              {estimateTarget && busyId === estimateTarget.id ? (
+                <RefreshCw className="h-4 w-4 animate-spin mr-1.5" />
+              ) : (
+                <Play className="h-4 w-4 mr-1.5" />
+              )}
+              Start run now
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* Phase 19 — Relink dialog: recoverable state for an autopilot whose
           linked workflow was deleted/disabled. The configuration is preserved;
           only the workflow link changes (PATCH /api/autopilot/[id]). */}
