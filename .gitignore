@@ -51,3 +51,6 @@ download/
 monitoring/secrets/*
 !monitoring/secrets/.gitkeep
 !monitoring/secrets/*.example
+
+# Development email capture transport (.dev-emails/) — test emails written to disk
+.dev-emails/
