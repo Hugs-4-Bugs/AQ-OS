@@ -23,7 +23,10 @@ RECOVERY/
 .env.*.local
 *.cookies
 scripts/.repro-cookies*
+scripts/.repro-leads.json
+scripts/.t-*.txt
 scripts/phase3-token.txt
+scripts/*-token.txt
 scripts/.qa-*
 !/.env.example
 

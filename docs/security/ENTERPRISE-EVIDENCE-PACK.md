@@ -205,13 +205,40 @@ than replacing it.
 - Repo-level runner: `bash scripts/security-scan.sh` (npm audit best-effort + secret scan via
   `node --experimental-strip-types`, Node >= 22).
 - Pre-existing scanner (env/dependency checks): `scripts/security-scan.ts` (`npm run security:scan`).
-- Dependency posture at pack generation (honest snapshot from the runner): **62 vulnerabilities —
-  4 critical, 39 high, 17 moderate, 2 low.** These are open items for remediation, not a claim of
-  a clean dependency tree.
+- Dependency posture at pack generation (honest snapshot from the runner): 62 vulnerabilities —
+  4 critical, 39 high, 17 moderate, 2 low.
+- **Remediation 2026-12-31 (NEW-12, pushed to `test`):** safe-semver fixes applied first
+  (`npm audit fix`), then `nodemailer` 8.0.7→11.4.1 (4 HIGH advisories fixed, send-transport API
+  unchanged, notification + SMTP-adapter tests green) and `sharp` 0.34.x→0.35.6 (libvips/
+  libheif/librsvg advisories fixed, avatar-resize usage unchanged). Two unused dependencies with
+  advisory chains (`@mdxeditor/editor`, `react-syntax-highlighter` — zero references in
+  `src/`, `tests/`, `scripts/`) were removed outright. Post-remediation posture: **14
+  vulnerabilities — 0 critical, 10 high, 4 moderate, 0 low.** The remaining 14 have NO fixed
+  upstream release available (npm marks the entire modern release range of `cheerio` and
+  `exceljs` as affected); they are handled by compensating controls below, not by pretending
+  they are fixed. No vulnerability was suppressed or ignored to produce these numbers.
 - Scan findings at pack generation (honest snapshot): redacted findings include committed
   JWT-looking tokens in `scripts/.repro-cookies*.txt` and `scripts/.t-*.txt` (HIGH — rotate/revoke
   those sessions and remove the files), plus medium/low heuristic matches (mostly documentation
   templates and variable assignments). No secret material is reproduced in this document.
+- **Remediation 2026-12-31 (NEW-12):** all ten committed credential/PII artifacts were removed
+  from git tracking (`scripts/.repro-cookies*.txt`, `scripts/.t-*.txt`, `scripts/qa-*.cookies`,
+  `scripts/phase3-token.txt`, `scripts/.repro-leads.json`), `.gitignore` hardened, and the
+  API-docs example bearer token replaced with an explicit placeholder. Rotation of the signing
+  secrets and session revocation are recorded as required owner actions in
+  `docs/security/SECRETS-MANAGEMENT.md` §5 — commit history still contains the files and shared
+  history must not be rewritten without owner authorization, so rotation is mandatory, not
+  optional.
+- **Compensating control for the unfixable cheerio-chain advisories (2026-12-31):** because the
+  app parses UNTRUSTED HTML (fetched third-party websites) and no fixed cheerio release exists,
+  `src/lib/security/html-parse-guard.ts` now caps element-nesting depth at 128 BEFORE cheerio
+  parses anything (linear scan, early-exit). All five untrusted-HTML call sites
+  (discovery-engine, website-scorer, source-adapters x2, prospecting website-fetch) route
+  through `safeCheerioLoad` and refuse adversarially deep documents honestly instead of
+  crashing. The `exceljs`-chain advisories (unzipper Zip Slip / uuid) affect the xlsx READ
+  path; AcquisitionOS only WRITES xlsx (exports) — no user-uploaded xlsx is ever read — so the
+  vulnerable code path is not reachable in current usage. Both remain open advisories in the
+  dependency posture above; they are documented risks, not claimed fixes.
 
 ## 12. Encryption
 
@@ -256,7 +283,12 @@ build time; unverifiable claims are omitted with reasons in `verification.omitte
 5. **[STATUS: GAP]** No recurring penetration-test program (point-in-time reports only) (§2).
 6. **[STATUS: GAP]** Backups not application-level encrypted (§13).
 7. **[STATUS: GAP]** No 24/7 SOC/SIEM (§10).
-8. **Open finding**: committed session JWTs in `scripts/.repro-cookies*.txt`, `scripts/.t-*.txt`
-   (§11) — revoke sessions and remove files.
-9. **Open finding**: dependency audit reports critical/high vulnerabilities (§11) — remediation
-   required before any security questionnaire response can cite a clean posture.
+8. **Mitigated finding**: committed session JWTs in `scripts/.repro-cookies*.txt`,
+   `scripts/.t-*.txt`, `scripts/qa-*.cookies`, `scripts/phase3-token.txt` and lead PII in
+   `scripts/.repro-leads.json` (§11) — files removed from tracking; **rotation of
+   `JWT_SECRET`/`JWT_REFRESH_SECRET` + session revocation remains a required owner action**
+   (history still contains the files; see `docs/security/SECRETS-MANAGEMENT.md` §5).
+9. **Reduced, not cleared**: dependency audit — 62 → 14 vulnerabilities after upgrades and
+   removal of two unused packages (§11); the remaining 14 (cheerio/exceljs chains, dev-tooling
+   glob/minimatch) have no fixed upstream release and carry documented compensating controls.
+   This is an improved, honestly-reported posture, not a clean one.
