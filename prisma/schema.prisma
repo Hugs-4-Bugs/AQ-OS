@@ -748,6 +748,11 @@ model Lead {
   sourceUrl          String?
   discoveredVia      String?
   verificationStatus String?
+  // #262 field-level provenance: the provider's own stable record
+  // identifier (Apollo organization id, GLEIF LEI, Companies House
+  // company number, OSM element id, …). Nullable; legacy rows read as
+  // null. Lets users cross-reference the record on the provider site.
+  providerRecordId   String?
 
   // Phase 9 — run metadata: the discovery job that produced this lead
   // (additive, nullable; legacy rows read as null). Together with
@@ -5042,4 +5047,72 @@ model LeadStageHistory {
 
   @@index([leadId, changedAt])
   @@index([orgId, changedAt])
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// #262 / #190 / #191: external provider usage accounting.
+// One row per billable provider operation (Apollo search page,
+// MillionVerifier single/bulk credit, Hunter search, …) so cost and
+// usage are attributable per tenant WITHOUT recording any secret
+// values. `requestId` is the caller-supplied idempotency key
+// (provider + operation + run identity) — UNIQUE so a retried run
+// never double-counts.
+// ═══════════════════════════════════════════════════════════════════
+
+model ProviderUsageEvent {
+  id          String   @id @default(cuid())
+  requestId   String   @unique
+  userId      String?
+  orgId       String?
+  provider    String // apollo | millionverifier | hunter | …
+  operation   String // organization_search | people_search | enrichment | single_verify | bulk_verify …
+  units       Int      @default(1) // pages / emails / credits consumed
+  creditCost  Int      @default(0) // provider-billed credits when known
+  success     Boolean  @default(true)
+  // Small summary (no credentials, no raw provider bodies).
+  detail      String?
+  createdAt   DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([orgId, createdAt])
+  @@index([provider, operation])
+  @@index([createdAt])
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// #191 / #223: MillionVerifier bulk verification pipeline state.
+// A job is created when the user submits a list of emails for bulk
+// verification; it tracks the provider file id, poll status and the
+// reconciliation outcome. Verification rows themselves are upserted
+// into EmailVerification (idempotent on the email key) — this table
+// only tracks the JOB, never raw provider payloads.
+// status: uploaded | in_progress | finished | canceled | error | reconciled
+// ═══════════════════════════════════════════════════════════════════
+
+model EmailVerificationBulkJob {
+  id              String    @id @default(cuid())
+  userId          String
+  orgId           String?
+  provider        String    @default("millionverifier")
+  // Provider-side identifier (MV file_id) once the upload succeeded.
+  fileProviderId  String?
+  status          String    @default("uploaded")
+  totalEmails     Int       @default(0)
+  // Provider progress counters when the provider reports them.
+  processedCount  Int       @default(0)
+  // Reconciliation outcome: {"valid":n,"invalid":n,"risky":n,"unknown":n,"catch_all":n}
+  resultCountsJson String?
+  // Reconciliation failures that were recorded but could not be parsed
+  // (partial-failure honesty — never silently dropped).
+  failedRowsJson  String?
+  error           String?
+  creditsUsed     Int?
+  uploadedAt      DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  finishedAt      DateTime?
+
+  @@unique([provider, fileProviderId])
+  @@index([userId, status])
+  @@index([orgId, status])
+  @@index([uploadedAt])
 }

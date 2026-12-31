@@ -25,6 +25,117 @@
 
 import { promises as dns } from 'dns';
 import { db } from '@/lib/db';
+import { recordProviderUsage, usageRequestId } from '@/lib/lead-discovery/provider-usage';
+
+// ── MillionVerifier result classification (#191 / #223) ─────────────
+//
+// Verified against the documented AND live v3 API contract
+// (https://api.millionverifier.com/api/v3/?api=…&email=…):
+//   - `result` (STRING) is the authoritative field name
+//     ("ok" | "catch_all" | "unknown" | "error" | "disposable" | "invalid")
+//   - `resultcode` (NUMBER) cross-check: 1 ok, 2 catch_all, 3 unknown,
+//     4 error, 5 disposable, 6 invalid
+//   - `quality`, `subresult`, `free`, `role`, `didyoumean`, `credits`,
+//     `error`, `livemode` are supplementary fields.
+//
+// Status mapping (product statuses):
+//   ok        → valid
+//   catch_all → catch_all
+//   unknown   → unknown
+//   error     → unknown + provider_error detail (the provider FAILED to
+//               verify — it is NOT a verdict on the address; we must
+//               never classify an address from a provider "error")
+//   disposable→ risky (deliverable but disposable-domain risk)
+//   invalid   → invalid
+
+export type MillionVerifierResultName =
+  | 'ok'
+  | 'catch_all'
+  | 'unknown'
+  | 'error'
+  | 'disposable'
+  | 'invalid';
+
+export interface MillionVerifierClassification {
+  status: EmailVerificationStatus;
+  /** Provider-reported error (verification did NOT happen) — surfaced so callers never mistake a provider failure for a verdict. */
+  providerError: string | null;
+  confidence: number | null;
+  summary: Record<string, unknown>;
+}
+
+const MV_RESULTCODE_MAP: Record<number, MillionVerifierResultName> = {
+  1: 'ok',
+  2: 'catch_all',
+  3: 'unknown',
+  4: 'error',
+  5: 'disposable',
+  6: 'invalid',
+};
+
+/**
+ * Normalize a MillionVerifier API payload into the product's five
+ * verification statuses. Prefer the `result` string; fall back to the
+ * documented resultcode. A provider "error" result is returned as an
+ * honest providerError (never as a status verdict).
+ */
+export function mapMillionVerifierResult(payload: Record<string, unknown>): MillionVerifierClassification {
+  const resultString = typeof payload.result === 'string' ? payload.result.trim().toLowerCase() : '';
+  const resultCode = typeof payload.resultcode === 'number' ? payload.resultcode : null;
+  const providerErrorField = typeof payload.error === 'string' ? payload.error.trim() : '';
+
+  let name: MillionVerifierResultName | null =
+    ['ok', 'catch_all', 'unknown', 'error', 'disposable', 'invalid'].includes(resultString)
+      ? (resultString as MillionVerifierResultName)
+      : null;
+  if (name === null && resultCode !== null && MV_RESULTCODE_MAP[resultCode]) {
+    name = MV_RESULTCODE_MAP[resultCode];
+  }
+
+  const confidence = typeof payload.confidence === 'number' ? payload.confidence : null;
+  const summary: Record<string, unknown> = {
+    result: name,
+    resultcode: resultCode,
+  };
+  if (typeof payload.subresult === 'string' && payload.subresult) summary.subresult = payload.subresult;
+  if (typeof payload.quality === 'string' && payload.quality) summary.quality = payload.quality;
+  if (typeof payload.free === 'boolean') summary.free = payload.free;
+  if (typeof payload.role === 'boolean') summary.role = payload.role;
+  if (typeof payload.didyoumean === 'string' && payload.didyoumean) summary.didyoumean = payload.didyoumean;
+  if (typeof payload.credits === 'number') summary.credits = payload.credits;
+  if (typeof payload.livemode === 'boolean') summary.livemode = payload.livemode;
+
+  // Provider-level failure: HTTP error already handled by the caller;
+  // here a non-empty `error` field or an "error" result means the
+  // verification itself failed — never a verdict on the address.
+  if (name === 'error' || providerErrorField) {
+    return {
+      status: 'unknown',
+      providerError: providerErrorField || `provider error result${resultCode !== null ? ` (code ${resultCode})` : ''}`,
+      confidence: null,
+      summary,
+    };
+  }
+
+  if (name === null) {
+    // Unrecognized payload — record honestly, never guess a verdict.
+    return {
+      status: 'unknown',
+      providerError: 'unrecognized provider payload',
+      confidence: null,
+      summary,
+    };
+  }
+
+  const status: EmailVerificationStatus =
+    name === 'ok' ? 'valid'
+    : name === 'catch_all' ? 'catch_all'
+    : name === 'unknown' ? 'unknown'
+    : name === 'disposable' ? 'risky'
+    : 'invalid';
+
+  return { status, providerError: null, confidence, summary };
+}
 
 // ── Types ───────────────────────────────────────────────────────────
 
@@ -95,11 +206,13 @@ export function normalizeEmail(email: string): string {
 // ── Provider adapters ───────────────────────────────────────────────
 
 /**
- * MillionVerifier adapter (the provider named in the roadmap). Uses the
- * documented single-result API. Enabled only when
- * EMAIL_VERIFICATION_PROVIDER=millionverifier and
+ * MillionVerifier adapter (the provider named in the roadmap, #191/#223).
+ * Uses the documented single-result API v3:
+ *   GET https://api.millionverifier.com/api/v3/?api=KEY&email=EMAIL
+ * Enabled only when EMAIL_VERIFICATION_PROVIDER=millionverifier and
  * MILLIONVERIFIER_API_KEY are configured. NEVER called in tests without
  * an explicit fetch mock; no live provider access happens implicitly.
+ * Rate limit: 160 requests/second (documented) — far above our usage.
  */
 class MillionVerifierAdapter implements EmailVerificationProviderAdapter {
   readonly id = 'millionverifier';
@@ -115,25 +228,21 @@ class MillionVerifierAdapter implements EmailVerificationProviderAdapter {
       const res = await fetch(url, { signal: controller.signal });
       if (!res.ok) {
         // Network/HTTP failure → unknown, recorded (never crash, never "valid").
-        return { status: 'unknown', confidence: null, detail: JSON.stringify({ httpStatus: res.status }) };
+        const bodyText = await res.text().catch(() => '');
+        return {
+          status: 'unknown',
+          confidence: null,
+          detail: JSON.stringify({ httpStatus: res.status, error: bodyText.slice(0, 120) || null }),
+        };
       }
       const body = (await res.json()) as Record<string, unknown>;
-      // Documented result codes: 1 good, 2 bad, 3 catch-all, 4 unknown, 5 disposable/typo (risky).
-      const code = typeof body.result === 'number' ? body.result : null;
-      const status: EmailVerificationStatus | null =
-        code === 1 ? 'valid'
-        : code === 2 ? 'invalid'
-        : code === 3 ? 'catch_all'
-        : code === 4 ? 'unknown'
-        : code === 5 ? 'risky'
-        : null;
-      if (status === null) {
-        return { status: 'unknown', confidence: null, detail: JSON.stringify({ result: body.result ?? null }) };
-      }
+      const classification = mapMillionVerifierResult(body);
       return {
-        status,
-        confidence: typeof body.confidence === 'number' ? body.confidence : null,
-        detail: JSON.stringify({ result: code }),
+        status: classification.status,
+        confidence: classification.confidence,
+        detail: JSON.stringify(classification.providerError
+          ? { ...classification.summary, provider_error: classification.providerError }
+          : classification.summary),
       };
     } finally {
       clearTimeout(timeout);
@@ -187,6 +296,9 @@ export interface VerifyEmailOptions {
   adapter?: EmailVerificationProviderAdapter | null;
   /** Freshness window override (hours). */
   freshnessHours?: number;
+  /** Usage-attribution context (#191): recorded with the usage event. */
+  userId?: string | null;
+  orgId?: string | null;
 }
 
 export async function verifyEmailAddress(options: VerifyEmailOptions): Promise<EmailVerificationResult> {
@@ -284,6 +396,21 @@ export async function verifyEmailAddress(options: VerifyEmailOptions): Promise<E
     // ── Provider adapter classification ─────────────────────────────
     try {
       const providerResult = await adapter.verify(email);
+      // Provider call happened → account usage (1 credit per single
+      // verification; MV bills per verified email, not per HTTP call).
+      // Insufficient-credit detection: MV signals it through the error
+      // field/HTTP status — surfaced in `detail`, never as a verdict.
+      void recordProviderUsage({
+        requestId: usageRequestId('millionverifier', 'single_verify', email),
+        userId: options.userId ?? null,
+        orgId: options.orgId ?? null,
+        provider: 'millionverifier',
+        operation: 'single_verify',
+        units: 1,
+        creditCost: 1,
+        success: providerResult.status !== 'unknown' || !(providerResult.detail ?? '').includes('provider_error'),
+        detail: { status: providerResult.status },
+      });
       result = {
         email,
         status: providerResult.status,
@@ -297,6 +424,17 @@ export async function verifyEmailAddress(options: VerifyEmailOptions): Promise<E
       };
     } catch (err) {
       // Safe provider failure: record it, degrade to unknown, never crash.
+      void recordProviderUsage({
+        requestId: usageRequestId('millionverifier', 'single_verify', email, 'error'),
+        userId: options.userId ?? null,
+        orgId: options.orgId ?? null,
+        provider: 'millionverifier',
+        operation: 'single_verify',
+        units: 0,
+        creditCost: 0,
+        success: false,
+        detail: { error: 'adapter_threw' },
+      });
       result = {
         email,
         status: 'unknown',

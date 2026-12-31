@@ -15,12 +15,21 @@
 import type { DiscoverySourceId } from './source-registry';
 import { extractCountryFromLocation } from '@/lib/countries';
 import { safeCheerioLoad, HtmlParseDepthError } from '@/lib/security/html-parse-guard';
+import {
+  searchGleif,
+  searchSecEdgar,
+  searchCompaniesHouse,
+  searchWikidata,
+  searchOpenStreetMap,
+} from './global-source-adapters';
 
 // ===== SHARED TYPES =====
 
 export interface DiscoveredLead {
   businessName: string;
   ownerName?: string;
+  /** Contact job title when the provider states one (e.g. Apollo person search). */
+  title?: string;
   website?: string;
   email?: string;
   phone?: string;
@@ -43,6 +52,13 @@ export interface DiscoveredLead {
   employeeCount?: number | null;
   /** Provider employee range when no exact count exists (e.g. "51-100"). */
   employeeRange?: string | null;
+  /**
+   * #262 provider-stable record id (Apollo organization/person id, GLEIF
+   * LEI, Companies House number, OSM element id, …). Persisted to
+   * Lead.providerRecordId for cross-referencing the record on the
+   * provider site. Never fabricated — only what the provider returned.
+   */
+  providerRecordId?: string;
 }
 
 export type AdapterErrorKind =
@@ -1387,7 +1403,29 @@ export async function runSourceAdapter(
       return searchFacebookPages(niche, location, maxResults);
     case 'instagram':
       return searchInstagramBusinesses(niche, location, maxResults);
+    // #262 — global public/free sources (official open APIs)
+    case 'gleif':
+      return searchGleif(niche, location, maxResults);
+    case 'sec_edgar':
+      return searchSecEdgar(niche, location, maxResults);
+    case 'companies_house':
+      return searchCompaniesHouse(niche, location, maxResults);
+    case 'wikidata':
+      return searchWikidata(niche, location, maxResults);
+    case 'openstreetmap':
+      return searchOpenStreetMap(niche, location, maxResults);
     default:
-      return { leads: [], error: { kind: 'api_error', message: `No real-data adapter exists for source "${source}"` } };
+      return {
+        leads: [],
+        error: {
+          kind: 'api_error',
+          message:
+            source === 'hunter'
+              ? 'Hunter is an email-finding source (per-domain), not a company-discovery fan-out source — use the lead email-finding action instead.'
+              : source === 'opencorporates' || source === 'people_data_labs'
+                ? `Source "${source}" is documented but not implemented: its API requires a paid plan (see the source catalogue). No results are fabricated.`
+                : `No real-data adapter exists for source "${source}"`,
+        },
+      };
   }
 }

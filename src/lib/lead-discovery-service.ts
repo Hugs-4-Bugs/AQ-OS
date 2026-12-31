@@ -60,12 +60,25 @@ export type DiscoverySource =
   | 'sulekha'
   | 'linkedin'
   | 'instagram'
-  | 'facebook';
+  | 'facebook'
+  // #262 — global public/free sources
+  | 'gleif'
+  | 'sec_edgar'
+  | 'companies_house'
+  | 'wikidata'
+  | 'openstreetmap'
+  // #262 — distinct capabilities (NOT company-discovery fan-out members)
+  | 'hunter';
 
-// Sources fanned out (in parallel) when the user selects "all".
-// Apollo is FIRST — the primary, first-priority discovery source.
-// Keep in sync with the client-side ALL_SOURCES_COUNT (8).
-const ALL_DISCOVERY_SOURCES: DiscoverySource[] = [
+/**
+ * Sources fanned out (in parallel) when the user selects "all".
+ * Apollo is FIRST — the primary, first-priority discovery source.
+ * #262 additions append AFTER the pre-existing members so existing
+ * fan-out ordering is preserved. Hunter (email finding) and the paid
+ * catalogue entries are deliberately excluded from this fan-out.
+ * Keep in sync with the client-side ALL_SOURCES_COUNT.
+ */
+export const ALL_DISCOVERY_SOURCES: DiscoverySource[] = [
   'apollo',
   'ai_search',
   'google_maps',
@@ -74,6 +87,9 @@ const ALL_DISCOVERY_SOURCES: DiscoverySource[] = [
   'indiamart',
   'yellow_pages',
   'sulekha',
+  'gleif',
+  'wikidata',
+  'openstreetmap',
 ];
 
 export interface DiscoveryParams {
@@ -130,6 +146,8 @@ export interface DiscoveryJobContext {
 export interface DiscoveredLead {
   businessName: string;
   ownerName?: string;
+  /** Contact job title when the provider states one (Apollo people search). */
+  title?: string;
   website?: string;
   email?: string;
   phone?: string;
@@ -156,6 +174,12 @@ export interface DiscoveredLead {
   employeeCount?: number | null;
   /** Provider employee RANGE when no exact count exists (e.g. "51-100", "10000+"). */
   employeeRange?: string | null;
+  /**
+   * #262 provider-stable record id (Apollo organization/person id, GLEIF
+   * LEI, Companies House number, OSM element id, …). Null unless the
+   * provider actually returned one — never fabricated.
+   */
+  providerRecordId?: string;
   /**
    * Phase 8 — every niche whose query independently surfaced this SAME
    * business within the run ("hospital" and "dentist" both returning ABC
@@ -1115,12 +1139,17 @@ export async function processDiscoveryJob(
                 employeeRange: leadData.employeeRange || null,
                 sourceUrl: leadData.sourceUrl || null,
                 discoveredVia: leadData.discoveredVia || null,
+                // #262 provider-stable record id (Apollo org/person id,
+                // GLEIF LEI, Companies House number, …) — only what the
+                // provider actually returned, null otherwise.
+                providerRecordId: leadData.providerRecordId || null,
                 verificationStatus: importVerificationStatus,
                 // Phase 9 — run metadata: every discovered lead links back to
                 // the job that produced it (provenance/audit trail).
                 discoveryJobId: jobId,
                 notes: [
                   leadData.address ? `Address: ${leadData.address}` : '',
+                  leadData.title ? `Contact title: ${leadData.title}` : '',
                   probeNote,
                   nichesNote,
                 ]
