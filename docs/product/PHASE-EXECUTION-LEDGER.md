@@ -407,3 +407,16 @@ Copy this block into the relevant phase section and fill every field before exit
 - Phase 1 remains **IN PROGRESS / NOT COMPLETE**; Phase 2–10 remain **NOT STARTED**. This governance update does not close a phase or authorize a merge.
 - Required pre-action reads: complete `AGENTS.md`, this rule, this ledger, master requirements, traceability, current-state and codebase manifests, current phase issue, and current PR/CI state.
 - No assistant-generated product scope or alternative interpretation is authorized. Stop and ask the owner if a source requirement is missing, ambiguous, or conflicting.
+
+## Product-readiness defect fixes on test — 2026-12-31 (third session, base 3fce2c3bc)
+
+Owner-reported product-readiness defects fixed on `test` (parity-verified fresh clone; full record in REQUIREMENTS-TRACEABILITY.md top entry and ACQUISITIONOS_CURRENT_STATE.md top entry):
+
+- Migration chain repair (fresh-DB deploy blocker) — verified: fresh 26/26, runtime smoke, existing-DB safety on a backup copy. No live DB touched.
+- Payments no-dead-checkout + admin Gateway Setup diagnostics.
+- Auth email dev-capture transport (authentication testable without real emails).
+- Apollo as primary discovery source via the official API.
+- Full-application feature inventory (docs/product/FEATURE-INVENTORY.md).
+- Local verification: tsc 0 / ESLint 0 errors / full suite 5,368 passed, 19 failed (documented environment-dependent set), 6 skipped — zero regressions.
+
+This is Phase-independent defect repair on the test branch. Phase position unchanged: Phase 1 #150 IN PROGRESS — NOT ACCEPTED; Phase 2 #151 owner-authorized early start; Phases 3–10 NOT STARTED. No merge, release or issue closure is claimed.
