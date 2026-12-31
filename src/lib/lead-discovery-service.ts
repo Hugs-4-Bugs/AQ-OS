@@ -49,6 +49,7 @@ import {
 
 export type DiscoverySource =
   | 'all'
+  | 'apollo'
   | 'ai_search'
   | 'google_maps'
   | 'google_business'
@@ -62,8 +63,10 @@ export type DiscoverySource =
   | 'facebook';
 
 // Sources fanned out (in parallel) when the user selects "all".
-// Keep in sync with the client-side ALL_SOURCES_COUNT (7).
+// Apollo is FIRST — the primary, first-priority discovery source.
+// Keep in sync with the client-side ALL_SOURCES_COUNT (8).
 const ALL_DISCOVERY_SOURCES: DiscoverySource[] = [
+  'apollo',
   'ai_search',
   'google_maps',
   'linkedin',

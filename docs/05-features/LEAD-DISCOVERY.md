@@ -110,7 +110,7 @@ Source: `src/app/api/leads/discover/route.ts`.
 - Auth: `withAuth`.
 - Body: `{ niche, country, city, source, maxResults }`.
 - `source` must be one of `VALID_SOURCES`:
-  `'ai_search' | 'google_maps' | 'google_business' | 'justdial' | 'indiamart' |
+  `'apollo' | 'ai_search' | 'google_maps' | 'google_business' | 'justdial' | 'indiamart' |
   'yelp' | 'yellow_pages' | 'sulekha' | 'linkedin' | 'instagram' | 'facebook'`.
 - `maxResults` clamped to `[1, 50]`.
 - Calls `startDiscoveryJob(user.id, params, user.orgId ?? undefined)` from
@@ -137,7 +137,7 @@ model DiscoveryJob {
   userId       String
   orgId        String?
   status       String    @default("pending") // pending, running, completed, failed
-  source       String    // google_maps, google_business, justdial, indiamart, yelp,
+  source       String    // apollo, google_maps, google_business, justdial, indiamart, yelp,
                          // yellow_pages, sulekha, linkedin, instagram, facebook, ai_search,
                          // full_pipeline
   niche        String
@@ -655,7 +655,7 @@ Source: `src/lib/gap-analysis-service.ts`.
 | --- | --- | --- |
 | `/api/lead-discovery` (sync) | ✅ Code OK | Returns 500 if no search API key. |
 | `/api/discovery/start` (async pipeline) | ✅ Code OK | Returns 402 if insufficient credits; runs in background; persists `DiscoveryJob`. |
-| `/api/leads/discover` (single-source) | ✅ Code OK | `source` must be one of 11 enum values; uses `z-ai-web-dev-sdk` for `ai_search`. |
+| `/api/leads/discover` (single-source) | ✅ Code OK | `source` must be one of 12 enum values (incl. `apollo`); uses `z-ai-web-dev-sdk` for `ai_search`. |
 | `/api/discovery/status` & `/api/leads/discover/status/[jobId]` | ✅ Code OK | Poll for progress. |
 | Website scraping | ✅ Code OK | Capped at 10 results / 500KB / 5s per fetch. |
 | `analyzeWebsite` (no-AI scorer) | ✅ Code OK | Pure-HTML scoring. |
@@ -733,3 +733,51 @@ Source: `src/lib/gap-analysis-service.ts`.
 `Lead`, `LeadActivity`, `LeadAnalysis`, `LeadScore`, `LeadNote`,
 `Communication`, `OutreachMessage`, `SequenceEnrollment`, `DiscoveryJob`,
 `MeetingIntentLog`, `AuditLog`, `CreditsLedger`.
+
+---
+
+## 11. Apollo — primary discovery source
+
+Apollo is the **primary, first-priority** lead-discovery source.
+
+- **Adapter**: `searchApollo(niche, location, maxResults)` in
+  `src/lib/lead-discovery/source-adapters.ts` → routed through
+  `runSourceAdapter('apollo', …)` and exposed via `/api/leads/discover`
+  (`source: "apollo"`). It is FIRST in `ALL_DISCOVERY_SOURCES` (the
+  "all sources" fanout) and first in `DISCOVERY_SOURCE_REGISTRY`.
+- **Integration**: official Apollo.io **Organization Search API** —
+  `POST https://api.apollo.io/api/v1/mixed_companies/search` with the
+  `X-Api-Key` header (scoped key with Organization Search access).
+  Results are never scraped or fabricated — only organizations Apollo
+  actually returns are normalized into leads (name, website, phone,
+  LinkedIn, headcount, city/state/country) with `source: "apollo"` and
+  provider provenance (`sourceUrl`).
+- **Credentials**: `APOLLO_API_KEY`
+  (Apollo → Settings → Integrations → API Keys). Missing key → the
+  source reports `not_configured` with exact setup instructions in
+  Settings → Integrations (registry entry `apollo` /
+  `getSourceStatusInfo`); the adapter refuses to run rather than
+  returning substitute data.
+- **Pagination & limits**: condition-driven pages (`page`/`per_page` ≤
+  100, ≤ `MAX_PROVIDER_PAGES`), stops at the requested `maxResults`,
+  server-reported `total_pages`, or an empty page — whichever comes
+  first.
+- **Error classification**: HTTP 401 → `not_configured` (regenerate
+  key); 403 → `api_error` (scoped key / plan lacks Organization
+  Search); 429 → `rate_limited` with retry window; empty result set →
+  `no_results` with guidance to widen filters.
+- **Costs**: 1 Apollo credit per page (up to 100 results per page);
+  free Apollo accounts must be registered with a work email to use
+  search endpoints.
+
+### Source catalogue — current vs historical
+
+Historical registry (before this change) listed 11 sources:
+`ai_search, google_maps, google_business, justdial, indiamart, yelp,
+yellow_pages, sulekha, linkedin, instagram, facebook` — identical to
+the current catalogue **plus Apollo**, which had never existed in the
+codebase (a git-history scan for "apollo" found only a company-name
+example, not an integration). No source present historically is
+missing today; the ONLY gap was Apollo itself, now closed as the
+primary source. Each source's availability remains credential-gated
+and honestly reported via `/api/discovery/sources`.

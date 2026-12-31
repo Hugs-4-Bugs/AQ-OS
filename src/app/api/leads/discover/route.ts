@@ -29,6 +29,7 @@ import {
 
 const VALID_SOURCES: DiscoverySource[] = [
   'all',
+  'apollo',
   'ai_search', 'google_maps', 'google_business', 'justdial', 'indiamart',
   'yelp', 'yellow_pages', 'sulekha', 'linkedin', 'instagram', 'facebook',
 ];

@@ -1183,6 +1183,182 @@ export async function scrapeSulekha(
  * Run the REAL adapter for a given source. `ai_search` is handled
  * separately by the AI web-search flow in lead-discovery-service.
  */
+
+// ===== APOLLO (official Apollo.io API — primary source) =====
+
+/**
+ * Apollo.io organization search via the official API.
+ *
+ * Endpoint: POST https://api.apollo.io/api/v1/mixed_companies/search
+ * Auth: X-Api-Key header (scoped key with mixed_companies access).
+ * Cost: 1 credit per page (max 100 results per page).
+ *
+ * PRINCIPLE (house rule): results are ONLY the organizations Apollo
+ * actually returns — never scraped, never fabricated. Any API error
+ * is classified honestly (invalid key / plan / rate limit) and surfaced.
+ */
+export async function searchApollo(
+  niche: string,
+  location: string,
+  maxResults: number
+): Promise<AdapterResult> {
+  const apiKey = process.env.APOLLO_API_KEY;
+  if (!apiKey || !apiKey.trim()) {
+    return {
+      leads: [],
+      error: {
+        kind: 'not_configured',
+        message:
+          'Apollo is not connected. Add APOLLO_API_KEY (Apollo → Settings → Integrations → API Keys, scoped key with the Organization Search endpoint enabled) to make Apollo the primary discovery source.',
+      },
+    };
+  }
+
+  const perPage = Math.max(1, Math.min(maxResults, 100));
+
+  const leads: DiscoveredLead[] = [];
+  let totalEntries: number | null = null;
+  let page = 0;
+
+  // Condition-driven pagination: keep fetching pages while all hold:
+  //   • results are still coming (previous page returned > 0)
+  //   • the requested limit is not yet reached
+  //   • Apollo's total_pages (when reported) is not exhausted
+  //   • the per-run provider-page ceiling is respected
+  let previousReturned = Number.POSITIVE_INFINITY;
+  while (
+    leads.length < maxResults &&
+    previousReturned > 0 &&
+    page < MAX_PROVIDER_PAGES
+  ) {
+    page += 1;
+    const body: Record<string, unknown> = {
+      page,
+      per_page: perPage,
+    };
+    if (niche && niche.trim()) {
+      body['q_organization_keyword_tags[]'] = [niche.trim()];
+    }
+    if (location && location.trim()) {
+      body['organization_locations[]'] = [location.trim()];
+    }
+
+    let data: Record<string, unknown>;
+    try {
+      const res = await fetch('https://api.apollo.io/api/v1/mixed_companies/search', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'no-cache',
+          accept: 'application/json',
+          'X-Api-Key': apiKey,
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+      });
+
+      if (!res.ok) {
+        const text = (await res.text()).slice(0, 300);
+        if (res.status === 401) {
+          return {
+            leads: [],
+            error: {
+              kind: 'not_configured',
+              message: 'Apollo rejected the API key (HTTP 401). Regenerate APOLLO_API_KEY in Apollo → Settings → Integrations → API Keys.',
+            },
+          };
+        }
+        if (res.status === 403) {
+          return {
+            leads: [],
+            error: {
+              kind: 'api_error',
+              message: `Apollo refused the request (HTTP 403 — the API key's scope or your Apollo pricing plan does not include Organization Search): ${text}`,
+            },
+          };
+        }
+        if (res.status === 429) {
+          const retryAfter = res.headers.get('retry-after');
+          const minutes = retryAfter ? Math.max(1, Math.ceil(parseInt(retryAfter, 10) / 60)) : 5;
+          return { leads: [], error: rateLimitError(minutes) };
+        }
+        throw new Error(`HTTP ${res.status}: ${text}`);
+      }
+
+      data = (await res.json()) as Record<string, unknown>;
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      return {
+        leads,
+        error: { kind: 'api_error', message: `Apollo search failed: ${message}` },
+      };
+    }
+
+    const organizations = Array.isArray(data.organizations)
+      ? (data.organizations as Record<string, unknown>[])
+      : (Array.isArray(data.companies) ? (data.companies as Record<string, unknown>[]) : []);
+
+    const pagination = (data.pagination ?? {}) as Record<string, unknown>;
+    if (typeof pagination.total_entries === 'number') totalEntries = pagination.total_entries;
+
+    for (const org of organizations) {
+      const name = typeof org.name === 'string' ? org.name : '';
+      if (!name) continue;
+      const website = typeof org.website_url === 'string' ? org.website_url : undefined;
+      const linkedin = typeof org.linkedin_url === 'string' ? org.linkedin_url : undefined;
+      const phone =
+        typeof org.phone === 'string' && org.phone.trim()
+          ? org.phone
+          : typeof org.sanitized_phone === 'string'
+            ? org.sanitized_phone
+            : undefined;
+      const city = typeof org.city === 'string' ? org.city : undefined;
+      const country = typeof org.country === 'string' ? org.country : undefined;
+      const employees =
+        typeof org.estimated_num_employees === 'number'
+          ? org.estimated_num_employees
+          : typeof org.estimated_num_employees === 'string' && org.estimated_num_employees.trim() !== ''
+            ? parseInt(org.estimated_num_employees, 10)
+            : null;
+      const state = typeof org.state === 'string' ? org.state : undefined;
+      leads.push({
+        businessName: name,
+        website: website || undefined,
+        phone: phone || undefined,
+        linkedin: linkedin || undefined,
+        city: city || undefined,
+        country: country || undefined,
+        niche: niche || undefined,
+        source: 'apollo',
+        sourceUrl: linkedin || website || undefined,
+        address: [city, state, country].filter(Boolean).join(', ') || undefined,
+        employeeCount: Number.isFinite(employees) ? employees : null,
+      });
+    }
+
+    const returned = Array.isArray(organizations) ? organizations.length : 0;
+    previousReturned = returned;
+    if (returned === 0) break; // no more results
+    const totalPages = typeof pagination.total_pages === 'number' ? pagination.total_pages : null;
+    if (totalPages !== null && page >= totalPages) break; // last page reached
+    if (leads.length >= maxResults) break; // requested limit reached
+  }
+
+  if (leads.length === 0) {
+    return {
+      leads: [],
+      error: {
+        kind: 'no_results',
+        message: `Apollo returned no organizations for "${niche}"${location ? ` in ${location}` : ''}${
+          totalEntries !== null ? ` (${totalEntries} total entries exist for broader filters)` : ''
+        }. Refine the niche/location filters — Apollo matches them exactly.`,
+      },
+    };
+  }
+
+  return { leads: leads.slice(0, maxResults) };
+}
+
 export async function runSourceAdapter(
   source: DiscoverySourceId,
   niche: string,
@@ -1190,6 +1366,8 @@ export async function runSourceAdapter(
   maxResults: number
 ): Promise<AdapterResult> {
   switch (source) {
+    case 'apollo':
+      return searchApollo(niche, location, maxResults);
     case 'google_maps':
     case 'google_business':
       return searchGooglePlaces(niche, location, maxResults);

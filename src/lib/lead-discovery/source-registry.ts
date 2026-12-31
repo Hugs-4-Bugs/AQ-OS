@@ -12,6 +12,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 export type DiscoverySourceId =
+  | 'apollo'
   | 'ai_search'
   | 'google_maps'
   | 'google_business'
@@ -90,6 +91,20 @@ function allEnvSet(names: string[]): boolean {
 }
 
 export const DISCOVERY_SOURCE_REGISTRY: SourceMeta[] = [
+  {
+    id: 'apollo',
+    label: 'Apollo (Primary)',
+    type: 'api',
+    description:
+      'B2B companies from the official Apollo.io Organization Search API: name, website, phone, LinkedIn, headcount and location. Apollo is the primary, first-priority discovery source.',
+    requiredEnvVars: [
+      { name: 'APOLLO_API_KEY', label: 'Apollo API Key (scoped, Organization Search)', required: true },
+    ],
+    optionalEnvVars: [],
+    signupUrl: 'https://app.apollo.io/#/settings/integrations/api-key',
+    notes:
+      'Create the key in Apollo → Settings → Integrations → API Keys (scoped key with the Organization Search endpoint enabled; a master key also works but is not recommended). Free Apollo accounts must be registered with a work email to use search endpoints. Each search page costs 1 Apollo credit (up to 100 results per page) — the adapter is bounded by your per-run result limits.',
+  },
   {
     id: 'ai_search',
     label: 'AI Search',
