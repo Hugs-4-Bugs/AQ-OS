@@ -174,6 +174,7 @@ export function tabToPath(tab: TabId): string {
   // Map internal tab IDs to business-ai URL slugs
   const TAB_PATH_MAP: Record<TabId, string> = {
     overview: '/',
+    onboarding: '/business-ai/get-started',
     leads: '/business-ai/leads',
     crm: '/business-ai/crm',
     objects: '/business-ai/objects',
@@ -209,6 +210,7 @@ export function pathToTab(pathname: string): TabId | null {
   // Map business-ai URL slugs back to internal tab IDs
   const PATH_TAB_MAP: Record<string, TabId> = {
     '/': 'overview',
+    '/business-ai/get-started': 'onboarding',
     '/business-ai/leads': 'leads',
     '/business-ai/crm': 'crm',
     '/business-ai/objects': 'objects',

@@ -59,6 +59,7 @@ import { cn } from '@/lib/utils';
 import { ThemeToggle } from './theme-toggle';
 import NotificationCenter from './notification-center';
 const OverviewTab = React.lazy(() => import('./overview-tab'));
+const OnboardingTab = React.lazy(() => import('./onboarding-tab'));
 const LeadsTab = React.lazy(() => import('./leads-tab'));
 const CrmTab = React.lazy(() => import('./crm-tab'));
 const WebhooksTab = React.lazy(() => import('./webhooks-tab'));
@@ -117,6 +118,7 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard, shortLabel: 'Home' },
+  { id: 'onboarding', label: 'Get Started', icon: Sparkles, shortLabel: 'Start' },
   { id: 'discover', label: 'Discover', icon: Search },
   { id: 'leads', label: 'Leads', icon: Users },
   { id: 'crm', label: 'CRM', icon: Building2, shortLabel: 'CRM' },
@@ -494,6 +496,7 @@ export default function DashboardLayout({
         {(() => {
           switch (activeTab) {
             case 'overview': return <OverviewTab />;
+            case 'onboarding': return <OnboardingTab />;
             case 'leads': return <LeadsTab />;
             case 'crm': return <CrmTab />;
             case 'objects': return <CustomObjectsTab />;

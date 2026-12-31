@@ -366,6 +366,7 @@ export interface InsightData {
 
 export type TabId =
   | "overview"
+  | "onboarding"
   | "leads"
   | "crm"
   | "objects"

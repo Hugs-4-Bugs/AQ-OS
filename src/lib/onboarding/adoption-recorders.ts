@@ -6,41 +6,35 @@
 // NEVER-THROW: telemetry must never break the product flow it
 // measures, so all failures are swallowed into the returned result.
 //
-// IMPORTANT — integration note for the orchestrator:
-// This package deliberately does NOT modify existing routes/services.
-// These recorders are exported so first-milestone moments can be
-// wired later at their natural call sites. Recommended wiring points
-// (all after the artifact is durably created, so the event is honest):
+// IMPORTANT — integration note (updated for NEW-09 wiring, #250):
+// The engagement recorders below are WIRED at their natural call
+// sites (all idempotent, so repeated calls are safe):
 //
-//   first_lead_discovered    → after a Lead row is created by the
-//                              discovery pipeline (POST /api/leads,
-//                              /api/discovery/* handlers)
-//   first_research_reviewed  → after a LeadAnalysis row is created
-//                              (business-research-service /
-//                              analyze handlers)
-//   first_outreach_approved  → where an OutreachMessage moves past
-//                              the approval gate (status leaves
-//                              draft/approval_required) or a
-//                              MessageDraft is approved
-//   first_reply_received     → reply-handler when an OutreachMessage
-//                              is first marked replied/repliedAt set
-//   first_meeting_scheduled  → after a Meeting row is created
-//   first_deal_won           → after the first Deal row is created
-//   feedback_submitted       → POST /api/onboarding/feedback (already
-//                              wired in this package) and, if
-//                              desired, the general /api/feedback
-//                              route
-//   education_article_viewed → when an education article body is
-//                              fetched with ?id= (GET route already
-//                              records this)
-//   support_escalation_created → where a SupportTicket is created
-//                              (src/lib/support-service.ts
-//                              createSupportTicket)
+//   guide_step_completed:<stepId> → POST /api/onboarding/guide calls
+//                              recordGuideStepCompleted when the user
+//                              explicitly marks a step done (engagement
+//                              signal; completion still needs the
+//                              artifact)
+//   education_article_viewed  → GET /api/onboarding/education?id=<slug>
+//                              calls recordEducationArticleViewed on the
+//                              detail (body) read
+//   feedback_submitted       → POST /api/onboarding/feedback calls
+//                              recordFeedbackSubmitted after the
+//                              FeedbackReport create attempt
+//   support_escalation_created → POST /api/support/diagnostics calls
+//                              recordSupportEscalationCreated when a
+//                              diagnostics bundle is attached to a
+//                              support ticket
 //
-// All of these are IDEMPOTENT (unique constraint on
-// (userId, eventType, entityRef)), so wiring them in repeated code
-// paths (per-lead, per-run) is safe: only the first occurrence is
-// kept.
+// First-milestone moments (first_lead_discovered, first_research_
+// reviewed, first_outreach_approved, first_reply_received,
+// first_meeting_scheduled, first_deal_won) are partially measured by
+// the guide route (it records a step's canonical milestoneEvent when
+// the marked step ALSO has artifact evidence) and by
+// getOnboardingGuide (guide_completed). Wiring them directly at the
+// artifact-creation sites (discovery, research, reply, meeting and
+// deal pipelines) remains future work — those files are outside the
+// NEW-09 change scope.
 // ═══════════════════════════════════════════════════════════════════
 
 import {
@@ -173,10 +167,13 @@ export async function recordSupportEscalationCreated(params: {
 /**
  * Machine-readable integration note (kept as data so tests can pin it
  * and future wiring agents can read it without parsing comments).
+ * Updated for the NEW-09 wiring pass (#250) to state WHERE each
+ * recorder is actually called today.
  */
-export const ADOPTION_RECORDER_INTEGRATION_NOTES = `Adoption recorders are exported but intentionally unwired in existing
-product code (NEW-09 constraint: no modification of existing files).
-See the header comment of src/lib/onboarding/adoption-recorders.ts for
-the recommended call-site mapping. All recorders are idempotent and
-never-throw, so they can be added after durable artifact creation
-without duplicating events or risking regressions.`;
+export const ADOPTION_RECORDER_INTEGRATION_NOTES = `Adoption recorder wiring status (NEW-09, #250):
+- recordGuideStepCompleted: WIRED in POST /api/onboarding/guide (user marks a step done; engagement signal only — completion still requires the real artifact).
+- recordEducationArticleViewed: WIRED in GET /api/onboarding/education?id=<slug> (detail/body read fires idempotent view telemetry).
+- recordFeedbackSubmitted: WIRED in POST /api/onboarding/feedback (after the FeedbackReport create attempt; entityRef = ticket number when the record exists).
+- recordSupportEscalationCreated: WIRED in POST /api/support/diagnostics (best-effort, when a redacted diagnostics bundle is attached to a support ticket).
+- recordOnboardingMilestone: used internally by recordGuideStepCompleted; canonical milestone events are also recorded by the guide route when a marked step has artifact evidence, and guide_completed is recorded by getOnboardingGuide. Direct wiring at artifact-creation sites (discovery/research/reply/meeting/deal pipelines) is still recommended future work — those files were outside the NEW-09 wiring scope.
+All recorders are idempotent ((userId, eventType, entityRef) unique constraint) and never-throw, so existing wiring cannot double-record or regress the flows they measure.`;
