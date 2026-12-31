@@ -1,34 +1,37 @@
 # Enterprise Extensions & Marketing Automation — Product Specification
 
-**Package:** NEW-11 · **Issue:** #217 (EXP-11) · **Status:** SPEC-FIRST DOCUMENT
+**Package:** NEW-11 · **Issue:** #217 (EXP-11) · **Status:** SPEC-FIRST DOCUMENT (S1–S5 IMPLEMENTED 2026-12-31)
 
 This document defines the product behavior, data model, permissions/threat model, migration
 strategy and testable acceptance criteria for the AcquisitionOS enterprise extensions.
 
-It is a **spec-first** document. Exactly one capability is implemented today — the **custom
-objects foundation** (object definitions, field definitions, records, safe filtering, RBAC and
-audit) — and every other capability described here is **[STATUS: SPEC ONLY]**: it is deliberately
-NOT implemented, and must not be bundled silently into any other package. Implementation of any
-spec-only section requires roadmap-owner approval of its PENDING product decisions first.
+It began as a **spec-first** document; on 2026-12-31 the functional foundation for S1–S5 was
+implemented and verified (see the status table). The custom objects foundation (F1–F3) was
+implemented earlier. Remaining **[STATUS: SPEC ONLY]** sections (S6, and S7's automation
+proposals beyond what shipped) must not be bundled silently into any other package; their
+implementation still requires roadmap-owner approval of the recorded PENDING product
+decisions.
 
 Where a platform policy constrains automation (email/social outreach is draft-only /
 approved-only, and social publishing is not available at all), that constraint is restated as a
-hard requirement — no spec section may assume publishing capabilities the platform does not have.
+hard requirement — and now ENFORCED IN CODE in the implemented sections: campaign outbound
+steps park in `awaiting_approval` and never send, and workflow-rule actions that would send
+are rejected at validation time.
 
-## NOT IMPLEMENTED summary table
+## Implementation status summary table
 
 | # | Capability | Status | Foundation / Notes |
 |---|------------|--------|-------------------|
 | F1 | Custom objects (definitions, fields, records, filtering, permissions, audit) | **IMPLEMENTED** | `src/lib/custom-objects/*`, `src/app/api/custom-objects/**`, `src/components/dashboard/custom-objects-tab.tsx`; migration `20261230200000_enterprise_custom_objects`; 94 unit tests |
 | F2 | Field validation engine (8 types + {min,max,pattern} rules) | **IMPLEMENTED** | Part of F1 (see `record-service.validateRecordValues`, `custom-object-service.validateFieldDefinition`) |
 | F3 | Safe type-aware record filter builder (bounded in-memory scan) | **IMPLEMENTED** | `src/lib/custom-objects/query.ts` — predicate builder, never raw SQL |
-| S1 | Custom object relationships (object↔object links) | [STATUS: SPEC ONLY] | Section 1 |
-| S2 | Advanced workflow configuration on custom objects | [STATUS: SPEC ONLY] | Section 2 — human-approval boundary preserved |
-| S3 | Enterprise segmentation & saved views over custom objects | [STATUS: SPEC ONLY] | Section 3 — count-only previews, no bulk messaging claims |
-| S4 | Marketing automation capability definition (campaign orchestration requirements) | [STATUS: SPEC ONLY] | Section 4 — email/social automation remains draft-only/approved-only per platform policy |
-| S5 | Business-unit reporting (rollups, access boundaries) | [STATUS: SPEC ONLY] | Section 5 |
-| S6 | Enterprise integration surfaces for custom objects | [STATUS: SPEC ONLY] | Section 6 — builds on NEW-08 connector framework |
-| S7 | Extended RBAC matrix + audit event catalog for automation | [STATUS: SPEC ONLY] (partially implemented for F1) | Section 7 — F1's implemented matrix is restated; the automation rows are proposals |
+| S1 | Custom object relationships (object↔object links) | **IMPLEMENTED 2026-12-31** | `src/lib/custom-objects/relationship-service.ts` + `/api/custom-objects/[id]/links/**`; migration `20261231100000`; 45 unit tests. v1 links custom-object→custom-object only (core-model links remain a recorded pending owner decision); deletion policies block/detach/cascade_archive enforced |
+| S2 | Advanced workflow configuration on custom objects | **IMPLEMENTED 2026-12-31** | `src/lib/custom-objects/workflow-rule-service.ts` + `/api/custom-objects/[id]/workflow-rules/**`; 58 unit tests. Triggers record_created/field_changed/filter_matched; F3-safe conditions; actions task/notification/webhook/approval_request/email_draft; outbound-message actions park in `awaiting_approval` — the human-approval boundary is enforced in code; loop guard + per-rule daily rate cap |
+| S3 | Enterprise segmentation & saved views over custom objects | **IMPLEMENTED 2026-12-31** | `src/lib/custom-objects/segment-service.ts` + `/api/custom-objects/[id]/segments/**`; 24 unit tests. Count-only previews (no messaging surface), F3 vocabulary validation, 10k bounded-scan honest refusal |
+| S4 | Marketing automation campaign foundation (orchestration with consent/suppression/caps) | **IMPLEMENTED 2026-12-31** (functional foundation) | `src/lib/marketing-automation/*` (campaign/suppression/frequency-cap services) + `/api/campaigns/**`; migration `20261231100000`; 49 unit tests. Hard constraints enforced: suppression before any step, engine-level frequency caps, email/social steps park in `awaiting_approval` and NEVER send, owner/admin approvals with session-derived approver, no background scheduler (explicit advance API). Default cap values are disclosed as PENDING owner approval |
+| S5 | Business-unit reporting (rollups, access boundaries) | **IMPLEMENTED 2026-12-31** | `src/lib/business-units/*` + `/api/business-units/**`; 30 unit tests. Unit-member access matrix enforced, workspace rollups owner/admin-only, bounded scans, zero-division → null |
+| S6 | Enterprise integration surfaces for custom objects | [STATUS: SPEC ONLY] | Section 6 — builds on NEW-08 connector framework; partial: the S2 webhook action emits `custom_object.record.workflow` events through the signed NEW-07 delivery pipeline |
+| S7 | Extended RBAC matrix + audit event catalog for automation | **PARTIALLY IMPLEMENTED** | Section 7 — the matrix rows for S1–S5 are enforced by the implemented services (owner/admin DDL, member read/own-record rules, viewer read-only); audit events written per the catalog. S6 rows and record-read auditing remain proposals |
 
 ---
 
@@ -93,7 +96,7 @@ filter builder, pagination, per-field-type inputs, and permission-gated DDL noti
 
 ---
 
-## 1. Custom object relationships [STATUS: SPEC ONLY]
+## 1. Custom object relationships [STATUS: IMPLEMENTED 2026-12-31 — see summary table; pending owner decisions below remain open]
 
 **Product definition.** Admins can link two custom objects (e.g. "Job Posting" ↔ "Applications")
 with 1:N (lookup) and M:N (junction) relationship types. Links are stored as data, validated and
@@ -146,7 +149,7 @@ constraints), rollback = drop the two tables. No changes to existing tables.
 
 ---
 
-## 2. Advanced workflow configuration on custom objects [STATUS: SPEC ONLY]
+## 2. Advanced workflow configuration on custom objects [STATUS: IMPLEMENTED 2026-12-31 — see summary table; pending owner decisions below remain open]
 
 **Product definition.** Admins can attach workflow automation to custom objects: triggers
 (record created / field changed / filter matched), conditions (same safe filter vocabulary as
@@ -189,7 +192,7 @@ rate caps; whether viewers can see run history.
 
 ---
 
-## 3. Enterprise segmentation & saved views over custom objects [STATUS: SPEC ONLY]
+## 3. Enterprise segmentation & saved views over custom objects [STATUS: IMPLEMENTED 2026-12-31 — see summary table; pending owner decisions below remain open]
 
 **Product definition.** Saved segments over custom object records: a named, shared set of F3-style
 filters per object, with **count-only previews** (the segment builder returns a count, never a
@@ -225,7 +228,7 @@ segments can combine core + custom objects; preview freshness (live vs cached co
 
 ---
 
-## 4. Marketing automation capability definition (campaign orchestration) [STATUS: SPEC ONLY]
+## 4. Marketing automation capability definition (campaign orchestration) [STATUS: FUNCTIONAL FOUNDATION IMPLEMENTED 2026-12-31 — see summary table; pending owner decisions below remain open]
 
 **Product definition.** This section defines the capability boundary of marketing automation on
 AcquisitionOS and the requirements any future campaign orchestration must satisfy. A campaign =
@@ -287,7 +290,7 @@ ever approve?); retention of membership history.
 
 ---
 
-## 5. Business-unit reporting [STATUS: SPEC ONLY]
+## 5. Business-unit reporting [STATUS: IMPLEMENTED 2026-12-31 — see summary table; pending owner decisions below remain open]
 
 **Product definition.** Rollup reporting over custom object records per business unit (a
 workspace sub-grouping): counts, sums/averages over numeric fields, and breakdowns by select
