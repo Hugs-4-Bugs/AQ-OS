@@ -57,6 +57,15 @@ vi.mock('@/lib/db', () => ({
     },
     deal: {
       findMany: vi.fn(async () => []),
+      // OPEN-DEAL GUARD (NEW-01 #222 duplicate prevention): returns the
+      // newest OPEN deal for the lead from the seeded state, or null.
+      findFirst: vi.fn(async ({ where }: { where: { leadId: string; status?: { in: string[] } } }) => {
+        const open = (where.status?.in ?? ['draft', 'sent', 'viewed', 'negotiating']) as string[];
+        const forLead = state.deals.filter(
+          (d) => (d as { leadId?: string }).leadId === where.leadId && open.includes(String((d as { status?: string }).status))
+        );
+        return forLead.length ? forLead[forLead.length - 1] : null;
+      }),
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         const deal = { id: `deal_${state.deals.length + 1}`, ...data };
         state.deals.push(deal);
@@ -121,6 +130,7 @@ describe('POST /api/leads/[id]/deals — canonical proposal stage advance (NEW-0
   it('advances post-meeting leads (meeting_scheduled / meeting_completed) that were previously skipped', async () => {
     for (const stage of ['meeting_scheduled', 'meeting_completed']) {
       state.leadUpdates = [];
+      state.deals = []; // reset open deals: the NEW-01 #222 duplicate-proposal guard (409) now refuses a second OPEN deal for the same lead — by design
       seedLead(stage);
       const res = await POST(buildRequest(), { params: Promise.resolve({ id: 'lead-1' }) });
       expect(res.status).toBe(201);

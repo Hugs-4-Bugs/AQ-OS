@@ -89,6 +89,30 @@ export async function POST(
       return NextResponse.json({ error: 'Not authorized' }, { status: 403 });
     }
 
+    // DUPLICATE PREVENTION (NEW-01 #222 / EXP-01 cross-stage invariant:
+    // retries must not duplicate proposals): refuse creation when an OPEN
+    // deal already exists for this lead. A retried/double-submitted create
+    // returns 409 with the existing deal id instead of a second proposal.
+    // Terminal statuses (accepted/rejected) may always be followed up
+    // with a new proposal. Statuses follow VALID_STATUSES in
+    // src/app/api/deals/[id]/route.ts.
+    const OPEN_DEAL_STATUSES = ['draft', 'sent', 'viewed', 'negotiating'] as const;
+    const existingOpenDeal = await db.deal.findFirst({
+      where: { leadId: id, status: { in: [...OPEN_DEAL_STATUSES] } },
+      select: { id: true, status: true, createdAt: true },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (existingOpenDeal) {
+      return NextResponse.json(
+        {
+          error: 'An open deal already exists for this lead — a duplicate proposal was not created.',
+          existingDealId: existingOpenDeal.id,
+          existingDealStatus: existingOpenDeal.status,
+        },
+        { status: 409 }
+      );
+    }
+
     // Use LLM to generate professional proposal content
     // Resolve the authenticated user's provider and credential for this proposal.
 
