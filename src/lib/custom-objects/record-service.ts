@@ -453,6 +453,21 @@ export async function createRecord(
     },
   });
 
+  // NEW-11 S2: best-effort workflow-rule evaluation after a successful
+  // create. Lazy import + catch so a workflow problem (or a test db
+  // mock without the workflow models) can never break the record write.
+  try {
+    const { runRulesForRecord } = await import('@/lib/custom-objects/workflow-rule-service');
+    await runRulesForRecord({
+      objectId: loaded.object.id,
+      recordId: (record as { id: string }).id,
+      event: 'record_created',
+      actorScope: { userId: input.userId, orgId: input.orgId ?? null },
+    });
+  } catch {
+    // Best-effort — never block the write.
+  }
+
   return { ok: true, record };
 }
 
@@ -521,6 +536,23 @@ export async function updateRecord(
       objectApiName: loaded.object.apiName,
     },
   });
+
+  // NEW-11 S2: best-effort workflow-rule evaluation after a successful
+  // update (changedFields = the keys present in the patch). Lazy
+  // import + catch so a workflow problem (or a test db mock without
+  // the workflow models) can never break the record write.
+  try {
+    const { runRulesForRecord } = await import('@/lib/custom-objects/workflow-rule-service');
+    await runRulesForRecord({
+      objectId: loaded.object.id,
+      recordId: (existing as { id: string }).id,
+      event: 'record_updated',
+      changedFields: Object.keys(input.dataValues),
+      actorScope: { userId: input.userId, orgId: input.orgId ?? null },
+    });
+  } catch {
+    // Best-effort — never block the write.
+  }
 
   return { ok: true, record };
 }
