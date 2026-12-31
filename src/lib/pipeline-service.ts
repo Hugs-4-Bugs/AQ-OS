@@ -11,6 +11,7 @@ import { getActiveWorkspaceIdForUser } from '@/lib/workspace-context';
 import { logAuditEvent } from '@/lib/lead-audit';
 import { recalcLeadScores } from '@/lib/lead-score-recalc';
 import { CANONICAL_LEAD_STAGES, toCanonicalStage } from '@/lib/lead-stage-vocabulary';
+import { recordStageHistory } from '@/lib/crm/crm-history-service';
 
 // ===== TYPES =====
 
@@ -193,6 +194,26 @@ export async function moveLeadToStage(
         metadata: JSON.stringify({ fromStage, toStage: newStage, changedBy: userId }),
       },
     });
+
+    // NEW-05 (issue #236) — also journal the transition in the queryable
+    // per-lead stage history (LeadStageHistory). Best-effort only: a
+    // history failure must never break the stage move, and the
+    // LeadActivity entry above remains the fallback record. Source is
+    // 'manual' today — moveLeadToStage call sites do not pass a caller
+    // context yet (reply/meeting/workflow writers get their own source
+    // when they thread one through; the history service sanitizes it).
+    try {
+      await recordStageHistory({
+        leadId,
+        orgId: lead.orgId ?? null,
+        fromStage,
+        toStage: newStage,
+        changedBy: userId,
+        source: 'manual',
+      });
+    } catch {
+      /* best-effort */
+    }
 
     // FIX 2: Recalculate convScore + rating since the pipeline stage
     // (and therefore the base weight) changed and a new activity was
