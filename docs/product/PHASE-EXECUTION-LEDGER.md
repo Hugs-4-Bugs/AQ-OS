@@ -420,3 +420,14 @@ Owner-reported product-readiness defects fixed on `test` (parity-verified fresh 
 - Local verification: tsc 0 / ESLint 0 errors / full suite 5,368 passed, 19 failed (documented environment-dependent set), 6 skipped — zero regressions.
 
 This is Phase-independent defect repair on the test branch. Phase position unchanged: Phase 1 #150 IN PROGRESS — NOT ACCEPTED; Phase 2 #151 owner-authorized early start; Phases 3–10 NOT STARTED. No merge, release or issue closure is claimed.
+
+## Global discovery ecosystem + MillionVerifier delivery on test — 2026-12-31 (fourth session)
+
+Phase-independent implementation on `test` at `8262b2546` (parity-verified from `768e0a2b0`), in the governance-permitted scope of the blocked Phase 3 preparation plus the NEW-01/NEW-02 expansion tasks (#262/#190/#191/#223/#224; Discover-side groundwork for #207/#219):
+
+- Six new official-API source adapters (GLEIF, SEC EDGAR, UK Companies House, Wikidata, OpenStreetMap/Overpass, Hunter-email-finding) + capability/pricing/attribution-labelled registry with paid-plan sources documented but not selectable; fan-out now 11 sources, Apollo still FIRST, pre-existing order preserved (invariant-tested). Catalogue: docs/integrations/DISCOVERY-SOURCE-CATALOGUE.md.
+- Apollo completed: people search + organization enrichment + credit-free key validation + usage accounting + provider-record-id provenance; email honesty preserved (search hints only, never fabricated addresses).
+- MillionVerifier: live-contract result-mapping fix (old code misclassified catch_all as invalid) + full bulk pipeline (upload → poll → idempotent reconcile) with per-status counts, partial-failure recording, insufficient-credit handling and tenant-safe routes.
+- Additive migration `20261231220000` (ProviderUsageEvent, EmailVerificationBulkJob, Lead.providerRecordId, AiUsageEvent casing completion) — fresh-DB deploy 27/27 + zero drift verified on an isolated database.
+- Local verification: tsc 0 / ESLint 0 / 90 new mocked tests green / full suite 5,475 passed vs 2 environment-caused failures (1 documented auth flake + 1 sandbox-path guard; both pass on CI conditions). Exact-head CI run 53021492242 on `8262b2546` is the acceptance authority.
+- Phase position unchanged: Phase 1 #150 IN PROGRESS — NOT ACCEPTED; Phase 2 #151 owner-authorized early start; Phases 3-10 NOT STARTED. No merge, release, phase transition or issue closure is claimed. Issue updates remain blocked by the PAT's missing Issues-write scope (403-verified again; prepared payloads at scripts/update_issues_20261231.py outside the repo).
