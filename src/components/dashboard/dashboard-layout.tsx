@@ -917,9 +917,6 @@ export default function DashboardLayout({
           <span className="hidden xl:block shrink-0">
             <LiveClock />
           </span>
-          <span className="flex items-center gap-1 text-foreground shrink-0">
-            <span>AcquisitionOS — AI-Powered Client Acquisition</span>
-          </span>
         </div>
       </footer>
 
