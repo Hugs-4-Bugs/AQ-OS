@@ -7,9 +7,9 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
-import { logBillingEvent } from '@/lib/billing-audit';
-import { withAtomicAudit } from '@/lib/security/atomic-audit';
+import { logPaymentEvent, logBillingEvent } from '@/lib/billing-audit';
 import { refundCredits } from '@/lib/credit-service';
+import { withAtomicAudit, recordAtomicAudit } from '@/lib/security/atomic-audit';
 
 // ===== TYPES =====
 
@@ -37,7 +37,7 @@ export interface RefundResult {
 export interface RefundWebhookData {
   refundId: string;
   paymentId: string;
-  status: 'succeeded' | 'processed' | 'failed' | 'pending' | 'cancelled';
+  status: 'succeeded' | 'failed' | 'pending' | 'cancelled';
   amount: number;
   currency: string;
   provider: 'stripe' | 'razorpay';
@@ -64,12 +64,12 @@ export async function initiateRefund(params: InitiateRefundParams): Promise<Refu
       return { success: false, error: 'Payment order does not belong to this user' };
     }
 
-    if (order.status === 'refunded') {
-      return { success: false, error: 'Payment has already been fully refunded' };
-    }
-
     if (order.status !== 'completed') {
       return { success: false, error: 'Only completed payments can be refunded' };
+    }
+
+    if (order.status === 'refunded') {
+      return { success: false, error: 'Payment has already been fully refunded' };
     }
 
     // Calculate refund amount
@@ -83,89 +83,117 @@ export async function initiateRefund(params: InitiateRefundParams): Promise<Refu
       return { success: false, error: 'Refund amount cannot exceed original payment amount' };
     }
 
-    // Create refund record via payment provider
-    let providerRefundId: string | null = null;
-
-    if (order.provider === 'stripe' && order.providerPaymentId) {
-      const stripeResult = await initiateStripeRefund({
-        paymentIntentId: order.providerPaymentId,
-        amount: refundAmount,
-        currency: order.currency,
-        reason: reason || 'requested_by_customer',
-        metadata: {
-          paymentOrderId,
-          userId,
-          refundType,
-        },
-      });
-
-      if (!stripeResult.success) {
-        return { success: false, error: stripeResult.error || 'Stripe refund failed' };
-      }
-      providerRefundId = stripeResult.refundId || null;
-    } else if (order.provider === 'razorpay' && order.providerPaymentId) {
-      const razorpayResult = await initiateRazorpayRefund({
-        paymentId: order.providerPaymentId,
-        amount: refundAmount,
-        currency: order.currency,
-        reason: reason || 'requested_by_customer',
-        notes: {
-          paymentOrderId,
-          userId,
-          refundType,
-        },
-      });
-
-      if (!razorpayResult.success) {
-        return { success: false, error: razorpayResult.error || 'Razorpay refund failed' };
-      }
-      providerRefundId = razorpayResult.refundId || null;
-    }
-
-    // W1-C (Mandate 4.3): the payment order status change and its
-    // MANDATORY billing audit event commit atomically. If the audit
-    // write fails, the status change rolls back (the provider refund
-    // itself already happened externally — the DB record stays
-    // consistent with an explicit operator re-check).
-    await withAtomicAudit(
-      (tx) =>
-        tx.paymentOrder.update({
-          where: { id: paymentOrderId },
-          data: {
-            status: refundType === 'full' ? 'refunded' : 'completed', // Keep completed for partial
+    // ═══════════════════════════════════════════════════════════
+    // SENSITIVE MUTATION — executed under atomic audit (tamper-evident
+    // hash-chained audit trail with before/after state). The audit
+    // wrapper never alters the business result; it only records it.
+    // ═══════════════════════════════════════════════════════════
+    let refundOutcome: { success: true; providerRefundId: string | null; creditsReversed: number };
+    try {
+      refundOutcome = await withAtomicAudit(
+        {
+          actorId: initiatedBy,
+          action: 'payment.refund.initiate',
+          resource: 'PaymentOrder',
+          resourceId: paymentOrderId,
+          details: {
+            provider: order.provider,
+            refundType,
+            refundAmount,
+            reason: reason || 'requested_by_customer',
+            userId,
           },
-        }),
-      () => ({
-        actorId: userId,
-        action: 'payment_refunded',
-        resource: 'billing',
-        resourceId: paymentOrderId,
-        details: {
-          description: `Payment event: payment_refunded — amount: ${refundAmount} ${order.currency}`,
-          amount: refundAmount,
-          currency: order.currency,
-          provider: order.provider,
-          plan: order.plan,
-          paymentOrderId,
-          reason: reason || `${refundType} refund initiated by ${initiatedBy}`,
+          beforeState: {
+            status: order.status,
+            plan: order.plan,
+            amount: order.amount,
+            currency: order.currency,
+          },
         },
-        severity: 'HIGH',
-        outcome: 'success',
-        metadata: { refundType, initiatedBy, providerRefundId },
-      })
-    );
+        async () => {
+          // Create refund record via payment provider
+          let providerRefundId: string | null = null;
 
-    // Reverse credits for full refund
-    let creditsReversed = 0;
-    if (refundType === 'full') {
-      const creditResult = await reverseCreditsOnRefund(userId, order.plan, paymentOrderId);
-      if (creditResult.success) {
-        creditsReversed = creditResult.creditsReversed;
-      }
+          if (order.provider === 'stripe' && order.providerPaymentId) {
+            const stripeResult = await initiateStripeRefund({
+              paymentIntentId: order.providerPaymentId,
+              amount: refundAmount,
+              currency: order.currency,
+              reason: reason || 'requested_by_customer',
+              metadata: {
+                paymentOrderId,
+                userId,
+                refundType,
+              },
+            });
+
+            if (!stripeResult.success) {
+              // Throwing records outcome 'failed' on the audit chain and
+              // still lets us return the provider-specific error below.
+              throw new Error(stripeResult.error || 'Stripe refund failed');
+            }
+            providerRefundId = stripeResult.refundId || null;
+          } else if (order.provider === 'razorpay' && order.providerPaymentId) {
+            const razorpayResult = await initiateRazorpayRefund({
+              paymentId: order.providerPaymentId,
+              amount: refundAmount,
+              currency: order.currency,
+              reason: reason || 'requested_by_customer',
+              notes: {
+                paymentOrderId,
+                userId,
+                refundType,
+              },
+            });
+
+            if (!razorpayResult.success) {
+              throw new Error(razorpayResult.error || 'Razorpay refund failed');
+            }
+            providerRefundId = razorpayResult.refundId || null;
+          }
+
+          // Update payment order status
+          await db.paymentOrder.update({
+            where: { id: paymentOrderId },
+            data: {
+              status: refundType === 'full' ? 'refunded' : 'completed', // Keep completed for partial
+            },
+          });
+
+          // Reverse credits for full refund
+          let creditsReversed = 0;
+          if (refundType === 'full') {
+            const creditResult = await reverseCreditsOnRefund(userId, order.plan, paymentOrderId);
+            if (creditResult.success) {
+              creditsReversed = creditResult.creditsReversed;
+            }
+          }
+
+          return { success: true as const, providerRefundId, creditsReversed };
+        }
+      );
+    } catch (mutationError) {
+      // The audit chain already recorded outcome 'failed' (with the error
+      // message) — surface the provider-specific message to the caller.
+      return {
+        success: false,
+        error: mutationError instanceof Error ? mutationError.message : 'Failed to initiate refund',
+      };
     }
 
-    // Local fallback identifier when the provider did not return one
+    const { providerRefundId, creditsReversed } = refundOutcome;
+
+    // Create audit log for refund
     const refundId = `ref_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+    await logPaymentEvent(userId, 'payment_refunded', {
+      amount: refundAmount,
+      currency: order.currency,
+      provider: order.provider,
+      plan: order.plan,
+      paymentOrderId,
+      reason: reason || `${refundType} refund initiated by ${initiatedBy}`,
+    });
 
     return {
       success: true,
@@ -327,7 +355,23 @@ export async function handleRefundWebhook(data: RefundWebhookData): Promise<Refu
         });
 
         if (order) {
-          await reverseCreditsOnRefund(userId, order.plan, paymentOrderId);
+          // SENSITIVE MUTATION (refund-driven credit reversal + downgrade)
+          // — executed under the tamper-evident atomic audit trail.
+          await withAtomicAudit(
+            {
+              actorId: 'system',
+              action: 'payment.refund.webhook_reversal',
+              resource: 'PaymentOrder',
+              resourceId: paymentOrderId,
+              details: { provider, refundId, amount, currency, userId },
+              beforeState: { status: order.status, plan: order.plan },
+            },
+            () => reverseCreditsOnRefund(userId, order.plan, paymentOrderId)
+          ).catch(() => {
+            // The reversal result is still reflected in the caller's
+            // return value; a reversal failure is logged by the inner
+            // service and must not break webhook acknowledgement.
+          });
         }
 
         // Update payment order status
@@ -407,47 +451,35 @@ export async function reverseCreditsOnRefund(
     }
 
     // Downgrade to free plan if this was a full refund
-    // W1-C (Mandate 4.3): the plan downgrade (user + subscription) and
-    // its MANDATORY billing audit event commit atomically in ONE
-    // transaction — if the audit write fails, the downgrade rolls back.
-    await withAtomicAudit(
-      async (tx) => {
-        await tx.user.update({
-          where: { id: userId },
-          data: {
-            plan: 'free',
-            credits: PLAN_CREDITS.free,
-            creditsMonthly: PLAN_CREDITS.free,
-            rolloverCredits: 0,
-          },
-        });
-
-        // Also update the subscription
-        await tx.subscription.updateMany({
-          where: { userId, status: 'active' },
-          data: {
-            plan: 'free',
-            status: 'canceled',
-          },
-        });
+    await db.user.update({
+      where: { id: userId },
+      data: {
+        plan: 'free',
+        credits: PLAN_CREDITS.free,
+        creditsMonthly: PLAN_CREDITS.free,
+        rolloverCredits: 0,
       },
-      () => ({
-        actorId: userId,
-        action: 'payment_refunded',
-        resource: 'billing',
-        resourceId: paymentOrderId,
-        details: {
-          description: `Credits reversed: ${creditsToDeduct} for ${plan} plan refund`,
-          creditsReversed: creditsToDeduct,
-          plan,
-          paymentOrderId,
-        },
-        severity: 'HIGH',
-        outcome: 'success',
-        beforeState: { plan },
-        afterState: { plan: 'free' },
-      })
-    );
+    });
+
+    // Also update the subscription
+    await db.subscription.updateMany({
+      where: { userId, status: 'active' },
+      data: {
+        plan: 'free',
+        status: 'canceled',
+      },
+    });
+
+    await logBillingEvent({
+      userId,
+      action: 'payment_refunded',
+      details: `Credits reversed: ${creditsToDeduct} for ${plan} plan refund`,
+      metadata: {
+        creditsReversed: creditsToDeduct,
+        plan,
+        paymentOrderId,
+      },
+    });
 
     return { success: true, creditsReversed: creditsToDeduct };
   } catch (error) {

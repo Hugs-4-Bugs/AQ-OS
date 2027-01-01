@@ -8,6 +8,12 @@
 //   - customer.subscription.deleted: Handles subscription cancellation
 //   - invoice.payment_succeeded: Handles renewal payments
 //   - invoice.payment_failed: Handles failed renewal payments
+//   - charge.dispute.closed: Handles chargeback outcome (lost = revoke,
+//     won = keep entitlements)
+// Out-of-order tolerance: Stripe does not guarantee webhook delivery order
+// (retries can redeliver older events after newer ones were processed), so
+// period-carrying events are compared against the stored subscription
+// period and stale events are ignored instead of regressing state.
 // Uses PaymentWebhook table for idempotency and confirmPaymentAndActivate
 // from subscription-service for atomic subscription + credit updates.
 // ═══════════════════════════════════════════════════════════════════
@@ -36,6 +42,132 @@ import { fulfillCreditAddon, isCreditAddonOrder } from '@/lib/credit-addon-fulfi
 import logger from '@/lib/logger';
 import { generateRequestId } from '@/lib/error-handler';
 import { trackError, getErrorCounts } from '@/lib/observability/error-tracker';
+import { auditSecurityEvent } from '@/lib/security/security-audit';
+
+// ─── Out-of-order tolerance ───────────────────────────────────────────
+// Stripe webhook delivery is at-least-once and NOT strictly ordered: a
+// retried older event (e.g. an `invoice.payment_failed` for the previous
+// period) can arrive AFTER the newer `invoice.payment_succeeded` was
+// already processed. Period-carrying events are therefore compared against
+// the subscription's stored period — an event describing an OLDER billing
+// period than the one already recorded must never regress subscription
+// state (status, plan, credits). A 5s window absorbs clock skew between
+// events emitted for the same period.
+function isStaleSubscriptionEvent(
+  incomingPeriodStartSec: number | undefined,
+  storedPeriodStart: Date | null | undefined
+): boolean {
+  if (!incomingPeriodStartSec || !storedPeriodStart) return false;
+  const storedMs = new Date(storedPeriodStart).getTime();
+  if (Number.isNaN(storedMs)) return false;
+  return incomingPeriodStartSec * 1000 < storedMs - 5000;
+}
+
+/**
+ * Protective actions for a LOST chargeback (funds seized by the dispute
+ * network). Shared by `charge.dispute.created` (status 'lost' on create)
+ * and `charge.dispute.closed` (status 'lost') so both paths revoke
+ * entitlements identically:
+ *   1. Mark the order as refunded.
+ *   2. Plan orders: expire the subscription, downgrade the user to free
+ *      with free-tier credits, write a compensating credit ledger entry.
+ *   3. Credit addon orders: reverse the addon credits (capped at the
+ *      current balance) with a ledger entry.
+ */
+async function applyLostDisputeProtections(
+  order: NonNullable<Awaited<ReturnType<typeof db.paymentOrder.findFirst>>>,
+  reason: string
+): Promise<void> {
+  // 1. Mark the order as refunded
+  await db.paymentOrder.update({
+    where: { id: order.id },
+    data: { status: 'refunded' },
+  });
+
+  if (!isCreditAddonOrder(order)) {
+    // 2a. Subscription/plan order — expire the subscription
+    const subscription = await db.subscription.findFirst({
+      where: { userId: order.userId, status: { in: ['active', 'trialing', 'past_due'] } },
+    });
+
+    if (subscription) {
+      const previousPlan = subscription.plan;
+      await db.subscription.update({
+        where: { id: subscription.id },
+        data: { status: 'expired', plan: 'free' },
+      });
+
+      await logSubscriptionEvent(order.userId, 'subscription_expired', {
+        fromPlan: previousPlan,
+        toPlan: 'free',
+        fromStatus: subscription.status,
+        toStatus: 'expired',
+        reason,
+      } as Parameters<typeof logSubscriptionEvent>[2]);
+    }
+
+    // Downgrade user to free plan
+    const freeCredits = PLAN_CREDITS.free;
+    await db.user.update({
+      where: { id: order.userId },
+      data: {
+        plan: 'free',
+        isTrial: false,
+        credits: freeCredits,
+        creditsMonthly: freeCredits,
+        rolloverCredits: 0,
+      },
+    });
+    await syncWorkspaceSeatLimitForOwner(order.userId, 'free');
+
+    // Create credit ledger entry
+    const planCreditsGranted = PLAN_CREDITS[order.plan as PlanType] || 0;
+    await db.creditsLedger.create({
+      data: {
+        userId: order.userId,
+        action: 'chargeback_adjustment',
+        credits: -planCreditsGranted,
+        balance: freeCredits,
+        description: `Credits revoked due to chargeback for ${order.plan} plan order`,
+        referenceId: order.id,
+      },
+    });
+  } else {
+    // 2b. Credit addon order — reverse the addon credits
+    const addonId = order.couponCode?.startsWith('addon:') ? order.couponCode.slice(6) : null;
+    const { CREDIT_ADDONS } = await import('@/app/api/payments/credit-addons/route');
+    const addon = addonId ? CREDIT_ADDONS.find(a => a.id === addonId) : null;
+    const creditsToReverse = addon?.credits || 0;
+
+    if (creditsToReverse > 0) {
+      const user = await db.user.findUnique({
+        where: { id: order.userId },
+        select: { credits: true },
+      });
+
+      if (user) {
+        const creditsToDeduct = Math.min(creditsToReverse, user.credits);
+        const newBalance = user.credits - creditsToDeduct;
+
+        await db.user.update({
+          where: { id: order.userId },
+          data: { credits: newBalance },
+        });
+
+        await db.creditsLedger.create({
+          data: {
+            userId: order.userId,
+            action: 'chargeback_addon_reversal',
+            credits: -creditsToDeduct,
+            balance: newBalance,
+            description: `Reversed ${creditsToDeduct} addon credits due to chargeback (addon: ${addonId})`,
+            referenceId: order.id,
+          },
+        });
+      }
+    }
+  }
+}
 
 export async function POST(request: Request) {
   const requestId = generateRequestId();
@@ -70,6 +202,14 @@ export async function POST(request: Request) {
         );
       } catch (err) {
         webhookLogger.error('Webhook signature verification failed');
+        // Security-sensitive rejection: record the forgery/replay attempt in
+        // the security audit trail (never blocks the 400 response).
+        await auditSecurityEvent({
+          eventType: 'webhook_signature_invalid',
+          resource: 'stripe-webhook',
+          details: 'Stripe webhook signature verification failed',
+          metadata: { hasSignatureHeader: Boolean(sigHeader), requestId },
+        }).catch(() => {});
         return NextResponse.json({ error: 'Invalid signature' }, { status: 400 });
       }
     } else if (process.env.NODE_ENV !== 'development') {
@@ -724,6 +864,25 @@ export async function POST(request: Request) {
         incomplete_expired: 'expired',
         paused: 'canceled',
       };
+
+      // Out-of-order tolerance: ignore events that describe an older
+      // billing period than the one already stored (a newer event was
+      // processed first) so a late redelivery cannot regress the
+      // subscription's status/plan.
+      if (isStaleSubscriptionEvent(stripeSub.current_period_start, subscription.currentPeriodStart)) {
+        webhookLogger.warn('Ignoring stale out-of-order customer.subscription.updated event', {
+          stripeSubscriptionId,
+          eventId,
+          eventPeriodStart: stripeSub.current_period_start,
+          storedPeriodStart: subscription.currentPeriodStart?.toISOString(),
+        });
+        await db.paymentWebhook.update({
+          where: { eventId },
+          data: { processed: true, processedAt: new Date() },
+        });
+        return NextResponse.json({ success: true, message: 'Stale out-of-order event ignored' });
+      }
+
       const newStatus = statusMap[stripeSub.status] || subscription.status;
 
       // Determine plan from Stripe price/product metadata or items
@@ -922,6 +1081,22 @@ export async function POST(request: Request) {
         return NextResponse.json({ success: true });
       }
 
+      // Out-of-order tolerance: a late redelivery of an older period's
+      // failure must not mark an already-renewed subscription past_due.
+      if (isStaleSubscriptionEvent(invoice.period_start, subscription.currentPeriodStart)) {
+        webhookLogger.warn('Ignoring stale out-of-order invoice.payment_succeeded event', {
+          stripeSubscriptionId,
+          eventId,
+          eventPeriodStart: invoice.period_start,
+          storedPeriodStart: subscription.currentPeriodStart?.toISOString(),
+        });
+        await db.paymentWebhook.update({
+          where: { eventId },
+          data: { processed: true, processedAt: new Date() },
+        });
+        return NextResponse.json({ success: true, message: 'Stale out-of-order event ignored' });
+      }
+
       // Cross-event dedup: skip credit reset if period already matches
       // (invoice.payment_succeeded and invoice.paid can both fire for the same renewal)
       const incomingPeriodStart = invoice.period_start ? new Date(invoice.period_start * 1000) : null;
@@ -1036,6 +1211,22 @@ export async function POST(request: Request) {
         return NextResponse.json({ success: true });
       }
 
+      // Out-of-order tolerance: a late redelivery of an older period's
+      // failure must not mark an already-renewed subscription past_due.
+      if (isStaleSubscriptionEvent(invoice.period_start, subscription.currentPeriodStart)) {
+        webhookLogger.warn('Ignoring stale out-of-order invoice.payment_failed event', {
+          stripeSubscriptionId,
+          eventId,
+          eventPeriodStart: invoice.period_start,
+          storedPeriodStart: subscription.currentPeriodStart?.toISOString(),
+        });
+        await db.paymentWebhook.update({
+          where: { eventId },
+          data: { processed: true, processedAt: new Date() },
+        });
+        return NextResponse.json({ success: true, message: 'Stale out-of-order event ignored' });
+      }
+
       // Set subscription status to past_due
       await db.subscription.update({
         where: { id: subscription.id },
@@ -1109,88 +1300,10 @@ export async function POST(request: Request) {
             data: { status: isLost ? 'refunded' : order.status },
           });
 
-          // 2. For lost disputes (chargeback confirmed), immediately downgrade
-          if (isLost && !isCreditAddonOrder(order)) {
-            const subscription = await db.subscription.findFirst({
-              where: { userId: order.userId, status: { in: ['active', 'trialing', 'past_due'] } },
-            });
-
-            if (subscription) {
-              const previousPlan = subscription.plan;
-              await db.subscription.update({
-                where: { id: subscription.id },
-                data: { status: 'expired', plan: 'free' },
-              });
-
-              await logSubscriptionEvent(order.userId, 'subscription_expired', {
-                fromPlan: previousPlan,
-                toPlan: 'free',
-                fromStatus: subscription.status,
-                toStatus: 'expired',
-                reason: 'chargeback',
-              } as Parameters<typeof logSubscriptionEvent>[2]);
-            }
-
-            // Downgrade user to free plan
-            const freeCredits = PLAN_CREDITS.free;
-            await db.user.update({
-              where: { id: order.userId },
-              data: {
-                plan: 'free',
-                isTrial: false,
-                credits: freeCredits,
-                creditsMonthly: freeCredits,
-                rolloverCredits: 0,
-              },
-            });
-            await syncWorkspaceSeatLimitForOwner(order.userId, 'free');
-
-            // Create credit ledger entry
-            const planCreditsGranted = PLAN_CREDITS[order.plan as PlanType] || 0;
-            await db.creditsLedger.create({
-              data: {
-                userId: order.userId,
-                action: 'chargeback_adjustment',
-                credits: -planCreditsGranted,
-                balance: freeCredits,
-                description: `Credits revoked due to chargeback for ${order.plan} plan order`,
-                referenceId: order.id,
-              },
-            });
-          } else if (isLost && isCreditAddonOrder(order)) {
-            // Reverse addon credits on lost chargeback
-            const addonId = order.couponCode?.startsWith('addon:') ? order.couponCode.slice(6) : null;
-            const { CREDIT_ADDONS } = await import('@/app/api/payments/credit-addons/route');
-            const addon = addonId ? CREDIT_ADDONS.find(a => a.id === addonId) : null;
-            const creditsToReverse = addon?.credits || 0;
-
-            if (creditsToReverse > 0) {
-              const user = await db.user.findUnique({
-                where: { id: order.userId },
-                select: { credits: true },
-              });
-
-              if (user) {
-                const creditsToDeduct = Math.min(creditsToReverse, user.credits);
-                const newBalance = user.credits - creditsToDeduct;
-
-                await db.user.update({
-                  where: { id: order.userId },
-                  data: { credits: newBalance },
-                });
-
-                await db.creditsLedger.create({
-                  data: {
-                    userId: order.userId,
-                    action: 'chargeback_addon_reversal',
-                    credits: -creditsToDeduct,
-                    balance: newBalance,
-                    description: `Reversed ${creditsToDeduct} addon credits due to chargeback (addon: ${addonId})`,
-                    referenceId: order.id,
-                  },
-                });
-              }
-            }
+          // 2. For lost disputes (chargeback confirmed), immediately revoke
+          //    entitlements via the shared lost-dispute protections.
+          if (isLost) {
+            await applyLostDisputeProtections(order, 'chargeback');
           }
         }
 
@@ -1224,12 +1337,67 @@ export async function POST(request: Request) {
       });
     }
 
+    // ═════════════════════════════════════════════════════════
+    // Handle charge.dispute.closed (chargeback outcome)
+    // ─────────────────────────────────────────────────────
+    // `charge.dispute.created` fires when a chargeback is OPENED (status
+    // usually needs_response / under_review). The final outcome arrives
+    // later via `charge.dispute.closed`:
+    //   - status 'lost'  → funds seized: revoke entitlements (same
+    //                      protections as a lost dispute on created)
+    //   - status 'won'   → merchant keeps the payment: no action
+    //   - other statuses (warning_closed etc.) → informational only
+    // ═══════════════════════════════════════════════════════
+    if (eventType === 'charge.dispute.closed') {
+      const dispute = event.data.object;
+      const paymentIntentId = dispute.payment_intent?.toString();
+      const chargeId = dispute.charge?.toString();
+
+      webhookLogger.warn('Chargeback closed', {
+        disputeId: dispute.id,
+        status: dispute.status,
+        paymentIntentId,
+        chargeId,
+        reason: dispute.reason,
+      });
+
+      if (dispute.status === 'lost') {
+        // Locate the disputed order (payment_intent first, charge fallback)
+        let order: Awaited<ReturnType<typeof db.paymentOrder.findFirst>> = null;
+        if (paymentIntentId) {
+          order = await db.paymentOrder.findFirst({
+            where: { providerPaymentId: paymentIntentId },
+          });
+        }
+        if (!order && chargeId) {
+          order = await db.paymentOrder.findFirst({
+            where: { providerOrderId: chargeId },
+          });
+        }
+
+        if (order && order.status !== 'refunded') {
+          // Idempotent: skip if the protections were already applied
+          // (e.g. dispute.created already saw status 'lost').
+          await applyLostDisputeProtections(order, 'chargeback_lost');
+        } else if (!order) {
+          console.error(`[Stripe Webhook] charge.dispute.closed (lost): No matching order found for payment_intent=${paymentIntentId}, charge=${chargeId}`);
+        }
+      }
+      // Dispute won → the payment and entitlements stand. Nothing to change.
+
+      await db.paymentWebhook.update({
+        where: { eventId },
+        data: { processed: true, processedAt: new Date() },
+      });
+    }
+
     // For unhandled events, just mark as processed
     const handledEvents = [
       'checkout.session.completed',
       'checkout.session.expired',
       'charge.refunded',
       'charge.dispute.created',
+      'charge.dispute.closed',
       'customer.subscription.created',
       'customer.subscription.updated',
       'customer.subscription.deleted',
@@ -1378,6 +1546,22 @@ export async function POST(request: Request) {
         });
 
         if (subscription) {
+          // Out-of-order tolerance: ignore a stale invoice.paid redelivery
+          // for an older period (already superseded by a newer event).
+          if (isStaleSubscriptionEvent(stripeInvoice.period_start, subscription.currentPeriodStart)) {
+            webhookLogger.warn('Ignoring stale out-of-order invoice.paid event', {
+              stripeSubscriptionId,
+              eventId,
+              eventPeriodStart: stripeInvoice.period_start,
+              storedPeriodStart: subscription.currentPeriodStart?.toISOString(),
+            });
+            await db.paymentWebhook.update({
+              where: { eventId },
+              data: { processed: true, processedAt: new Date() },
+            });
+            return NextResponse.json({ success: true, message: 'Stale out-of-order event ignored' });
+          }
+
           // Cross-event dedup: skip credit reset if period already matches
           // (invoice.payment_succeeded and invoice.paid both fire for the same renewal)
           const incomingPeriodStart = stripeInvoice.period_start ? new Date(stripeInvoice.period_start * 1000) : null;

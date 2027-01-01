@@ -32,6 +32,13 @@ import { db } from '@/lib/db';
 import type { Prisma } from '@prisma/client';
 import { encryptCredential, decryptCredential, maskCredential, canDecrypt } from '@/lib/crypto/encryption';
 import { recordAuditEvent } from '@/lib/security/audit-chain';
+import { appendAuditEventInTx } from '@/lib/security/atomic-audit';
+import { sanitizeProviderDiagnostic } from '@/lib/ai/provider-secret-redaction';
+import {
+  AI_BUDGET_PROVIDERS,
+  MANAGED_AI_BUDGET_PROVIDER,
+  isAIBudgetProvider,
+} from '@/lib/ai/budget-enforcement';
 
 type Tx = Prisma.TransactionClient;
 
@@ -202,34 +209,38 @@ export async function setWorkspaceCredential(params: {
   }
   const encrypted = encryptCredential(apiKey);
   const hint = maskCredential(apiKey);
-  const row = await db.workspaceProviderCredential.upsert({
-    where: { orgId_provider: { orgId: params.orgId, provider } },
-    create: {
-      orgId: params.orgId,
-      provider,
-      encryptedCredential: encrypted,
-      credentialHint: hint,
-      status: 'active',
-      createdById: params.actorUserId,
-    },
-    update: {
-      encryptedCredential: encrypted,
-      credentialHint: hint,
-      status: 'active',
-      lastValidationError: null,
-    },
-  });
-  await recordAuditEvent({
-    actorId: params.actorUserId,
-    action: 'workspace_provider_credential_saved',
-    resource: 'workspace_provider_credential',
-    resourceId: `${params.orgId}:${provider}`,
-    details: { orgId: params.orgId, provider, hint },
-    severity: 'HIGH',
-    outcome: 'success',
-    securityEventType: 'provider_credential_change',
-    ipAddress: params.ipAddress ?? undefined,
-    userAgent: params.userAgent ?? undefined,
+  const row = await db.$transaction(async (tx) => {
+    const saved = await tx.workspaceProviderCredential.upsert({
+      where: { orgId_provider: { orgId: params.orgId, provider } },
+      create: {
+        orgId: params.orgId,
+        provider,
+        encryptedCredential: encrypted,
+        credentialHint: hint,
+        status: 'active',
+        createdById: params.actorUserId,
+      },
+      update: {
+        encryptedCredential: encrypted,
+        credentialHint: hint,
+        status: 'active',
+        lastValidationError: null,
+      },
+    });
+    // W2-A (Mandate 5.2): the credential rotation and its MANDATORY audit
+    // event commit atomically — an audit-write failure rolls the rotation
+    // back, and a failed rotation writes no success audit row.
+    await recordWorkspaceCredentialAudit(tx, {
+      actorId: params.actorUserId,
+      action: 'workspace_provider_credential_saved',
+      resourceId: `${params.orgId}:${provider}`,
+      details: { orgId: params.orgId, provider, hint },
+      severity: 'HIGH',
+      securityEventType: 'provider_credential_change',
+      ipAddress: params.ipAddress ?? undefined,
+      userAgent: params.userAgent ?? undefined,
+    });
+    return saved;
   });
   return {
     provider: row.provider,
@@ -250,25 +261,27 @@ export async function deleteWorkspaceCredential(params: {
   userAgent?: string | null;
 }): Promise<void> {
   const provider = params.provider.trim().toLowerCase();
-  const existing = await db.workspaceProviderCredential.findUnique({
-    where: { orgId_provider: { orgId: params.orgId, provider } },
-    select: { credentialHint: true },
-  });
-  if (!existing) throw new Error('CREDENTIAL_NOT_FOUND');
-  await db.workspaceProviderCredential.delete({
-    where: { orgId_provider: { orgId: params.orgId, provider } },
-  });
-  await recordAuditEvent({
-    actorId: params.actorUserId,
-    action: 'workspace_provider_credential_deleted',
-    resource: 'workspace_provider_credential',
-    resourceId: `${params.orgId}:${provider}`,
-    details: { orgId: params.orgId, provider, hint: existing.credentialHint },
-    severity: 'HIGH',
-    outcome: 'success',
-    securityEventType: 'provider_credential_change',
-    ipAddress: params.ipAddress ?? undefined,
-    userAgent: params.userAgent ?? undefined,
+  await db.$transaction(async (tx) => {
+    const existing = await tx.workspaceProviderCredential.findUnique({
+      where: { orgId_provider: { orgId: params.orgId, provider } },
+      select: { credentialHint: true },
+    });
+    if (!existing) throw new Error('CREDENTIAL_NOT_FOUND');
+    await tx.workspaceProviderCredential.delete({
+      where: { orgId_provider: { orgId: params.orgId, provider } },
+    });
+    // W2-A (Mandate 5.2): deletion + mandatory audit commit atomically.
+    await recordWorkspaceCredentialAudit(tx, {
+      actorId: params.actorUserId,
+      action: 'workspace_provider_credential_deleted',
+      resourceId: `${params.orgId}:${provider}`,
+      details: { orgId: params.orgId, provider, hint: existing.credentialHint },
+      severity: 'HIGH',
+      securityEventType: 'provider_credential_change',
+      ipAddress: params.ipAddress ?? undefined,
+      userAgent: params.userAgent ?? undefined,
+    });
+    return existing;
   });
 }
 
@@ -281,9 +294,64 @@ export async function markWorkspaceCredentialValidated(params: {
   await db.workspaceProviderCredential.updateMany({
     where: { orgId: params.orgId, provider },
     data: params.error
-      ? { status: 'invalid', lastValidationError: String(params.error).slice(0, 300), lastValidatedAt: new Date() }
+      ? {
+          status: 'invalid',
+          // Provider error bodies are untrusted and may echo the credential
+          // back — sanitize before persisting anything readable by the UI.
+          lastValidationError: sanitizeProviderDiagnostic(params.error),
+          lastValidatedAt: new Date(),
+        }
       : { status: 'active', lastValidationError: null, lastValidatedAt: new Date() },
   });
+}
+
+// ─── Mandatory audit helper (atomic, in-transaction) ─────────────────
+
+/**
+ * Write a MANDATORY workspace-credential audit event on the caller's
+ * transaction client. Mirrors the AI BYOK plane's recordCredentialAudit:
+ * the hash-chained writer rethrows on a transaction client, and a null
+ * return (swallowed failure) falls back to a direct atomic append so a
+ * failed audit write still fails — and rolls back — the credential
+ * mutation. Audit details only ever contain the masked hint.
+ */
+async function recordWorkspaceCredentialAudit(
+  tx: Tx,
+  params: {
+    actorId: string;
+    action: string;
+    resourceId?: string;
+    details: Record<string, unknown>;
+    severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+    outcome?: 'success' | 'denied' | 'failed' | 'confirmed';
+    securityEventType: string;
+    ipAddress?: string;
+    userAgent?: string;
+  },
+): Promise<void> {
+  const event = await recordAuditEvent({
+    actorId: params.actorId,
+    action: params.action,
+    resource: 'workspace_provider_credential',
+    resourceId: params.resourceId,
+    details: params.details,
+    severity: params.severity,
+    outcome: params.outcome || 'success',
+    securityEventType: params.securityEventType,
+    ipAddress: params.ipAddress,
+    userAgent: params.userAgent,
+  }, tx);
+  if (!event) {
+    await appendAuditEventInTx(tx, {
+      actorId: params.actorId,
+      action: params.action,
+      resource: 'workspace_provider_credential',
+      resourceId: params.resourceId,
+      details: params.details,
+      severity: params.severity,
+      outcome: params.outcome || 'success',
+    });
+  }
 }
 
 // ─── Workspace budget lifecycle ─────────────────────────────────────
@@ -294,6 +362,17 @@ export interface ProviderBudgetRow {
   monthlyLimit: number | null;
   usageThisMonth: number;
   updatedAt: Date | null;
+}
+
+/** Providers whose budget rows can be managed on this surface:
+ *  non-AI governed integrations, real AI providers, and the managed-AI
+ *  inference budget (distinct key 'managed-ai'). */
+function isBudgetManageableProvider(provider: string): boolean {
+  return (
+    GOVERNED_NON_AI_PROVIDERS.includes(provider as GovernedNonAIProvider) ||
+    provider === MANAGED_AI_BUDGET_PROVIDER ||
+    isAIBudgetProvider(provider)
+  );
 }
 
 export async function listProviderBudgets(orgId: string): Promise<ProviderBudgetRow[]> {
@@ -311,6 +390,8 @@ export async function listProviderBudgets(orgId: string): Promise<ProviderBudget
   const usageMap = new Map(usage.map((u) => [u.provider, u._count._all]));
   const providers = new Set<string>([
     ...GOVERNED_NON_AI_PROVIDERS,
+    ...AI_BUDGET_PROVIDERS,
+    MANAGED_AI_BUDGET_PROVIDER,
     ...configs.map((c) => c.provider),
   ]);
   const out: ProviderBudgetRow[] = [];
@@ -335,7 +416,7 @@ export async function upsertProviderBudget(params: {
   monthlyLimit: number | null;
 }): Promise<ProviderBudgetRow> {
   const provider = params.provider.trim().toLowerCase();
-  if (!GOVERNED_NON_AI_PROVIDERS.includes(provider as GovernedNonAIProvider)) {
+  if (!isBudgetManageableProvider(provider)) {
     throw new Error('UNSUPPORTED_PROVIDER');
   }
   if (params.monthlyLimit != null && (!Number.isInteger(params.monthlyLimit) || params.monthlyLimit < 0)) {

@@ -154,3 +154,68 @@ describe('POST /api/integrations/ai-providers routing preferences', () => {
     expect(state.updateUserAIRoutingPreferences).not.toHaveBeenCalled();
   });
 });
+
+// ─── W2-A additions: connect/disconnect masking + user scoping ──────
+
+describe('POST /api/integrations/ai-providers connect + disconnect', () => {
+  const USER_API_KEY = 'sk-user-supplied-key-123';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    state.getUserAIRoutingPreferences.mockResolvedValue({
+      mode: 'managed', defaultProvider: null, defaultModel: null,
+    });
+  });
+
+  it('connects through the authenticated user scope and never echoes the key', async () => {
+    const { connectUserAIProvider } = await import('@/lib/ai/user-ai-provider-service');
+    vi.mocked(connectUserAIProvider).mockResolvedValue({
+      id: 'byok-row-1',
+      userId: 'user-1',
+      provider: 'openai',
+      credentialHint: 'sk-u***-123',
+      modelPreferences: {},
+      status: 'inactive',
+      lastValidatedAt: null,
+      lastValidationError: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    const response = await POST(request('POST', { provider: 'openai', apiKey: USER_API_KEY }));
+    const data = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(data.connected).toBe(true);
+    // The service receives the key server-side under the caller's own id…
+    expect(vi.mocked(connectUserAIProvider)).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 'user-1', provider: 'openai', apiKey: USER_API_KEY }),
+    );
+    // …but the response contains only the masked hint projection.
+    expect(data.provider.credentialHint).toBe('sk-u***-123');
+    expect(JSON.stringify(data)).not.toContain(USER_API_KEY);
+  });
+
+  it('disconnects through the authenticated user scope', async () => {
+    const { disconnectUserAIProvider } = await import('@/lib/ai/user-ai-provider-service');
+    vi.mocked(disconnectUserAIProvider).mockResolvedValue({ disconnected: true });
+
+    const response = await POST(request('POST', { action: 'disconnect', provider: 'openai' }));
+    const data = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(data).toEqual({ disconnected: true });
+    expect(vi.mocked(disconnectUserAIProvider)).toHaveBeenCalledWith({
+      userId: 'user-1',
+      provider: 'openai',
+    });
+  });
+
+  it('rejects an undersized key before the service is invoked', async () => {
+    const { connectUserAIProvider } = await import('@/lib/ai/user-ai-provider-service');
+    const response = await POST(request('POST', { provider: 'openai', apiKey: 'short' }));
+
+    expect(response.status).toBe(400);
+    expect(vi.mocked(connectUserAIProvider)).not.toHaveBeenCalled();
+  });
+});

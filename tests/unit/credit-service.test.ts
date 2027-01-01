@@ -118,12 +118,13 @@ describe('deductCredits', () => {
   });
 
   it('should successfully deduct credits when balance is sufficient', async () => {
-    // Mock the $transaction callback
+    // Mock the $transaction callback — atomic implementation: the decrement
+    // is one UPDATE that returns the post-decrement row (100 - 1 = 99).
     mockDb.$transaction.mockImplementation(async (fn: any) => {
       const tx = {
         user: {
           findUnique: vi.fn().mockResolvedValue({ credits: 100, plan: 'pro' }),
-          update: vi.fn().mockResolvedValue({}),
+          update: vi.fn().mockResolvedValue({ credits: 99, plan: 'pro' }),
         },
         creditsLedger: {
           create: vi.fn().mockResolvedValue({ id: 'ledger_1' }),
@@ -138,11 +139,13 @@ describe('deductCredits', () => {
   });
 
   it('should reject deduction when balance is insufficient', async () => {
+    // Atomic implementation: 3 - 5 = -2 → the in-transaction negative
+    // check throws and the decrement rolls back.
     mockDb.$transaction.mockImplementation(async (fn: any) => {
       const tx = {
         user: {
           findUnique: vi.fn().mockResolvedValue({ credits: 3, plan: 'pro' }),
-          update: vi.fn(),
+          update: vi.fn().mockResolvedValue({ credits: -2, plan: 'pro' }),
         },
         creditsLedger: {
           create: vi.fn(),
@@ -176,11 +179,13 @@ describe('deductCredits', () => {
   });
 
   it('should handle user not found in transaction', async () => {
+    // Atomic implementation: a missing user makes tx.user.update throw
+    // (P2025 record-not-found) inside the transaction → rollback → failure.
     mockDb.$transaction.mockImplementation(async (fn: any) => {
       const tx = {
         user: {
           findUnique: vi.fn().mockResolvedValue(null),
-          update: vi.fn(),
+          update: vi.fn().mockRejectedValue(new Error('Record not found')),
         },
         creditsLedger: {
           create: vi.fn(),
@@ -388,11 +393,13 @@ describe('refundCredits', () => {
   });
 
   it('should successfully refund credits', async () => {
+    // Atomic implementation: the increment is one UPDATE returning the
+    // post-increment row (95 + 5 = 100).
     mockDb.$transaction.mockImplementation(async (fn: any) => {
       const tx = {
         user: {
           findUnique: vi.fn().mockResolvedValue({ credits: 95 }),
-          update: vi.fn().mockResolvedValue({}),
+          update: vi.fn().mockResolvedValue({ credits: 100 }),
         },
         creditsLedger: {
           create: vi.fn().mockResolvedValue({ id: 'ledger_refund_1' }),
@@ -411,11 +418,13 @@ describe('refundCredits', () => {
   });
 
   it('should handle user not found during refund', async () => {
+    // Atomic implementation: a missing user makes tx.user.update throw
+    // (P2025 record-not-found) inside the transaction → rollback → failure.
     mockDb.$transaction.mockImplementation(async (fn: any) => {
       const tx = {
         user: {
           findUnique: vi.fn().mockResolvedValue(null),
-          update: vi.fn(),
+          update: vi.fn().mockRejectedValue(new Error('Record not found')),
         },
         creditsLedger: {
           create: vi.fn(),
@@ -450,7 +459,7 @@ describe('Credit Warning Thresholds', () => {
       const tx = {
         user: {
           findUnique: vi.fn().mockResolvedValue({ credits: 5, plan: 'pro' }),
-          update: vi.fn().mockResolvedValue({}),
+          update: vi.fn().mockResolvedValue({ credits: 0, plan: 'pro' }),
         },
         creditsLedger: {
           create: vi.fn().mockResolvedValue({ id: 'ledger_1' }),
@@ -475,7 +484,7 @@ describe('Credit Warning Thresholds', () => {
       const tx = {
         user: {
           findUnique: vi.fn().mockResolvedValue({ credits: 8, plan: 'pro' }),
-          update: vi.fn().mockResolvedValue({}),
+          update: vi.fn().mockResolvedValue({ credits: 7, plan: 'pro' }),
         },
         creditsLedger: {
           create: vi.fn().mockResolvedValue({ id: 'ledger_1' }),

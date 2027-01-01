@@ -4,6 +4,7 @@ import {
   setWorkspaceCredential,
   deleteWorkspaceCredential,
   listWorkspaceCredentials,
+  markWorkspaceCredentialValidated,
   resolveProviderCredential,
   assertProviderCallAllowed,
   upsertProviderBudget,
@@ -166,6 +167,53 @@ describe('workspace provider credential + budget control plane (real SQLite)', (
 
     // All budget rows never contain a credential value.
     expect(JSON.stringify(budgets)).not.toContain('hunter-key');
+  });
+
+
+  it('persists sanitized validation errors — provider echo never survives', async () => {
+    await setWorkspaceCredential({
+      orgId: ORG, actorUserId: ACTOR, provider: 'companies_house', apiKey: 'ch-key-2027-abcdef',
+    });
+    const echo = 'HTTP 401 {"detail":"Authorization: Bearer ch-key-2027-abcdef rejected"}';
+    await markWorkspaceCredentialValidated({
+      orgId: ORG, provider: 'companies_house', error: echo,
+    });
+    const row = await prisma.workspaceProviderCredential.findUniqueOrThrow({
+      where: { orgId_provider: { orgId: ORG, provider: 'companies_house' } },
+    });
+    expect(row.status).toBe('invalid');
+    expect(row.lastValidationError).not.toContain('ch-key-2027-abcdef');
+    // and the masked listing stays key-free as well
+    const listed = await listWorkspaceCredentials(ORG);
+    expect(JSON.stringify(listed)).not.toContain('ch-key-2027-abcdef');
+
+    await markWorkspaceCredentialValidated({ orgId: ORG, provider: 'companies_house', error: null });
+    const recovered = await prisma.workspaceProviderCredential.findUniqueOrThrow({
+      where: { orgId_provider: { orgId: ORG, provider: 'companies_house' } },
+    });
+    expect(recovered.status).toBe('active');
+    expect(recovered.lastValidationError).toBeNull();
+  });
+
+  it('writes the rotation audit inside the same commit as the mutation', async () => {
+    const before = await prisma.auditLog.count({
+      where: { action: 'workspace_provider_credential_saved', resourceId: `${ORG}:hunter` },
+    });
+    await setWorkspaceCredential({
+      orgId: ORG, actorUserId: ACTOR, provider: 'hunter', apiKey: 'hunter-key-v2',
+    });
+    const after = await prisma.auditLog.count({
+      where: { action: 'workspace_provider_credential_saved', resourceId: `${ORG}:hunter` },
+    });
+    expect(after).toBe(before + 1);
+    const saved = await prisma.auditLog.findFirstOrThrow({
+      where: { action: 'workspace_provider_credential_saved', resourceId: `${ORG}:hunter` },
+      orderBy: { createdAt: 'desc' },
+    });
+    // Hash-chained audit row; details carry the hint, never the value.
+    expect(saved.sequence).not.toBeNull();
+    expect(saved.eventHash).not.toBeNull();
+    expect(saved.details).not.toContain('hunter-key-v2');
   });
 
   it('covers exactly the governed provider catalog', () => {

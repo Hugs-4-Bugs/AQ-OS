@@ -74,8 +74,13 @@ describe('credit-service', () => {
       expect(result.ledgerEntryId).toBe('ledger-1');
     });
 
-    it('should fail when credits are insufficient', async () => {
+    it('should fail when credits are insufficient (atomic decrement rolls back, never negative)', async () => {
+      // Atomic implementation: the deduction is a single conditional
+      // UPDATE (credits = credits - cost); an insufficient balance leaves
+      // the post-decrement row negative, which throws inside the transaction
+      // and rolls the decrement back. The mock models that: 0.5 - 1 = -0.5.
       mockPrisma.user.findUnique.mockResolvedValue({ credits: 0.5, plan: 'free' });
+      mockPrisma.user.update.mockResolvedValue({ credits: -0.5, plan: 'free' });
 
       const result = await deductCredits({
         userId: 'user-1',
@@ -85,6 +90,8 @@ describe('credit-service', () => {
 
       expect(result.success).toBe(false);
       expect(result.error).toContain('Insufficient credits');
+      // No ledger row may be written when the deduction is rejected.
+      expect(mockPrisma.creditsLedger.create).not.toHaveBeenCalled();
     });
 
     it('should fail when cost is 0 or negative', async () => {
@@ -118,7 +125,10 @@ describe('credit-service', () => {
     });
 
     it('should fail when user is not found', async () => {
+      // Atomic decrement: a missing user makes tx.user.update throw (P2025)
+      // inside the transaction, which rolls back and surfaces as a failure.
       mockPrisma.user.findUnique.mockResolvedValue(null);
+      mockPrisma.user.update.mockRejectedValue(new Error('Record not found'));
 
       const result = await deductCredits({
         userId: 'nonexistent',
@@ -128,6 +138,60 @@ describe('credit-service', () => {
 
       expect(result.success).toBe(false);
       expect(result.error).toBeDefined();
+    });
+
+    it('persists the idempotencyKey column so the DB UNIQUE backstop can reject concurrent duplicates', async () => {
+      mockPrisma.user.update.mockResolvedValue({ credits: 49, plan: 'free' });
+      mockPrisma.creditsLedger.findFirst.mockResolvedValue(null);
+      let written: Record<string, unknown> | null = null;
+      mockPrisma.creditsLedger.create.mockImplementation((args: { data: Record<string, unknown> }) => {
+        written = { id: 'ledger-col-1', ...args.data };
+        return written;
+      });
+
+      const result = await deductCredits({
+        userId: 'user-1',
+        action: 'lead_discovery',
+        cost: 1,
+        idempotencyKey: 'key-col-1',
+      });
+
+      expect(result.success).toBe(true);
+      // The row must carry the raw key for UNIQUE(userId, idempotencyKey)…
+      expect(written!.idempotencyKey).toBe('key-col-1');
+      // …AND the legacy composite action label (backwards-compatible replay lookups).
+      expect(written!.action).toBe('lead_discovery_idempotent_key-col-1');
+    });
+
+    it('reports alreadyProcessed when a concurrent duplicate loses the DB UNIQUE race (P2002)', async () => {
+      mockPrisma.user.update.mockResolvedValue({ credits: 49, plan: 'free' });
+      mockPrisma.creditsLedger.findFirst.mockResolvedValueOnce(null);
+      // The transaction lost the race: the ledger insert hit UNIQUE(userId, idempotencyKey)
+      mockPrisma.creditsLedger.create.mockRejectedValueOnce(
+        Object.assign(new Error('Unique constraint failed on the fields: (`userId`, `idempotencyKey`)'), { code: 'P2002' })
+      );
+      // …and the re-read finds the winner's committed row.
+      mockPrisma.creditsLedger.findFirst.mockResolvedValueOnce({
+        id: 'ledger-winner',
+        balance: 49,
+        action: 'lead_discovery_idempotent_key-race',
+        idempotencyKey: 'key-race',
+      });
+
+      const result = await deductCredits({
+        userId: 'user-1',
+        action: 'lead_discovery',
+        cost: 1,
+        idempotencyKey: 'key-race',
+      });
+
+      // The loser must be reported as an idempotent replay of the winner —
+      // never as a failure (which would trigger caller retries) and never
+      // as a second charge.
+      expect(result.success).toBe(true);
+      expect(result.alreadyProcessed).toBe(true);
+      expect(result.ledgerEntryId).toBe('ledger-winner');
+      expect(result.newBalance).toBe(49);
     });
   });
 
@@ -292,6 +356,52 @@ describe('credit-service', () => {
 
       expect(result.success).toBe(false);
       expect(result.error).toContain('greater than 0');
+    });
+
+    it('persists the refund:<key> idempotencyKey column for the DB UNIQUE backstop', async () => {
+      mockPrisma.user.update.mockResolvedValue({ credits: 50 });
+      mockPrisma.creditsLedger.findFirst.mockResolvedValue(null);
+      let written: Record<string, unknown> | null = null;
+      mockPrisma.creditsLedger.create.mockImplementation((args: { data: Record<string, unknown> }) => {
+        written = { id: 'ledger-refund-col-1', ...args.data };
+        return written;
+      });
+
+      const result = await refundCredits({
+        userId: 'user-1',
+        amount: 1,
+        originalAction: 'lead_discovery',
+        idempotencyKey: 'key-refund-col',
+      });
+
+      expect(result.success).toBe(true);
+      expect(written!.idempotencyKey).toBe('refund:key-refund-col');
+      expect(written!.action).toBe('lead_discovery_refund_idempotent_key-refund-col');
+    });
+
+    it('reports alreadyProcessed when a concurrent duplicate refund loses the DB UNIQUE race (P2002)', async () => {
+      mockPrisma.user.update.mockResolvedValue({ credits: 50 });
+      mockPrisma.creditsLedger.findFirst.mockResolvedValueOnce(null);
+      mockPrisma.creditsLedger.create.mockRejectedValueOnce(
+        Object.assign(new Error('Unique constraint failed on the fields: (`userId`, `idempotencyKey`)'), { code: 'P2002' })
+      );
+      mockPrisma.creditsLedger.findFirst.mockResolvedValueOnce({
+        id: 'ledger-refund-winner',
+        balance: 50,
+        idempotencyKey: 'refund:key-refund-race',
+      });
+
+      const result = await refundCredits({
+        userId: 'user-1',
+        amount: 1,
+        originalAction: 'lead_discovery',
+        idempotencyKey: 'key-refund-race',
+      });
+
+      expect(result.success).toBe(true);
+      expect(result.alreadyProcessed).toBe(true);
+      expect(result.ledgerEntryId).toBe('ledger-refund-winner');
+      expect(result.newBalance).toBe(50);
     });
   });
 
