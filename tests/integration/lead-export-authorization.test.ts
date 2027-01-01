@@ -25,6 +25,13 @@ const { mockDb } = vi.hoisted(() => ({
       findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(),
       create: vi.fn(), update: vi.fn(), delete: vi.fn(), count: vi.fn(),
     },
+    // Current model (src/lib/workspace-context.ts getActiveWorkspaceIdForUser):
+    // export scope = user record (orgId + isActive) agreed by an ACTIVE
+    // orgMember row. Membership rows are part of the fixture.
+    orgMember: {
+      findFirst: vi.fn(), findMany: vi.fn(),
+      create: vi.fn(), update: vi.fn(), delete: vi.fn(), count: vi.fn(),
+    },
     lead: {
       findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(),
       create: vi.fn(), update: vi.fn(), delete: vi.fn(), count: vi.fn(),
@@ -152,10 +159,24 @@ beforeEach(() => {
   withAuthMock.mockImplementation(async (_req: unknown, handler: (u: unknown) => Promise<Response>) =>
     handler(mockUser.value)
   );
+  // getActiveWorkspaceIdForUser: db.user.findUnique({ select: { orgId, isActive } })
+  // — the user record itself must be active and carry the org pointer.
   mockDb.user.findUnique.mockImplementation(({ where }: { where: { id: string } }) => {
     const u = usersById.get(where.id);
-    return u ? { id: u.id, orgId: u.orgId } : null;
+    return u ? { orgId: u.orgId, isActive: true } : null;
   });
+  // getActiveWorkspaceIdForUser: db.orgMember.findFirst({ status: 'active' })
+  // — an active membership row that agrees with the user's own org pointer
+  // grants workspace scope; suspended/removed memberships return null.
+  mockDb.orgMember.findFirst.mockImplementation(
+    ({ where }: { where: { userId: string; orgId: string; status?: string } }) => {
+      const u = usersById.get(where.userId);
+      if (u && u.orgId && u.orgId === where.orgId && where.status === 'active') {
+        return { orgId: u.orgId };
+      }
+      return null;
+    }
+  );
   mockDb.lead.count.mockImplementation(({ where }: { where: Record<string, unknown> }) => applyWhere(where).length);
   mockDb.lead.findMany.mockImplementation(({ where, skip, take }: { where: Record<string, unknown>; skip: number; take: number }) =>
     applyWhere(where).slice(skip, skip + take)

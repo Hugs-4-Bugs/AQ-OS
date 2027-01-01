@@ -95,8 +95,11 @@ vi.mock('z-ai-web-dev-sdk', () => ({
   },
 }));
 vi.mock('@/lib/ai/ai-provider', () => ({
+  // Current model (AICompletionResult): the route checks `success`
+  // (the legacy `ok` field is kept for branch tolerance).
   executeAICompletion: vi.fn(async () => ({
     ok: true,
+    success: true,
     content: '# Mock proposal',
     creditsUsed: 0,
   })),
@@ -201,17 +204,28 @@ describe('deals/[id] PATCH — parent-lead ownership', () => {
 
   it('valid owner: deal update succeeds', async () => {
     mockDb.deal.findFirst.mockResolvedValue({
-      id: 'deal_1', status: 'draft', leadId: 'lead_1', lead: { id: 'lead_1', stage: 'contacted' },
+      id: 'deal_1', status: 'draft', leadId: 'lead_1',
+      // The route's include selects the parent lead's tenant fields for the
+      // in-memory canUserAccessLead re-check (defense in depth) — a solo
+      // owner must be modeled with lead.userId = caller and orgId null.
+      lead: { id: 'lead_1', stage: 'contacted', userId: OWNER, orgId: null },
     });
-    mockDb.deal.update.mockResolvedValue({ id: 'deal_1', status: 'draft', notes: 'x' });
+    // The mutation re-applies the parent-ownership predicate: a scoped
+    // deal.updateMany (not an unscoped update-by-id) must be used.
+    mockDb.deal.updateMany.mockResolvedValue({ count: 1 });
     const res = await PATCH_DEAL(
       req('PATCH', `http://localhost:3000/api/deals/deal_1`, { notes: 'x' }),
       ctx({ id: 'deal_1' })
     );
     expect(res.status).toBe(200);
-    expect(mockDb.deal.update).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: 'deal_1' } })
+    expect(mockDb.deal.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'deal_1', lead: { userId: OWNER } },
+        data: expect.objectContaining({ notes: 'x' }),
+      })
     );
+    // No unscoped write-by-id path may exist alongside the scoped one.
+    expect(mockDb.deal.update).not.toHaveBeenCalled();
   });
 });
 
@@ -320,6 +334,11 @@ describe('leads/[id]/deals — proposal child resources', () => {
       id: 'lead_1', userId: OWNER, orgId: null, stage: 'contacted', communications: [],
     });
     mockDb.deal.findMany.mockResolvedValue([]);
+    // NEW-01 duplicate prevention: the POST path first checks for an OPEN
+    // deal on the lead and returns 409 when one exists. Model a lead with
+    // NO open deal so creation legitimately proceeds to 201 (the
+    // deals/[id] fixture above leaks a findFirst value across tests).
+    mockDb.deal.findFirst.mockResolvedValue(null);
     const listRes = await GET_LEAD_DEALS(
       req('GET', 'http://localhost:3000/api/leads/lead_1/deals'),
       ctx({ id: 'lead_1' })
@@ -530,6 +549,12 @@ describe('workflows/webhook/[id] POST — signed trigger only', () => {
 // ═══════════════════════════════════════════════════════════════════
 describe('ai/rag/context GET — file contexts scoped to caller', () => {
   it('wrong user: contexts are fetched with the caller userId filter (foreign docs invisible)', async () => {
+    // getFileContext resolves the lead through the OWNER-SCOPED
+    // resolveLeadForExecution (id + userId + isActive + not deleted)
+    // BEFORE the caller-filtered findMany — model the caller's own lead.
+    mockDb.lead.findFirst.mockResolvedValue({
+      id: 'lead_1', userId: OWNER, orgId: null, isActive: true, deletedAt: null,
+    });
     mockDb.fileContext.findMany.mockResolvedValue([]);
     const res = await GET_RAG_CONTEXT(
       req('GET', 'http://localhost:3000/api/ai/rag/context?leadId=lead_1')
@@ -542,6 +567,9 @@ describe('ai/rag/context GET — file contexts scoped to caller', () => {
   });
 
   it('valid owner: own contexts listed', async () => {
+    mockDb.lead.findFirst.mockResolvedValue({
+      id: 'lead_1', userId: OWNER, orgId: null, isActive: true, deletedAt: null,
+    });
     mockDb.fileContext.findMany.mockResolvedValue([
       { id: 'fc_1', leadId: 'lead_1', userId: OWNER, fileName: 'notes.txt' },
     ]);

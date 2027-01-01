@@ -529,8 +529,18 @@ export class EmailSequenceEngine {
     if (!appUrl) {
       console.warn('[email-sequence-engine] NEXT_PUBLIC_APP_URL / APP_URL not set — tracking pixel URL will be empty. Configure env vars in production.');
     }
+    // FIX (W1-FIX 3c): the pixel used to point at the nonexistent
+    // /api/email/tracking/pixel/<id> path. The trackingPixelId generated
+    // above (and persisted on the OutreachMessage row created below as
+    // `trackingPixelId`) is consumed by the existing public pixel route
+    // GET /api/email/tracking/open/[id] → recordOpenEvent(), which
+    // records the EmailOpenEvent and flips the outreach message to
+    // 'opened'. (The /api/gmail/tracking/pixel/[messageId] route expects
+    // an HMAC tracking id over an outreachMessage id — a different
+    // scheme that this call site cannot produce before the message row
+    // exists, so it would silently record nothing.)
     const trackingPixelHtml = appUrl
-      ? `<img src="${appUrl}/api/email/tracking/pixel/${trackingPixelId}" width="1" height="1" alt="" style="display:none;" />`
+      ? `<img src="${appUrl}/api/email/tracking/open/${trackingPixelId}" width="1" height="1" alt="" style="display:none;" />`
       : `<!-- tracking pixel ${trackingPixelId} suppressed: APP_URL not set -->`;
     const htmlContent = processedContent.replace('</body>', `${trackingPixelHtml}</body>`).replace('</html>', '');
 
