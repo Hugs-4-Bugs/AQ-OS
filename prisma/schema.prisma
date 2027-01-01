@@ -5059,6 +5059,52 @@ model LeadStageHistory {
 // never double-counts.
 // ═══════════════════════════════════════════════════════════════════
 
+// ═══════════════════════════════════════════════════════════════════
+// Phase 2 (#151) — Workspace provider credential + budget control plane
+//
+// WorkspaceProviderCredential: workspace-level BYOK for NON-AI provider
+// integrations (apollo, millionverifier, hunter, companies_house, …).
+// The credential is AES-256-GCM encrypted; only the masked hint is ever
+// projected through read APIs. Unique per (orgId, provider).
+//
+// ProviderBudgetConfig: per-workspace provider enablement + monthly
+// request ceiling enforced by the central pre-call guard
+// (assertProviderCallAllowed). Null monthlyLimit = unlimited.
+// ═══════════════════════════════════════════════════════════════════
+
+model WorkspaceProviderCredential {
+  id                  String    @id @default(cuid())
+  orgId               String
+  provider            String // apollo | millionverifier | hunter | companies_house | …
+  encryptedCredential String // AES-256-GCM encrypted API key
+  credentialHint      String // masked prefix for display (never the value)
+  status              String    @default("active") // active | invalid
+  lastValidatedAt     DateTime?
+  lastValidationError String?
+  createdById         String
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@unique([orgId, provider])
+  @@index([orgId])
+  @@index([provider])
+  @@index([status])
+}
+
+model ProviderBudgetConfig {
+  id          String   @id @default(cuid())
+  orgId       String
+  provider    String
+  enabled     Boolean  @default(true) // workspace provider kill-switch
+  monthlyLimit Int?    // max counted provider operations per calendar month (null = unlimited)
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+
+  @@unique([orgId, provider])
+  @@index([orgId])
+  @@index([provider])
+}
+
 model ProviderUsageEvent {
   id          String   @id @default(cuid())
   requestId   String   @unique

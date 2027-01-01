@@ -32,6 +32,7 @@ import {
   ChevronDown,
   LifeBuoy,
   Webhook,
+  ShieldCheck,
   Plug,
   Gauge,
   CreditCard as CreditCardIcon,
@@ -63,6 +64,7 @@ const OnboardingTab = React.lazy(() => import('./onboarding-tab'));
 const LeadsTab = React.lazy(() => import('./leads-tab'));
 const CrmTab = React.lazy(() => import('./crm-tab'));
 const WebhooksTab = React.lazy(() => import('./webhooks-tab'));
+const ProviderConfigTab = React.lazy(() => import('./provider-config-tab'));
 const IntegrationsTab = React.lazy(() => import('./integrations-tab'));
 const AnalyticsMetricsTab = React.lazy(() => import('./analytics-metrics-tab'));
 const BillingTransparencyTab = React.lazy(() => import('./billing-transparency-tab'));
@@ -136,6 +138,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'competitors', label: 'Competitors', icon: Shield, shortLabel: 'Rivals' },
   { id: 'metrics', label: 'Metrics', icon: Gauge, shortLabel: 'Stats' },
   { id: 'webhooks', label: 'Webhooks', icon: Webhook, shortLabel: 'Hooks' },
+  { id: 'provider-config', label: 'Provider Config', icon: ShieldCheck, shortLabel: 'Providers' },
   { id: 'integrations', label: 'Integrations', icon: Plug, shortLabel: 'Integ' },
   { id: 'billing', label: 'Plans & Credits', icon: CreditCardIcon, shortLabel: 'Billing' },
   { id: 'settings', label: 'Settings', icon: Settings, shortLabel: 'Config' },
@@ -514,6 +517,7 @@ export default function DashboardLayout({
             case 'competitors': return <PlanGate requiredPlan="pro" featureName="Competitor Analysis" onUpgrade={() => setUpgradeModalOpen(true)}><CompetitorTab /></PlanGate>;
             case 'metrics': return <AnalyticsMetricsTab />;
             case 'webhooks': return <WebhooksTab />;
+            case 'provider-config': return <ProviderConfigTab />;
             case 'integrations': return <IntegrationsTab />;
             case 'billing': return <BillingTransparencyTab />;
             case 'notifications': return <NotificationsTab />;

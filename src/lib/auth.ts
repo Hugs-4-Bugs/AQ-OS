@@ -923,7 +923,17 @@ export async function logAuthEvent(params: {
       action: params.action,
       resource: params.resource || 'auth',
       resourceId: params.resourceId,
-      details: params.details ? JSON.parse(params.details) : undefined,
+      // `details` may arrive as a JSON string OR a plain message string
+      // (callers are inconsistent); a plain string must not crash the audit
+      // write with "Unexpected token" — log it verbatim instead.
+      details: (() => {
+        if (!params.details) return undefined;
+        try {
+          return JSON.parse(params.details);
+        } catch {
+          return { message: String(params.details).slice(0, 500) };
+        }
+      })(),
       ipAddress: params.ipAddress,
       userAgent: params.userAgent,
       severity: params.action === 'signin_failed' ? 'MEDIUM' : 'LOW',

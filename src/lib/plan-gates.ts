@@ -146,7 +146,7 @@ export async function withPlan(
     // ISSUE 8: Platform admins (super_admin, admin) bypass plan gates
     // entirely. They have permanent elite access.
     if (bypassEntitlementChecks(user.role)) {
-      return handler(user);
+      return await handler(user);
     }
 
     // Step 2: Check plan level (using EFFECTIVE plan — same logic the
@@ -169,7 +169,7 @@ export async function withPlan(
     }
 
     // Step 5: Plan check passed — call handler
-    return handler(user);
+    return await handler(user);
   } catch (error) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.statusCode });
@@ -206,7 +206,7 @@ export async function withFeature(
 
     // ISSUE 8: Platform admins bypass feature gates entirely.
     if (bypassEntitlementChecks(user.role)) {
-      return handler(user);
+      return await handler(user);
     }
 
     // Step 2: Check feature access (using EFFECTIVE plan)
@@ -231,7 +231,7 @@ export async function withFeature(
     }
 
     // Step 6: Feature check passed — call handler
-    return handler(user);
+    return await handler(user);
   } catch (error) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.statusCode });
@@ -270,7 +270,7 @@ export async function withCredits(
 
     // ISSUE 8: Platform admins bypass credit checks entirely.
     if (bypassEntitlementChecks(user.role)) {
-      return handler(user, {
+      return await handler(user, {
         sufficient: true,
         balance: Number.MAX_SAFE_INTEGER,
         required: 0,
@@ -285,7 +285,7 @@ export async function withCredits(
 
     // If the action has no credit cost, allow through
     if (cost === 0) {
-      return handler(user, {
+      return await handler(user, {
         sufficient: true,
         balance: 0,
         required: 0,
@@ -324,7 +324,7 @@ export async function withCredits(
     }
 
     // Step 6: Credits check passed — call handler with credit info
-    return handler(user, creditInfo);
+    return await handler(user, creditInfo);
   } catch (error) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.statusCode });
@@ -422,7 +422,7 @@ export async function withTeamAccess(
     }
 
     // Step 5: Team access check passed — call handler
-    return handler(user);
+    return await handler(user);
   } catch (error) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.statusCode });
@@ -492,7 +492,7 @@ export async function withBillingGate(
           : undefined,
         feature: options.feature as FeatureKey | undefined,
       };
-      return handler(user, ctx);
+      return await handler(user, ctx);
     }
 
     const userPlan = getEffectivePlan({ role: user.role, plan: user.plan });
@@ -586,7 +586,7 @@ export async function withBillingGate(
     }
 
     // Step 5: All checks passed — call handler with context
-    return handler(user, context);
+    return await handler(user, context);
   } catch (error) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.statusCode });

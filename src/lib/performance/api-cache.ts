@@ -100,7 +100,7 @@ export async function withApiCache(
 
   // Only cache GET requests
   if (request.method !== 'GET') {
-    return handler();
+    return await handler();
   }
 
   const cacheKey = generateCacheKey(request, varyByUser ? undefined : undefined, varyBy);

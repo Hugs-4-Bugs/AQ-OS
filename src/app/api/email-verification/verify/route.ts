@@ -11,7 +11,12 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { withAuth } from '@/lib/auth-middleware';
-import { verifyEmailAddress, normalizeEmail } from '@/lib/email/verification-service';
+import {
+  verifyEmailAddress,
+  normalizeEmail,
+  resolveVerificationAdapterForCaller,
+} from '@/lib/email/verification-service';
+import { assertProviderCallAllowed } from '@/lib/integrations/provider-credentials';
 
 export async function POST(request: NextRequest) {
   return withAuth(request, async (user) => {
@@ -21,13 +26,33 @@ export async function POST(request: NextRequest) {
       if (!email) {
         return NextResponse.json({ error: 'email is required' }, { status: 400 });
       }
+
+      // Phase 2 (#151): resolve the adapter through the central
+      // credential plane, and honor the workspace budget guard. A blocked
+      // provider call DEGRADES to local checks (syntax + MX) — no spend,
+      // honest unknown, never fabricated provider verdicts.
+      const adapter = await resolveVerificationAdapterForCaller(user.orgId);
+      let adapterForCall = adapter;
+      let budgetNotice: string | undefined;
+      if (adapter) {
+        const decision = await assertProviderCallAllowed({
+          provider: 'millionverifier',
+          orgId: user.orgId,
+        });
+        if (!decision.allowed) {
+          adapterForCall = null;
+          budgetNotice = decision.message;
+        }
+      }
+
       const result = await verifyEmailAddress({
         email,
         force: body.force === true,
         userId: user.id,
         orgId: user.orgId,
+        adapter: adapterForCall,
       });
-      return NextResponse.json({ result });
+      return NextResponse.json({ result, budgetNotice });
     } catch (error) {
       console.error('[API /email-verification/verify] Error:', error);
       return NextResponse.json({ error: 'Verification failed' }, { status: 500 });

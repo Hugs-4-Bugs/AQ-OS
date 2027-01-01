@@ -1,0 +1,32 @@
+
+[*] Redefined table `AgentEvent`
+
+[*] Redefined table `AutopilotRun`
+
+[*] Redefined table `CustomNiche`
+
+[*] Redefined table `DailyOutreachUsage`
+
+[*] Redefined table `ResearchSnapshot`
+
+[*] Redefined table `SensitiveActionConfirmation`
+
+[*] Redefined table `WebProperty`
+
+[*] Redefined table `WorkflowExecutionLead`
+
+[*] Changed the `AiUsageEvent` table
+  [*] Redefined index `AIUsageEvent_credentialSource_createdAt_idx`
+  [*] Redefined index `AIUsageEvent_action_idx`
+  [*] Redefined index `AIUsageEvent_provider_model_idx`
+  [*] Redefined index `AIUsageEvent_userId_createdAt_idx`
+  [*] Redefined index `AIUsageEvent_requestId_key`
+
+[*] Changed the `CreditsLedger` table
+  [+] Added unique index on columns (userId, idempotencyKey)
+
+[*] Changed the `ExecutionActivity` table
+  [-] Removed index on columns (leadId)
+
+[*] Changed the `WorkflowExecution` table
+  [+] Added unique index on columns (workflowId, idempotencyKey)

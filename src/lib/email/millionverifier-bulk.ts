@@ -201,13 +201,15 @@ export async function startBulkVerificationJob(params: {
   emails: string[];
   userId: string;
   orgId?: string | null;
+  /** Phase 2 (#151): centrally resolved credential (workspace BYOK first, then platform env). */
+  apiKeyOverride?: string | null;
 }): Promise<StartBulkJobResult> {
-  const apiKey = process.env.MILLIONVERIFIER_API_KEY;
+  const apiKey = params.apiKeyOverride ?? process.env.MILLIONVERIFIER_API_KEY;
   if (!apiKey || !apiKey.trim()) {
     return {
       ok: false,
       error:
-        'MillionVerifier is not connected. Add MILLIONVERIFIER_API_KEY (app.millionverifier.com → API) to enable bulk email verification.',
+        'MillionVerifier is not connected. Add a workspace MillionVerifier credential (or the platform MILLIONVERIFIER_API_KEY) to enable bulk email verification.',
     };
   }
 
@@ -369,7 +371,7 @@ export async function startBulkVerificationJob(params: {
  * to the calling user (or their workspace). When the provider reports
  * `finished`, reconciliation runs automatically (once).
  */
-export async function pollBulkVerificationJob(jobId: string, userId: string): Promise<BulkJobState> {
+export async function pollBulkVerificationJob(jobId: string, userId: string, apiKeyOverride?: string | null): Promise<BulkJobState> {
   const job = await db.emailVerificationBulkJob.findUnique({ where: { id: jobId } });
   if (!job) throw new Error('Bulk verification job not found.');
   if (job.userId !== userId) throw new Error('Bulk verification job not found.'); // tenant isolation — same answer, no existence leak
@@ -381,7 +383,7 @@ export async function pollBulkVerificationJob(jobId: string, userId: string): Pr
     return toJobState(job); // upload never succeeded — nothing to poll
   }
 
-  const apiKey = process.env.MILLIONVERIFIER_API_KEY;
+  const apiKey = apiKeyOverride ?? process.env.MILLIONVERIFIER_API_KEY;
   if (!apiKey || !apiKey.trim()) {
     const updated = await db.emailVerificationBulkJob.update({
       where: { id: job.id },
@@ -485,7 +487,7 @@ function firstNumber(payload: Record<string, unknown>, names: string[]): number 
  * email), and record per-status counts. Partial failures are recorded
  * in failedRowsJson — never silently dropped, never faked.
  */
-export async function reconcileBulkVerificationJob(jobId: string, userId: string): Promise<BulkJobState> {
+export async function reconcileBulkVerificationJob(jobId: string, userId: string, apiKeyOverride?: string | null): Promise<BulkJobState> {
   const job = await db.emailVerificationBulkJob.findUnique({ where: { id: jobId } });
   if (!job) throw new Error('Bulk verification job not found.');
   if (job.userId !== userId) throw new Error('Bulk verification job not found.');
@@ -495,7 +497,7 @@ export async function reconcileBulkVerificationJob(jobId: string, userId: string
   }
   if (!job.fileProviderId) throw new Error('Job has no provider file id.');
 
-  const apiKey = process.env.MILLIONVERIFIER_API_KEY;
+  const apiKey = apiKeyOverride ?? process.env.MILLIONVERIFIER_API_KEY;
   if (!apiKey || !apiKey.trim()) {
     const updated = await db.emailVerificationBulkJob.update({
       where: { id: job.id },
