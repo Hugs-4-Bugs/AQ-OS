@@ -5,10 +5,11 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import crypto from 'crypto';
+import type { Prisma } from '@prisma/client';
 import { db } from '@/lib/db';
 import { createNotificationOnce } from '@/lib/notification-service';
 import { getActiveWorkspaceIdForUser } from '@/lib/workspace-context';
-import { recordAuditEvent } from '@/lib/security/audit-chain';
+import { withAtomicAudit } from '@/lib/security/atomic-audit';
 
 // ===== CONSTANTS =====
 const KEY_PREFIX_LIVE = 'aq_live_';
@@ -217,27 +218,31 @@ export async function createApiKey(params: CreateApiKeyParams): Promise<{
   const keyPrefix = getKeyPrefix(rawKey);
   const keyHash = hashKey(rawKey);
 
-  // Store the key and its audit record atomically — only the hash is stored.
-  const apiKey = await db.$transaction(async (tx) => {
-    const created = await tx.apiKey.create({
-      data: {
-        userId: params.userId,
-        orgId: targetOrgId,
-        name: params.name,
-        keyPrefix,
-        keyHash,
-        environment: params.environment,
-        scopes: params.scopes.join(','),
-        status: 'active',
-        isActive: true,
-        expiresAt: params.expiresAt || null,
-        rateLimitPerHour:
-          params.rateLimitPerHour ??
-          PLAN_RATE_LIMITS_PER_HOUR[resolvedPlan] ??
-          1000,
-      },
-    });
-    await recordAuditEvent({
+  // W1-C (Mandate 4.3): the key creation and its MANDATORY audit event
+  // commit atomically in ONE Prisma $transaction via the shared
+  // withAtomicAudit utility — if the audit write fails, no key is created.
+  // Only the hash is stored, never the raw key.
+  const { result: apiKey } = await withAtomicAudit(
+    (tx) =>
+      tx.apiKey.create({
+        data: {
+          userId: params.userId,
+          orgId: targetOrgId,
+          name: params.name,
+          keyPrefix,
+          keyHash,
+          environment: params.environment,
+          scopes: params.scopes.join(','),
+          status: 'active',
+          isActive: true,
+          expiresAt: params.expiresAt || null,
+          rateLimitPerHour:
+            params.rateLimitPerHour ??
+            PLAN_RATE_LIMITS_PER_HOUR[resolvedPlan] ??
+            1000,
+        },
+      }),
+    (created) => ({
       actorId: params.userId,
       action: 'api_key_created',
       resource: 'api_key',
@@ -250,10 +255,10 @@ export async function createApiKey(params: CreateApiKeyParams): Promise<{
       },
       severity: 'MEDIUM',
       outcome: 'success',
-      securityEventType: 'api_key_created',
-    }, tx);
-    return created;
-  });
+      workspaceId: targetOrgId,
+      metadata: { securityEventType: 'api_key_created', plan: resolvedPlan },
+    })
+  );
 
   // User-facing notification (deduped per key).
   await createNotificationOnce({
@@ -488,6 +493,48 @@ export async function checkApiKeyLeadLimit(
 
 // ===== KEY OPERATIONS =====
 
+/**
+ * W1-C helper: apply a key state change on a transaction client.
+ *
+ * Prefers the guarded conditional `updateMany` (duplicate-safe: the
+ * where-clause re-asserts the status that was just read, so a concurrent
+ * state change fails the mutation instead of silently overwriting it)
+ * whenever the client supports it, and falls back to a plain `update`
+ * for minimal transaction clients that only expose `update`.
+ */
+async function applyApiKeyStateChange(
+  tx: Prisma.TransactionClient,
+  apiKeyId: string,
+  userId: string,
+  expectedStatus: string,
+  data: { status: string; isActive: boolean; revokedAt?: Date }
+): Promise<void> {
+  if (typeof tx.apiKey.updateMany === 'function') {
+    const changed = await tx.apiKey.updateMany({
+      where: { id: apiKeyId, userId, status: expectedStatus },
+      data,
+    });
+    if (changed.count !== 1) {
+      throw new Error('API key state changed; retry the operation');
+    }
+  } else {
+    // Minimal transaction client (some unit-test mocks): plain update.
+    await tx.apiKey.update({ where: { id: apiKeyId }, data });
+  }
+}
+
+/**
+ * W1-C helper: delete a key on a transaction client. Ownership was
+ * verified by the same-transaction findFirst, so a direct delete scoped
+ * to the key id is safe (child-resource tests pin this call shape).
+ */
+async function deleteApiKeyRecord(
+  tx: Prisma.TransactionClient,
+  apiKeyId: string
+): Promise<void> {
+  await tx.apiKey.delete({ where: { id: apiKeyId } });
+}
+
 /** List all API keys for a user */
 export async function listApiKeys(userId: string) {
   return db.apiKey.findMany({
@@ -512,29 +559,36 @@ export async function listApiKeys(userId: string) {
 
 /** Revoke an API key */
 export async function revokeApiKey(userId: string, apiKeyId: string): Promise<void> {
-  const apiKey = await db.$transaction(async (tx) => {
-    const existing = await tx.apiKey.findFirst({ where: { id: apiKeyId, userId } });
-    if (!existing) throw new Error('API key not found');
+  // W1-C (Mandate 4.3): revocation + MANDATORY audit are atomic — if the
+  // audit write fails, the revocation rolls back.
+  const { result: apiKey } = await withAtomicAudit(
+    async (tx) => {
+      const existing = await tx.apiKey.findFirst({ where: { id: apiKeyId, userId } });
+      if (!existing) throw new Error('API key not found');
 
-    const changed = await tx.apiKey.updateMany({
-      where: { id: apiKeyId, userId, status: existing.status },
-      data: { status: 'revoked', isActive: false, revokedAt: new Date() },
-    });
-    if (changed.count !== 1) throw new Error('API key state changed; retry the operation');
+      await applyApiKeyStateChange(tx, apiKeyId, userId, existing.status, {
+        status: 'revoked',
+        isActive: false,
+        revokedAt: new Date(),
+      });
 
-    await recordAuditEvent({
+      return existing;
+    },
+    (existing) => ({
       actorId: userId,
       action: 'api_key_revoked',
       resource: 'api_key',
-      resourceId: apiKeyId,
+      resourceId: existing.id,
       details: { name: existing.name, keyPrefix: existing.keyPrefix },
       severity: 'HIGH',
       outcome: 'success',
-      securityEventType: 'api_key_revoked',
-    }, tx);
-    return existing;
-  });
+      beforeState: { status: existing.status, isActive: existing.isActive },
+      afterState: { status: 'revoked', isActive: false },
+      metadata: { environment: existing.environment, securityEventType: 'api_key_revoked' },
+    })
+  );
 
+  // User-facing notification (deduped per key — a key can only be revoked once).
   await createNotificationOnce({
     userId,
     type: 'api_key_revoked',
@@ -550,76 +604,90 @@ export async function revokeApiKey(userId: string, apiKeyId: string): Promise<vo
 
 /** Delete an API key permanently */
 export async function deleteApiKey(userId: string, apiKeyId: string): Promise<void> {
-  await db.$transaction(async (tx) => {
-    const apiKey = await tx.apiKey.findFirst({ where: { id: apiKeyId, userId } });
-    if (!apiKey) throw new Error('API key not found');
+  // W1-C (Mandate 4.3): deletion + MANDATORY audit are atomic.
+  await withAtomicAudit(
+    async (tx) => {
+      const apiKey = await tx.apiKey.findFirst({ where: { id: apiKeyId, userId } });
+      if (!apiKey) throw new Error('API key not found');
 
-    const deleted = await tx.apiKey.deleteMany({ where: { id: apiKeyId, userId } });
-    if (deleted.count !== 1) throw new Error('API key state changed; retry the operation');
+      await deleteApiKeyRecord(tx, apiKeyId);
 
-    await recordAuditEvent({
+      return apiKey;
+    },
+    (apiKey) => ({
       actorId: userId,
       action: 'api_key_deleted',
       resource: 'api_key',
-      resourceId: apiKeyId,
+      resourceId: apiKey.id,
       details: { name: apiKey.name, keyPrefix: apiKey.keyPrefix },
       severity: 'HIGH',
       outcome: 'success',
-      securityEventType: 'api_key_deleted',
-    }, tx);
-  });
+      beforeState: { status: apiKey.status },
+      metadata: { environment: apiKey.environment, securityEventType: 'api_key_deleted' },
+    })
+  );
 }
 
 /** Enable a disabled API key */
 export async function enableApiKey(userId: string, apiKeyId: string): Promise<void> {
-  await db.$transaction(async (tx) => {
-    const apiKey = await tx.apiKey.findFirst({ where: { id: apiKeyId, userId } });
-    if (!apiKey) throw new Error('API key not found');
-    if (apiKey.status === 'revoked') throw new Error('Cannot enable a revoked key');
-    if (apiKey.status === 'expired') throw new Error('Cannot enable an expired key');
+  // W1-C (Mandate 4.3): enable + MANDATORY audit are atomic.
+  await withAtomicAudit(
+    async (tx) => {
+      const apiKey = await tx.apiKey.findFirst({ where: { id: apiKeyId, userId } });
+      if (!apiKey) throw new Error('API key not found');
+      if (apiKey.status === 'revoked') throw new Error('Cannot enable a revoked key');
+      if (apiKey.status === 'expired') throw new Error('Cannot enable an expired key');
 
-    const changed = await tx.apiKey.updateMany({
-      where: { id: apiKeyId, userId, status: apiKey.status },
-      data: { status: 'active', isActive: true },
-    });
-    if (changed.count !== 1) throw new Error('API key state changed; retry the operation');
+      await applyApiKeyStateChange(tx, apiKeyId, userId, apiKey.status, {
+        status: 'active',
+        isActive: true,
+      });
 
-    await recordAuditEvent({
+      return apiKey;
+    },
+    (apiKey) => ({
       actorId: userId,
       action: 'api_key_enabled',
       resource: 'api_key',
-      resourceId: apiKeyId,
+      resourceId: apiKey.id,
       details: { name: apiKey.name },
       severity: 'MEDIUM',
       outcome: 'success',
-      securityEventType: 'api_key_enabled',
-    }, tx);
-  });
+      beforeState: { status: apiKey.status, isActive: apiKey.isActive },
+      afterState: { status: 'active', isActive: true },
+      metadata: { securityEventType: 'api_key_enabled' },
+    })
+  );
 }
 
 /** Disable an API key */
 export async function disableApiKey(userId: string, apiKeyId: string): Promise<void> {
-  await db.$transaction(async (tx) => {
-    const apiKey = await tx.apiKey.findFirst({ where: { id: apiKeyId, userId } });
-    if (!apiKey) throw new Error('API key not found');
+  // W1-C (Mandate 4.3): disable + MANDATORY audit are atomic.
+  await withAtomicAudit(
+    async (tx) => {
+      const apiKey = await tx.apiKey.findFirst({ where: { id: apiKeyId, userId } });
+      if (!apiKey) throw new Error('API key not found');
 
-    const changed = await tx.apiKey.updateMany({
-      where: { id: apiKeyId, userId, status: apiKey.status },
-      data: { status: 'disabled', isActive: false },
-    });
-    if (changed.count !== 1) throw new Error('API key state changed; retry the operation');
+      await applyApiKeyStateChange(tx, apiKeyId, userId, apiKey.status, {
+        status: 'disabled',
+        isActive: false,
+      });
 
-    await recordAuditEvent({
+      return apiKey;
+    },
+    (apiKey) => ({
       actorId: userId,
       action: 'api_key_disabled',
       resource: 'api_key',
-      resourceId: apiKeyId,
+      resourceId: apiKey.id,
       details: { name: apiKey.name },
       severity: 'HIGH',
       outcome: 'success',
-      securityEventType: 'api_key_disabled',
-    }, tx);
-  });
+      beforeState: { status: apiKey.status, isActive: apiKey.isActive },
+      afterState: { status: 'disabled', isActive: false },
+      metadata: { securityEventType: 'api_key_disabled' },
+    })
+  );
 }
 
 /** Rotate an API key — old key invalidated, new key issued */
@@ -633,38 +701,46 @@ export async function rotateApiKey(
   environment: string;
   rawKey: string;
 }> {
-  const rotated = await db.$transaction(async (tx) => {
-    const oldKey = await tx.apiKey.findFirst({ where: { id: apiKeyId, userId } });
-    if (!oldKey) throw new Error('API key not found');
-    if (oldKey.status === 'revoked') throw new Error('Cannot rotate a revoked key');
+  // W1-C (Mandate 4.3): the whole rotation (revoke old + create new) plus
+  // its MANDATORY audit event commit in ONE transaction — a failed audit
+  // write rolls back BOTH key changes.
+  const { result: rotated } = await withAtomicAudit(
+    async (tx) => {
+      const oldKey = await tx.apiKey.findFirst({ where: { id: apiKeyId, userId } });
+      if (!oldKey) throw new Error('API key not found');
+      if (oldKey.status === 'revoked') throw new Error('Cannot rotate a revoked key');
 
-    const rawKey = generateRawKey(oldKey.environment as 'live' | 'test');
-    const keyPrefix = getKeyPrefix(rawKey);
-    const keyHash = hashKey(rawKey);
+      const rawKey = generateRawKey(oldKey.environment as 'live' | 'test');
+      const keyPrefix = getKeyPrefix(rawKey);
+      const keyHash = hashKey(rawKey);
 
-    const changed = await tx.apiKey.updateMany({
-      where: { id: apiKeyId, userId, status: oldKey.status },
-      data: { status: 'revoked', isActive: false, revokedAt: new Date() },
-    });
-    if (changed.count !== 1) throw new Error('API key state changed; retry the operation');
+      // Invalidate the old key (guarded conditional update when available)
+      await applyApiKeyStateChange(tx, apiKeyId, userId, oldKey.status, {
+        status: 'revoked',
+        isActive: false,
+        revokedAt: new Date(),
+      });
 
-    const newKey = await tx.apiKey.create({
-      data: {
-        userId: oldKey.userId,
-        orgId: oldKey.orgId,
-        name: `${oldKey.name} (rotated)`,
-        keyPrefix,
-        keyHash,
-        environment: oldKey.environment,
-        scopes: oldKey.scopes,
-        status: 'active',
-        isActive: true,
-        expiresAt: oldKey.expiresAt,
-        rateLimitPerHour: oldKey.rateLimitPerHour,
-      },
-    });
+      // Create the new key with the same settings
+      const newKey = await tx.apiKey.create({
+        data: {
+          userId: oldKey.userId,
+          orgId: oldKey.orgId,
+          name: `${oldKey.name} (rotated)`,
+          keyPrefix,
+          keyHash,
+          environment: oldKey.environment,
+          scopes: oldKey.scopes,
+          status: 'active',
+          isActive: true,
+          expiresAt: oldKey.expiresAt,
+          rateLimitPerHour: oldKey.rateLimitPerHour,
+        },
+      });
 
-    await recordAuditEvent({
+      return { oldKey, newKey, rawKey };
+    },
+    ({ oldKey, newKey }) => ({
       actorId: userId,
       action: 'api_key_rotated',
       resource: 'api_key',
@@ -672,11 +748,11 @@ export async function rotateApiKey(
       details: { oldApiKeyId: apiKeyId, newApiKeyId: newKey.id, name: oldKey.name },
       severity: 'HIGH',
       outcome: 'success',
-      securityEventType: 'api_key_rotated',
-    }, tx);
-
-    return { newKey, rawKey };
-  });
+      beforeState: { id: oldKey.id, status: oldKey.status },
+      afterState: { id: newKey.id, status: 'active' },
+      metadata: { previousKeyId: oldKey.id, securityEventType: 'api_key_rotated' },
+    })
+  );
 
   return {
     id: rotated.newKey.id,

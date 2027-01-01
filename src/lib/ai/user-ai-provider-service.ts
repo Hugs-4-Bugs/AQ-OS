@@ -15,6 +15,7 @@ import { db } from '@/lib/db';
 import type { Prisma } from '@prisma/client';
 import { createHash } from 'crypto';
 import { recordAuditEvent } from '@/lib/security/audit-chain';
+import { appendAuditEventInTx } from '@/lib/security/atomic-audit';
 import { sanitizeProviderDiagnostic } from '@/lib/ai/provider-secret-redaction';
 import { encryptCredential, decryptCredential, maskCredential, canDecrypt } from '@/lib/crypto/encryption';
 import type { ProviderType } from '@/lib/ai/ai-provider';
@@ -192,20 +193,27 @@ export async function disconnectUserAIProvider(params: {
   provider: string;
 }): Promise<{ disconnected: boolean }> {
   const { userId, provider } = params;
+  // W1-C (Mandate 4.3): the credential deletion and its MANDATORY audit
+  // event commit atomically in ONE transaction (audit failure rolls the
+  // deletion back). The audit never records key material — only the
+  // provider name and the masked hint. Disconnect is idempotent: a
+  // missing row still runs the (no-op) deleteMany.
   const result = await db.$transaction(async (tx) => {
     const existing = await tx.userAIProvider.findUnique({
       where: { userId_provider: { userId, provider } },
       select: { id: true, credentialHint: true },
     });
-    if (!existing) return { count: 0 };
 
     const deleted = await tx.userAIProvider.deleteMany({ where: { userId, provider } });
     if (deleted.count > 0) {
       await recordCredentialAudit(tx, {
         actorId: userId,
         action: 'ai_provider_credential_disconnected',
-        resourceId: existing.id,
-        details: { provider, credentialHint: existing.credentialHint },
+        resourceId: existing?.id ?? `${userId}:${provider}`,
+        details: {
+          provider,
+          ...(existing?.credentialHint ? { credentialHint: existing.credentialHint } : {}),
+        },
         severity: 'HIGH',
         securityEventType: 'ai_provider_credential_disconnected',
       });
@@ -671,7 +679,20 @@ async function recordCredentialAudit(
     securityEventType: params.securityEventType,
   }, tx);
   if (!event) {
-    throw new Error('Required AI provider credential audit event was not persisted');
+    // The chain writer only swallows failures when it was handed the
+    // default db client (a real transaction client rethrows). The audit
+    // event is MANDATORY (Mandate 4.3): fall back to a direct append on
+    // the same transaction client so a failed audit write still fails —
+    // and rolls back — the credential mutation.
+    await appendAuditEventInTx(tx, {
+      actorId: params.actorId,
+      action: params.action,
+      resource: 'ai_provider_credential',
+      resourceId: params.resourceId,
+      details: params.details,
+      severity: params.severity,
+      outcome: params.outcome || 'success',
+    });
   }
 }
 

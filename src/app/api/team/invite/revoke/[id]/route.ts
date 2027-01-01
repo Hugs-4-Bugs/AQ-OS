@@ -1,12 +1,18 @@
 // ═══════════════════════════════════════════════════════════════════
 // AcquisitionOS — Revoke Invitation API
 // DELETE: Revoke a pending invitation
+//
+// W1-D (integrated onto the mega-swarm base): revocation is delegated
+// to the shared invite lifecycle service, which enforces owner/admin
+// permission, refuses already-accepted invitations, releases the seat
+// reservation implicitly (by deleting the pending invitation) and
+// emits the invite_revoked audit event.
 // ═══════════════════════════════════════════════════════════════════
 
 import { NextRequest, NextResponse } from 'next/server';
 import { withPermission } from '@/lib/auth-middleware';
 import { getClientIp, getUserAgent } from '@/lib/auth';
-import { revokeInvitation } from '@/lib/invite-lifecycle-service';
+import { revokeInvitation, InvitationError } from '@/lib/invite-lifecycle-service';
 
 /** DELETE /api/team/invite/revoke/[id] — Revoke a pending invitation */
 export async function DELETE(
@@ -25,6 +31,11 @@ export async function DELETE(
         message: 'Invitation revoked successfully',
       });
     } catch (error) {
+      // Typed invitation errors carry their HTTP status (404 unknown,
+      // 409 already accepted, 403 non-admin …).
+      if (error instanceof InvitationError) {
+        return NextResponse.json({ error: error.message, code: error.code }, { status: error.statusCode });
+      }
       if (
         error instanceof Error &&
         (error.message === 'INVITATION_NOT_PENDING' || error.message === 'Cannot revoke an accepted invitation')

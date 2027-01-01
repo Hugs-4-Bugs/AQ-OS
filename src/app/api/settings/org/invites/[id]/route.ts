@@ -1,11 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser, logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
 import { db } from '@/lib/db';
-import { revokeInvitation, changeInviteRole, sendInviteEmail, acceptInvitation, type InviteRole } from '@/lib/invite-lifecycle-service';
+import { revokeInvitation, changeInviteRole, sendInviteEmail, acceptInvitation, InvitationError, type Invitation, type InviteRole } from '@/lib/invite-lifecycle-service';
 import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
 import { deletePendingWorkspaceInvitation } from '@/lib/workspace-invitation-transaction';
-import { toSafeWorkspaceInvitation } from '@/lib/workspace-invitation-presenter';
 import { recordAuditEvent } from '@/lib/security/audit-chain';
+
+// ═══════════════════════════════════════════════════════════════════
+// Safe projection for service-returned invitation objects (the
+// service already nulls the token; this keeps the response shape
+// identical to toSafeWorkspaceInvitation for raw rows).
+function toSafeServiceInvitation(invitation: Invitation) {
+  return {
+    id: invitation.id,
+    email: invitation.email,
+    role: invitation.role,
+    createdAt: invitation.createdAt,
+    expiresAt: invitation.expiresAt,
+  };
+}
 
 // ═══════════════════════════════════════════════════════════════════
 // GET /api/settings/org/invites/[id] — Get invitation details
@@ -123,11 +136,18 @@ export async function POST(
           return NextResponse.json({ error: 'Token is required for acceptance' }, { status: 400 });
         }
 
-        const invitation = await acceptInvitation(token, authUser.id, {
+        const result = await acceptInvitation(token, authUser.id, {
           ipAddress: getClientIp(request),
           userAgent: getUserAgent(request),
         });
-        return NextResponse.json({ invitation: toSafeWorkspaceInvitation(invitation), message: 'Invitation accepted successfully' });
+        // The bearer token NEVER appears in the response — the invitation
+        // has been consumed by its rightful recipient.
+        return NextResponse.json({
+          invitation: toSafeServiceInvitation(result.invitation),
+          organization: result.organization,
+          role: result.role,
+          message: 'Invitation accepted successfully',
+        });
       }
 
       case 'revoke': {
@@ -161,7 +181,10 @@ export async function POST(
             return NextResponse.json({ error: 'Not authorized' }, { status: 403 });
           }
           const result = await sendInviteEmail(id);
-          if (!result.sent) {
+          // `delivery` reports the provider outcome when a real delivery
+          // was attempted; `sent` marks the credential handoff.
+          const delivered = result.delivery ? result.delivery.sent : result.sent;
+          if (!delivered) {
             return NextResponse.json({ error: 'Invitation exists, but email delivery failed' }, { status: 502 });
           }
           await logAuthEvent({ userId: authUser.id, action: 'workspace_invitation_resent', details: JSON.stringify({ invitationId: id, orgId: invitation.orgId }), ipAddress: getClientIp(request), userAgent: getUserAgent(request), resource: 'org_invitation', resourceId: id });
@@ -185,7 +208,7 @@ export async function POST(
           ipAddress: getClientIp(request),
           userAgent: getUserAgent(request),
         });
-        return NextResponse.json({ invitation: toSafeWorkspaceInvitation(invitation), message: `Role changed to ${newRole}` });
+        return NextResponse.json({ invitation: toSafeServiceInvitation(invitation), message: `Role changed to ${newRole}` });
       }
 
       default:
@@ -195,6 +218,11 @@ export async function POST(
         );
     }
   } catch (error) {
+    // Typed invitation errors carry their HTTP status (409 duplicate,
+    // 403 email-mismatch/forbidden, 410 expired, 429 seat limit …).
+    if (error instanceof InvitationError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.statusCode });
+    }
     if (error instanceof Error && error.message === 'INVITATION_NOT_PENDING') {
       return NextResponse.json({ error: 'Invitation is no longer pending or has already been accepted' }, { status: 409 });
     }
@@ -278,6 +306,9 @@ export async function DELETE(
     });
     return NextResponse.json({ message: 'Invitation deleted successfully' });
   } catch (error) {
+    if (error instanceof InvitationError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.statusCode });
+    }
     if (error instanceof Error && error.message === 'INVITATION_NOT_PENDING') {
       return NextResponse.json({ error: 'Invitation is no longer pending or has already been accepted' }, { status: 409 });
     }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
+import { withAtomicAudit } from '@/lib/security/atomic-audit';
 
 export async function POST(request: NextRequest) {
   return withAuth(request, async (user) => {
@@ -42,16 +43,7 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      // Update subscription locally
-      await db.subscription.update({
-        where: { id: subscription.id },
-        data: {
-          cancelAtPeriodEnd: true,
-          // Keep status as active until period end
-        },
-      });
-
-      // Calculate refund estimate
+      // Calculate refund estimate (needed by the atomic audit event below)
       const lastPayment = await db.paymentOrder.findFirst({
         where: { userId: user.id, status: 'completed', plan: subscription.plan },
         orderBy: { createdAt: 'desc' },
@@ -63,20 +55,35 @@ export async function POST(request: NextRequest) {
         if (refundAmount < 100) refundAmount = 0; // Less than Rs 100, no refund
       }
 
-      // Log in audit
-      await db.auditLog.create({
-        data: {
-          userId: user.id,
+      // Update subscription locally — W1-C (Mandate 4.3): the cancellation
+      // and its MANDATORY billing audit event commit atomically.
+      await withAtomicAudit(
+        (tx) =>
+          tx.subscription.update({
+            where: { id: subscription.id },
+            data: {
+              cancelAtPeriodEnd: true,
+              // Keep status as active until period end
+            },
+          }),
+        () => ({
+          actorId: user.id,
           action: 'subscription_canceled',
-          details: JSON.stringify({
+          resource: 'billing',
+          resourceId: subscription.id,
+          details: {
             plan: subscription.plan,
             billingCycle: subscription.billingCycle,
             remainingFraction: Math.round(remainingFraction * 10000) / 100,
             refundEstimate: refundAmount,
             accessUntil: periodEnd.toISOString(),
-          }),
-        },
-      });
+          },
+          severity: 'HIGH',
+          outcome: 'success',
+          beforeState: { plan: subscription.plan, cancelAtPeriodEnd: false },
+          afterState: { plan: subscription.plan, cancelAtPeriodEnd: true },
+        })
+      );
 
       return NextResponse.json({
         message: 'Subscription canceled',
