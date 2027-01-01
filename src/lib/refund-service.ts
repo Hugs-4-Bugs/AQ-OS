@@ -451,35 +451,47 @@ export async function reverseCreditsOnRefund(
     }
 
     // Downgrade to free plan if this was a full refund
-    await db.user.update({
-      where: { id: userId },
-      data: {
-        plan: 'free',
-        credits: PLAN_CREDITS.free,
-        creditsMonthly: PLAN_CREDITS.free,
-        rolloverCredits: 0,
-      },
-    });
+    // W1-C (Mandate 4.3, restored after W3-B rebase): the plan downgrade
+    // (user + subscription) and its MANDATORY billing audit event commit
+    // atomically — audit write failure rolls back the downgrade.
+    await withAtomicAudit(
+      async (tx) => {
+        await tx.user.update({
+          where: { id: userId },
+          data: {
+            plan: 'free',
+            credits: PLAN_CREDITS.free,
+            creditsMonthly: PLAN_CREDITS.free,
+            rolloverCredits: 0,
+          },
+        });
 
-    // Also update the subscription
-    await db.subscription.updateMany({
-      where: { userId, status: 'active' },
-      data: {
-        plan: 'free',
-        status: 'canceled',
+        // Also update the subscription
+        await tx.subscription.updateMany({
+          where: { userId, status: 'active' },
+          data: {
+            plan: 'free',
+            status: 'canceled',
+          },
+        });
       },
-    });
-
-    await logBillingEvent({
-      userId,
-      action: 'payment_refunded',
-      details: `Credits reversed: ${creditsToDeduct} for ${plan} plan refund`,
-      metadata: {
-        creditsReversed: creditsToDeduct,
-        plan,
-        paymentOrderId,
-      },
-    });
+      () => ({
+        actorId: userId,
+        action: 'payment_refunded',
+        resource: 'billing',
+        resourceId: paymentOrderId,
+        details: {
+          description: `Credits reversed: ${creditsToDeduct} for ${plan} plan refund`,
+          creditsReversed: creditsToDeduct,
+          plan,
+          paymentOrderId,
+        },
+        severity: 'HIGH',
+        outcome: 'success',
+        beforeState: { plan },
+        afterState: { plan: 'free' },
+      })
+    );
 
     return { success: true, creditsReversed: creditsToDeduct };
   } catch (error) {
