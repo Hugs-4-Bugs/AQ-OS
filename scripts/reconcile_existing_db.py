@@ -75,6 +75,19 @@ def integrity(con) -> str:
     return con.execute("PRAGMA integrity_check").fetchone()[0]
 
 
+def foreign_key_violations(con):
+    """Return every SQLite foreign-key violation as JSON-safe diagnostics."""
+    return [
+        {
+            "table": row[0],
+            "rowid": row[1],
+            "parent": row[2],
+            "fkid": row[3],
+        }
+        for row in con.execute("PRAGMA foreign_key_check").fetchall()
+    ]
+
+
 def table_row_counts(con):
     tables = [r[0] for r in con.execute(
         "SELECT name FROM sqlite_master WHERE type='table' "
@@ -267,6 +280,17 @@ def main():
 
     if integrity(con) != "ok":
         print(json.dumps({"ok": False, "error": "integrity_check failed before reconcile"}))
+        con.close()
+        sys.exit(2)
+
+    preexisting_fk = foreign_key_violations(con)
+    if preexisting_fk:
+        print(json.dumps({
+            "ok": False,
+            "error": "foreign_key_check failed before reconcile",
+            "foreign_key_violations": preexisting_fk,
+        }, indent=2))
+        con.close()
         sys.exit(2)
 
     baseline = table_row_counts(con)
@@ -278,6 +302,8 @@ def main():
         "skipped_statements": 0,
         "executed_statements": 0,
         "fatal_errors": [],
+        "baseline_foreign_key_violations": len(preexisting_fk),
+        "foreign_key_violations": [],
         "baseline_tables": len(baseline),
         "baseline_total_rows": sum(v for v in baseline.values() if v >= 0),
     }
@@ -320,13 +346,28 @@ def main():
             if integrity(con) != "ok":
                 report["fatal_errors"].append("integrity_check failed AFTER reconcile")
         if not report["fatal_errors"]:
+            fk_violations = foreign_key_violations(con)
+            report["foreign_key_violations"] = fk_violations
+            if fk_violations:
+                report["fatal_errors"].append(
+                    f"FOREIGN KEY VIOLATIONS DETECTED: {len(fk_violations)}"
+                )
+        if not report["fatal_errors"]:
             after = table_row_counts(con)
             report["after_tables"] = len(after)
             report["after_total_rows"] = sum(v for v in after.values() if v >= 0)
-            lost = {t: {"before": before, "after": after[t]}
-                    for t, before in baseline.items()
-                    if t in after and after[t] < before}
+            missing_tables = sorted(set(baseline) - set(after))
+            lost = {
+                t: {"before": before, "after": after[t]}
+                for t, before in baseline.items()
+                if t in after and after[t] >= 0 and after[t] < before
+            }
+            report["missing_tables"] = missing_tables
             report["row_loss"] = lost
+            if missing_tables:
+                report["fatal_errors"].append(
+                    f"BASELINE TABLES MISSING: {missing_tables[:10]}"
+                )
             if lost:
                 report["fatal_errors"].append(f"ROW LOSS DETECTED: {list(lost)[:10]}")
     except Exception as e:  # noqa: BLE001
