@@ -231,3 +231,44 @@ describe('auth-middleware', () => {
     });
   });
 });
+
+// ═══════════════════════════════════════════════════════════════════
+// Regression: handler exceptions must become VALID JSON error envelopes
+// (not empty-body 500s that the frontend turns into
+//  "Unexpected end of JSON input"). Root-cause: withAuth previously did
+//  `return handler(user)` WITHOUT awaiting inside its try block, so a
+//  rejecting handler escaped the catch entirely.
+// ═══════════════════════════════════════════════════════════════════
+describe('withAuth JSON error envelope (empty-body regression)', () => {
+  it('returns a valid JSON 500 envelope when the handler throws', async () => {
+    const { withAuth } = await import('@/lib/auth-middleware');
+    mockGetAuthUser.mockResolvedValue({
+      id: 'u1', email: 'u@t.local', name: 'U', role: 'owner', plan: 'free', orgId: null,
+    });
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const request = new NextRequest('http://localhost/api/test');
+
+    const response = await withAuth(request, async () => {
+      throw new Error('P2021: table does not exist (simulated drift)');
+    });
+
+    expect(response.status).toBe(500);
+    const body = await response.json(); // must parse — this is the regression
+    expect(body).toEqual({ error: 'Internal server error', code: 'UNHANDLED_ROUTE_ERROR' });
+    errorSpy.mockRestore();
+  });
+
+  it('returns the handler response untouched on success', async () => {
+    const { withAuth } = await import('@/lib/auth-middleware');
+    mockGetAuthUser.mockResolvedValue({
+      id: 'u1', email: 'u@t.local', name: 'U', role: 'owner', plan: 'free', orgId: null,
+    });
+    const request = new NextRequest('http://localhost/api/test');
+
+    const response = await withAuth(request, async () =>
+      NextResponse.json({ ok: true })
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true });
+  });
+});

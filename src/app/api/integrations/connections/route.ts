@@ -23,10 +23,19 @@ export async function GET(request: NextRequest) {
       const connections = await listConnections({ userId: user.id, orgId });
       return NextResponse.json({ connections });
     } catch (error) {
-      return NextResponse.json(
-        { error: error instanceof Error ? error.message : 'Failed to list integration connections' },
-        { status: 500 }
+      // Never expose raw Prisma error text (it can contain absolute paths and
+      // internal query traces). Surface only the safe, useful part: the
+      // missing table/column name for schema-drift diagnostics.
+      let message = 'Failed to list integration connections';
+      const prismaMessage = error instanceof Error ? error.message : '';
+      const drift = prismaMessage.match(
+        /The (?:table|column) `([^`]+)` does not exist in the current database\./
       );
+      if (drift) {
+        message = `Database schema is missing the ${drift[1]} required by the integrations feature. Run the application database migration/reconciliation before retrying.`;
+      }
+      console.error('[api/integrations/connections] list error:', error);
+      return NextResponse.json({ error: message }, { status: 500 });
     }
   });
 }

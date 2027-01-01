@@ -255,7 +255,7 @@ def main():
         print(json.dumps({"ok": False, "error": f"database file not found: {db_path}"}))
         sys.exit(2)
 
-    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     mig_dir = os.path.join(root, "prisma", "migrations")
     migrations = load_migrations(mig_dir)
     if not migrations:
