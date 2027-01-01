@@ -129,13 +129,18 @@ function apiKeyOrError(): { apiKey: string } | { error: AdapterError } {
  * NEVER include actual email addresses (only provider hints), and this
  * adapter never invents them.
  */
-export async function searchApolloPeople(params: ApolloPeopleSearchParams): Promise<{
+export async function searchApolloPeople(params: ApolloPeopleSearchParams & {
+  /** Central provider-credential resolver override (workspace BYOK). */
+  apiKeyOverride?: string | null;
+}): Promise<{
   people: ApolloPeoplePerson[];
   totalEntries: number | null;
   pagesFetched: number;
   error?: AdapterError;
 }> {
-  const key = apiKeyOrError();
+  const key = params.apiKeyOverride
+    ? { apiKey: params.apiKeyOverride }
+    : apiKeyOrError();
   if ('error' in key) return { people: [], totalEntries: null, pagesFetched: 0, error: key.error };
   const apiKey = key.apiKey;
 
@@ -273,9 +278,10 @@ export function apolloPeopleToDiscoveredLeads(people: ApolloPeoplePerson[], nich
  */
 export async function enrichApolloOrganization(
   domain: string,
-  usage?: { userId?: string | null; orgId?: string | null }
+  usage?: { userId?: string | null; orgId?: string | null },
+  apiKeyOverride?: string | null
 ): Promise<{ organization: ApolloEnrichedOrganization | null; error?: AdapterError }> {
-  const key = apiKeyOrError();
+  const key = apiKeyOverride ? { apiKey: apiKeyOverride } : apiKeyOrError();
   if ('error' in key) return { organization: null, error: key.error };
   const apiKey = key.apiKey;
 
@@ -365,8 +371,8 @@ export interface ApolloKeyValidation {
  * /api/v1/users/api_profile endpoint. Only called from the explicit
  * "Test connection" action in Settings — never as a background probe.
  */
-export async function validateApolloApiKey(): Promise<ApolloKeyValidation> {
-  const key = apiKeyOrError();
+export async function validateApolloApiKey(apiKeyOverride?: string | null): Promise<ApolloKeyValidation> {
+  const key = apiKeyOverride ? { apiKey: apiKeyOverride } : apiKeyOrError();
   if ('error' in key) {
     return { valid: false, accountEmail: null, accountName: null, plan: null, message: key.error.message };
   }

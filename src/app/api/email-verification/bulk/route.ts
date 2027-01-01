@@ -15,6 +15,10 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { withAuth } from '@/lib/auth-middleware';
 import { startBulkVerificationJob, listBulkVerificationJobs, MAX_BULK_EMAILS_PER_JOB } from '@/lib/email/millionverifier-bulk';
+import {
+  resolveProviderCredential,
+  assertProviderCallAllowed,
+} from '@/lib/integrations/provider-credentials';
 
 export async function POST(request: NextRequest) {
   return withAuth(request, async (user) => {
@@ -30,10 +34,31 @@ export async function POST(request: NextRequest) {
           { status: 400 }
         );
       }
+      // Phase 2 (#151): resolve the credential centrally (workspace BYOK
+      // first, then platform env) and enforce the workspace budget guard
+      // BEFORE the paid bulk upload.
+      const resolved = await resolveProviderCredential({
+        provider: 'millionverifier',
+        orgId: user.orgId,
+      });
+      if (!resolved.apiKey) {
+        return NextResponse.json(
+          { error: 'MillionVerifier is not connected. Save a workspace MillionVerifier credential (or configure the platform key) first.' },
+          { status: 400 }
+        );
+      }
+      const decision = await assertProviderCallAllowed({
+        provider: 'millionverifier',
+        orgId: user.orgId,
+      });
+      if (!decision.allowed) {
+        return NextResponse.json({ error: decision.message, code: decision.reason }, { status: 409 });
+      }
       const result = await startBulkVerificationJob({
         emails: emails.map((e) => String(e)),
         userId: user.id,
         orgId: user.orgId,
+        apiKeyOverride: resolved.apiKey,
       });
       if (!result.ok) {
         return NextResponse.json(

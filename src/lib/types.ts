@@ -372,6 +372,7 @@ export type TabId =
   | "objects"
   | "webhooks"
   | "integrations"
+  | "provider-config"
   | "metrics"
   | "billing"
   | "pipeline"

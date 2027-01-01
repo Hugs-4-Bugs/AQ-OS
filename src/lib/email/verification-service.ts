@@ -251,7 +251,12 @@ class MillionVerifierAdapter implements EmailVerificationProviderAdapter {
 }
 
 /** Resolve the configured adapter from environment. Fails safe: any
- *  configuration problem yields no adapter (local checks only). */
+ *  configuration problem yields no adapter (local checks only).
+ *
+ *  Phase 2 (#151): callers that know the caller's workspace should use
+ *  resolveVerificationAdapterForCaller() instead — it routes the key
+ *  through the central provider-credential control plane (workspace
+ *  BYOK first, then the platform env credential). */
 export function resolveVerificationProvider(): EmailVerificationProviderAdapter | null {
   const provider = (process.env.EMAIL_VERIFICATION_PROVIDER || 'none').trim().toLowerCase();
   if (provider === 'none' || provider === '') return null;
@@ -261,6 +266,25 @@ export function resolveVerificationProvider(): EmailVerificationProviderAdapter 
     return new MillionVerifierAdapter(key);
   }
   return null;
+}
+
+/**
+ * Central Phase 2 resolution (#151): resolve the verification adapter
+ * through the workspace credential control plane. Workspace BYOK
+ * (WorkspaceProviderCredential) takes precedence; an INVALID saved
+ * workspace credential fails CLOSED (no platform fallback); with no
+ * workspace row the platform env credential applies as before.
+ * Async — routes call this and pass the result via `adapter`.
+ */
+export async function resolveVerificationAdapterForCaller(
+  orgId?: string | null,
+): Promise<EmailVerificationProviderAdapter | null> {
+  const provider = (process.env.EMAIL_VERIFICATION_PROVIDER || 'none').trim().toLowerCase();
+  if (provider !== 'millionverifier') return resolveVerificationProvider();
+  const { resolveProviderCredential } = await import('@/lib/integrations/provider-credentials');
+  const resolved = await resolveProviderCredential({ provider: 'millionverifier', orgId });
+  if (!resolved.apiKey) return null;
+  return new MillionVerifierAdapter(resolved.apiKey);
 }
 
 // ── MX check ────────────────────────────────────────────────────────

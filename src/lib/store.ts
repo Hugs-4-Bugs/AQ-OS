@@ -180,6 +180,7 @@ export function tabToPath(tab: TabId): string {
     objects: '/business-ai/objects',
     webhooks: '/business-ai/webhooks',
     integrations: '/business-ai/integrations',
+    'provider-config': '/business-ai/provider-config',
     metrics: '/business-ai/metrics',
     billing: '/business-ai/billing',
     pipeline: '/business-ai/pipeline',
