@@ -14,18 +14,24 @@
 //     (SOCIAL_PUBLISHING_BLOCKER), execution sets status 'refused'
 //     with the blocker as the refusalReason and an honest outcome
 //     JSON { executed:false, apiAccessAvailable:false, handoffPath }.
-//     executedAt stays null. A fake 'executed' is NEVER produced. If
-//     a real platform integration ever lands, this function is the
-//     one place that must change.
+//     executedAt stays null. A fake 'executed' is NEVER produced.
+//     [W4-A] When the authorized provider path IS available (a
+//     'connected' connection + configured provider app + stored OAuth
+//     token), the REAL publisher runs here (LinkedIn Posts API /
+//     Instagram Content Publishing API), a MessageDelivery row tracks
+//     the delivery status, bounded retries cover transient failures,
+//     duplicate execution per (draft, connection, actionType) is
+//     refused, and every attempt is audited.
+//     Live provider use is an EXTERNAL DEPENDENCY (app approval);
+//     tests drive the boundary fully mocked.
 //
 // ACTION_AUDIT NOTE: every external action attempt is fully audited
 // (social_external_action_requested/approved/refused). The
-// social_external_action_executed audit action NEVER fires today —
-// execution always refuses honestly (see executeExternalAction); it
-// exists in the vocabulary for the day a real platform integration
-// lands. The draft library (social-draft-service.ts,
-// markSocialDraftHandedOff) remains the supported workflow —
-// approval + manual hand-off.
+// social_external_action_executed audit fires ONLY on the authorized
+// provider path (W4-A: configured provider + connected account +
+// stored OAuth token); otherwise execution refuses honestly and the
+// draft library (markSocialDraftHandedOff) remains the supported
+// workflow — draft approval + manual hand-off.
 //
 // Rate limiting: every request carrying a connectionId passes through
 // checkConnectionRateLimit (10 per connection per rolling hour).
@@ -44,6 +50,10 @@ import {
   type SocialResultCode,
   type SocialSessionUser,
 } from '@/lib/social/social-account-service';
+import { resolveProviderConfig } from '@/lib/social/publishing/provider-config';
+import { isTokenExpired, refreshProviderToken } from '@/lib/social/publishing/oauth';
+import { loadProviderToken, storeProviderToken } from '@/lib/social/publishing/token-store';
+import { dispatchPublish, type PublishResult } from '@/lib/social/publishing/publishers';
 
 // ── Vocabulary ──────────────────────────────────────────────────────
 
@@ -61,11 +71,41 @@ export type SocialExternalActionStatus = (typeof SOCIAL_EXTERNAL_ACTION_STATUSES
 
 /** Documented in the service header; asserted by tests. */
 export const ACTION_AUDIT_NOTE =
-  'Every external action attempt is fully audited (social_external_action_requested/approved/refused). The draft library (markSocialDraftHandedOff) remains the supported workflow: draft approval + manual hand-off.';
+  'Every external action attempt is fully audited (social_external_action_requested/approved/refused/executed/failed). The draft library (markSocialDraftHandedOff) remains the supported workflow for platforms without an authorized provider connection: draft approval + manual hand-off.';
 
 /** The honest hand-off instruction recorded on every refusal. */
 export const HANDOFF_PATH =
   'copy the approved draft via the Social Drafts tab and post it manually';
+
+/**
+ * [W4-A] Bounded publish retries: at most 3 attempts total for
+ * transient (retryable) provider failures — 429/5xx/network — with a
+ * small in-process backoff. Non-retryable failures fail fast.
+ */
+export const MAX_PUBLISH_ATTEMPTS = 3;
+const RETRY_DELAY_MS = process.env.NODE_ENV === 'test' ? 0 : 400;
+
+/** [W4-A] Pre-execution plan stored in SocialExternalAction.outcome. */
+export interface ActionPlan {
+  kind: 'plan';
+  /** ISO timestamp; the scheduler (runDueScheduledSocialActions) fires the action then. */
+  scheduledFor?: string;
+  /** Required for Instagram publishes (platform constraint). */
+  mediaUrl?: string;
+}
+
+export function parseActionPlan(rawOutcome: string | null | undefined): ActionPlan | null {
+  if (!rawOutcome) return null;
+  try {
+    const parsed = JSON.parse(rawOutcome) as Partial<ActionPlan>;
+    if (parsed && parsed.kind === 'plan' && typeof parsed === 'object') {
+      return parsed as ActionPlan;
+    }
+  } catch {
+    // Not a plan (e.g. an execution outcome record) — ignore.
+  }
+  return null;
+}
 
 const MAX_NOTES = 500;
 
@@ -176,6 +216,10 @@ export interface RequestExternalActionInput {
   draftId: string;
   actionType: string;
   notes?: string;
+  /** [W4-A] ISO timestamp — schedule the (already approved) execution. */
+  scheduledFor?: string;
+  /** [W4-A] Media URL required by Instagram publishing (platform constraint). */
+  mediaUrl?: string;
 }
 
 export async function requestExternalAction(
@@ -212,6 +256,42 @@ export async function requestExternalAction(
     }
     notes = trimmed.length > 0 ? trimmed : null;
   }
+
+  // [W4-A] Scheduled publishing + Instagram media — plan validation.
+  const plan: ActionPlan = { kind: 'plan' };
+  if (input.scheduledFor !== undefined && input.scheduledFor !== null) {
+    const ts = Date.parse(String(input.scheduledFor));
+    if (Number.isNaN(ts)) {
+      return {
+        ok: false,
+        error: 'scheduledFor must be an ISO timestamp.',
+        code: 'validation',
+      };
+    }
+    if (ts <= Date.now()) {
+      return {
+        ok: false,
+        error: 'scheduledFor must be in the future — use the draft library for immediate hand-off or approve + execute directly.',
+        code: 'validation',
+      };
+    }
+    plan.scheduledFor = new Date(ts).toISOString();
+  }
+  if (input.mediaUrl !== undefined && input.mediaUrl !== null) {
+    const mediaUrl = String(input.mediaUrl);
+    if (!/^https?:\/\/.+/.test(mediaUrl)) {
+      return {
+        ok: false,
+        error: 'mediaUrl must be an http(s) URL (Instagram publishing requires hosted media).',
+        code: 'validation',
+      };
+    }
+    if (mediaUrl.length > 2048) {
+      return { ok: false, error: 'mediaUrl must be at most 2048 characters.', code: 'validation' };
+    }
+    plan.mediaUrl = mediaUrl;
+  }
+  const hasPlan = Boolean(plan.scheduledFor || plan.mediaUrl);
 
   // The draft must be HUMAN-APPROVED and in scope. Org scope shares
   // drafts across the workspace (orgId match); personal scope is the
@@ -287,6 +367,7 @@ export async function requestExternalAction(
       actionType: input.actionType,
       status: 'pending_approval',
       requestedBy: actor.actorId,
+      ...(hasPlan ? { outcome: JSON.stringify(plan) } : {}),
     },
   });
 
@@ -363,7 +444,68 @@ export async function approveExternalAction(
   return { ok: true, action: updated as Record<string, unknown> };
 }
 
-// ── Execution — THE HONEST REFUSAL (single choke point) ─────────────
+// ── Execution — THE GOVERNED CHOKE POINT ────────────────────────────
+//
+// Three outcomes, in order of availability:
+//   1. AUTHORIZED PROVIDER PATH (W4-A): connection 'connected' +
+//      provider app configured + stored OAuth token → the REAL
+//      publisher runs (bounded retries, MessageDelivery tracking,
+//      duplicate prevention, audit). Status 'executed' or 'failed'.
+//   2. GOVERNED CAPABILITY REFUSAL: the action type has no public
+//      provider API (partner-only messaging/follow programs, or
+//      Instagram text-only without media) → status 'refused' with the
+//      precise program blocker — never a fake.
+//   3. THE HONEST REFUSAL: no connection / provider app not
+//      configured → status 'refused' with SOCIAL_PUBLISHING_BLOCKER
+//      (the pre-W4-A behavior, unchanged).
+
+/** Best-effort MessageDelivery bookkeeping — never blocks execution. */
+async function recordDelivery(params: {
+  userId: string;
+  leadId: string | null;
+  channel: string;
+  provider: string;
+  result: PublishResult;
+  content: string;
+  recipientId: string | null;
+  actionId: string;
+  draftId: string | null;
+  attempts: number;
+}): Promise<string | null> {
+  try {
+    const sent = params.result.status === 'sent';
+    const failed = params.result.status === 'failed';
+    const created = await db.messageDelivery.create({
+      data: {
+        userId: params.userId,
+        conversationId: null,
+        leadId: params.leadId,
+        channel: params.channel,
+        provider: params.provider,
+        providerMessageId: params.result.providerMessageId,
+        direction: 'outbound',
+        status: sent ? 'sent' : params.result.status === 'refused' ? 'provider_blocked' : 'failed',
+        content: params.content,
+        recipientId: params.recipientId,
+        metadata: JSON.stringify({
+          actionId: params.actionId,
+          draftId: params.draftId,
+          attempts: params.attempts,
+        }),
+        errorMessage: sent ? null : params.result.detail,
+        errorCategory: params.result.errorCategory,
+        retryCount: Math.max(0, params.attempts - 1),
+        maxRetries: MAX_PUBLISH_ATTEMPTS - 1,
+        sentAt: sent ? new Date() : null,
+        failedAt: failed ? new Date() : null,
+      },
+    });
+    return (created as { id: string }).id ?? null;
+  } catch {
+    // Delivery bookkeeping must never break the governed execution.
+    return null;
+  }
+}
 
 export async function executeExternalAction(
   input: ActionIdInput
@@ -389,38 +531,480 @@ export async function executeExternalAction(
     };
   }
 
-  // THE HONEST REFUSAL. No platform API access exists, so execution is
-  // refused — never faked. status 'refused', refusalReason = the
-  // blocker, outcome records the manual hand-off path, and executedAt
-  // STAYS NULL. If a real platform integration ever lands, this is
-  // the single choke point that must change.
+  // [W4-A] Scheduled actions fire at their scheduled time — manual
+  // execution before that is refused (the schedule IS the approval).
+  const plan = parseActionPlan(action.outcome);
+  if (plan?.scheduledFor && Date.parse(plan.scheduledFor) > Date.now()) {
+    return {
+      ok: false,
+      error: `This action is scheduled for ${plan.scheduledFor} — the social-publisher scheduler executes it then; manual execution before the scheduled time is refused.`,
+      code: 'conflict',
+    };
+  }
+
+  // [W4-A] DUPLICATE PREVENTION: the same draft must never be
+  // published twice through the same connection for the same action
+  // type. An already-executed twin → conflict, no provider call.
+  if (action.draftId && action.connectionId) {
+    const twin = await db.socialExternalAction.findFirst({
+      where: {
+        draftId: action.draftId,
+        connectionId: action.connectionId,
+        actionType: action.actionType,
+        status: 'executed',
+      },
+      select: { id: true },
+    });
+    if (twin && twin.id !== action.id) {
+      return {
+        ok: false,
+        error: 'Duplicate prevention: this draft was already executed on this connection for this action type — request a new draft for another post.',
+        code: 'conflict',
+      };
+    }
+  }
+
+  // THE HONEST REFUSAL (no connection — the draft-only path).
+  if (!action.connectionId) {
+    const updated = await db.socialExternalAction.update({
+      where: { id: action.id },
+      data: {
+        status: 'refused',
+        refusalReason: SOCIAL_PUBLISHING_BLOCKER,
+        outcome: JSON.stringify({
+          executed: false,
+          apiAccessAvailable: false,
+          handoffPath: HANDOFF_PATH,
+        }),
+      },
+    });
+
+    await writeAudit({
+      userId: actor.actorId,
+      action: 'social_external_action_refused',
+      resource: 'social_external_action',
+      resourceId: action.id,
+      details: {
+        actionType: action.actionType,
+        draftId: action.draftId,
+        reason: 'no platform API access exists (SOCIAL_PUBLISHING_BLOCKER)',
+        handoffPath: HANDOFF_PATH,
+      },
+    });
+
+    return { ok: true, action: updated as Record<string, unknown> };
+  }
+
+  // [W4-A] The authorized provider path begins: load the connection.
+  const connection = await db.socialAccountConnection.findFirst({
+    where: {
+      id: action.connectionId,
+      userId: actor.scope.userId,
+      orgId: actor.scope.orgId,
+    },
+  });
+  if (!connection) {
+    return { ok: false, error: 'Social account connection not found.', code: 'not_found' };
+  }
+  if (connection.status !== 'connected') {
+    const updated = await db.socialExternalAction.update({
+      where: { id: action.id },
+      data: {
+        status: 'refused',
+        refusalReason: `The connection is ${connection.status} — only a connected, authorized account can execute external actions.`,
+        outcome: JSON.stringify({
+          executed: false,
+          apiAccessAvailable: false,
+          handoffPath: HANDOFF_PATH,
+        }),
+      },
+    });
+    await writeAudit({
+      userId: actor.actorId,
+      action: 'social_external_action_refused',
+      resource: 'social_external_action',
+      resourceId: action.id,
+      details: {
+        actionType: action.actionType,
+        draftId: action.draftId,
+        reason: `connection status ${connection.status}`,
+      },
+    });
+    return { ok: true, action: updated as Record<string, unknown> };
+  }
+
+  const availability = resolveProviderConfig(connection.platform);
+  if (!availability.configured) {
+    // Provider app not configured — the pre-W4-A honest refusal.
+    const updated = await db.socialExternalAction.update({
+      where: { id: action.id },
+      data: {
+        status: 'refused',
+        refusalReason: availability.blocker ?? SOCIAL_PUBLISHING_BLOCKER,
+        outcome: JSON.stringify({
+          executed: false,
+          apiAccessAvailable: false,
+          handoffPath: HANDOFF_PATH,
+        }),
+      },
+    });
+    await writeAudit({
+      userId: actor.actorId,
+      action: 'social_external_action_refused',
+      resource: 'social_external_action',
+      resourceId: action.id,
+      details: {
+        actionType: action.actionType,
+        draftId: action.draftId,
+        reason: 'provider app not configured (external dependency)',
+      },
+    });
+    return { ok: true, action: updated as Record<string, unknown> };
+  }
+
+  // Load the encrypted OAuth bundle; refresh when expired.
+  let bundle = await loadProviderToken({
+    userId: actor.scope.userId,
+    orgId: actor.scope.orgId,
+    platform: connection.platform,
+  });
+  if (!bundle) {
+    const updated = await db.socialExternalAction.update({
+      where: { id: action.id },
+      data: {
+        status: 'failed',
+        outcome: JSON.stringify({
+          executed: false,
+          apiAccessAvailable: true,
+          error: 'No stored provider token for the connection — reauthorize via the OAuth flow.',
+          errorCategory: 'auth_failure',
+        }),
+      },
+    });
+    await writeAudit({
+      userId: actor.actorId,
+      action: 'social_external_action_failed',
+      resource: 'social_external_action',
+      resourceId: action.id,
+      details: { actionType: action.actionType, error: 'missing provider token' },
+    });
+    return { ok: true, action: updated as Record<string, unknown> };
+  }
+  if (isTokenExpired(bundle)) {
+    if (!bundle.refreshToken) {
+      const updated = await db.socialExternalAction.update({
+        where: { id: action.id },
+        data: {
+          status: 'failed',
+          outcome: JSON.stringify({
+            executed: false,
+            apiAccessAvailable: true,
+            error: 'Provider token expired and no refresh token is stored — reauthorize the connection.',
+            errorCategory: 'auth_failure',
+          }),
+        },
+      });
+      await writeAudit({
+        userId: actor.actorId,
+        action: 'social_external_action_failed',
+        resource: 'social_external_action',
+        resourceId: action.id,
+        details: { actionType: action.actionType, error: 'expired token without refresh token' },
+      });
+      return { ok: true, action: updated as Record<string, unknown> };
+    }
+    const refreshed = await refreshProviderToken({
+      platform: connection.platform,
+      refreshToken: bundle.refreshToken,
+    });
+    if (!refreshed.ok) {
+      const updated = await db.socialExternalAction.update({
+        where: { id: action.id },
+        data: {
+          status: 'failed',
+          outcome: JSON.stringify({
+            executed: false,
+            apiAccessAvailable: true,
+            error: `Token refresh failed: ${refreshed.error}`,
+            errorCategory: refreshed.errorCategory,
+          }),
+        },
+      });
+      await writeAudit({
+        userId: actor.actorId,
+        action: 'social_external_action_failed',
+        resource: 'social_external_action',
+        resourceId: action.id,
+        details: { actionType: action.actionType, error: 'token refresh failed' },
+      });
+      return { ok: true, action: updated as Record<string, unknown> };
+    }
+    bundle = {
+      ...refreshed.value,
+      providerSubjectId: bundle.providerSubjectId,
+      providerHandle: bundle.providerHandle,
+    };
+    try {
+      await storeProviderToken({
+        userId: actor.scope.userId,
+        orgId: actor.scope.orgId,
+        platform: connection.platform,
+        bundle,
+      });
+    } catch {
+      // Refresh already succeeded — best-effort persist of the rotated token.
+    }
+  }
+
+  // Load the draft content to publish.
+  if (!action.draftId) {
+    const updatedNoDraft = await db.socialExternalAction.update({
+      where: { id: action.id },
+      data: {
+        status: 'failed',
+        outcome: JSON.stringify({
+          executed: false,
+          apiAccessAvailable: true,
+          error: 'The action has no draft attached — nothing to publish.',
+          errorCategory: 'unknown',
+        }),
+      },
+    });
+    await writeAudit({
+      userId: actor.actorId,
+      action: 'social_external_action_failed',
+      resource: 'social_external_action',
+      resourceId: action.id,
+      details: { actionType: action.actionType, error: 'draft missing' },
+    });
+    return { ok: true, action: updatedNoDraft as Record<string, unknown> };
+  }
+  const draftWhere = actor.scope.orgId
+    ? { id: action.draftId, orgId: actor.scope.orgId }
+    : { id: action.draftId, userId: actor.scope.userId, orgId: null };
+  const draft = await db.socialDraft.findFirst({ where: draftWhere });
+  if (!draft) {
+    const updated = await db.socialExternalAction.update({
+      where: { id: action.id },
+      data: {
+        status: 'failed',
+        outcome: JSON.stringify({
+          executed: false,
+          apiAccessAvailable: true,
+          error: 'The draft no longer exists in this scope — nothing to publish.',
+          errorCategory: 'unknown',
+        }),
+      },
+    });
+    await writeAudit({
+      userId: actor.actorId,
+      action: 'social_external_action_failed',
+      resource: 'social_external_action',
+      resourceId: action.id,
+      details: { actionType: action.actionType, error: 'draft missing' },
+    });
+    return { ok: true, action: updated as Record<string, unknown> };
+  }
+
+  // Publish with bounded retries on transient failures.
+  let result: PublishResult = {
+    status: 'failed',
+    providerMessageId: null,
+    deliveryStatus: 'failed',
+    errorCategory: 'unknown',
+    retryable: false,
+    detail: 'Not attempted.',
+  };
+  let attempts = 0;
+  while (attempts < MAX_PUBLISH_ATTEMPTS) {
+    attempts += 1;
+    result = await dispatchPublish({
+      actionType: action.actionType,
+      platform: connection.platform,
+      bundle,
+      content: draft.content,
+      mediaUrl: plan?.mediaUrl ?? null,
+    });
+    if (result.status !== 'failed' || !result.retryable) break;
+    if (attempts < MAX_PUBLISH_ATTEMPTS && RETRY_DELAY_MS > 0) {
+      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS * attempts));
+    }
+  }
+
+  const deliveryId = await recordDelivery({
+    userId: actor.scope.userId,
+    leadId: draft.leadId ?? null,
+    channel: connection.platform,
+    provider: connection.platform,
+    result,
+    content: draft.content,
+    recipientId: bundle.providerSubjectId,
+    actionId: action.id,
+    draftId: action.draftId ?? null,
+    attempts,
+  });
+
+  if (result.status === 'sent') {
+    const updated = await db.socialExternalAction.update({
+      where: { id: action.id },
+      data: {
+        status: 'executed',
+        executedAt: new Date(),
+        outcome: JSON.stringify({
+          executed: true,
+          apiAccessAvailable: true,
+          providerMessageId: result.providerMessageId,
+          deliveryId,
+          deliveryStatus: 'sent',
+          attempts,
+          platform: connection.platform,
+        }),
+      },
+    });
+    await writeAudit({
+      userId: actor.actorId,
+      action: 'social_external_action_executed',
+      resource: 'social_external_action',
+      resourceId: action.id,
+      details: {
+        actionType: action.actionType,
+        draftId: action.draftId,
+        platform: connection.platform,
+        providerMessageId: result.providerMessageId,
+        deliveryId,
+        attempts,
+      },
+    });
+    return { ok: true, action: updated as Record<string, unknown> };
+  }
+
+  if (result.status === 'refused') {
+    // Governed capability refusal (partner-only program / platform
+    // constraint) — provider IS configured, so apiAccessAvailable is
+    // true and the precise program blocker is recorded.
+    const updated = await db.socialExternalAction.update({
+      where: { id: action.id },
+      data: {
+        status: 'refused',
+        refusalReason: result.detail,
+        outcome: JSON.stringify({
+          executed: false,
+          apiAccessAvailable: true,
+          refusal: result.detail,
+          handoffPath: HANDOFF_PATH,
+          deliveryId,
+          deliveryStatus: 'provider_blocked',
+        }),
+      },
+    });
+    await writeAudit({
+      userId: actor.actorId,
+      action: 'social_external_action_refused',
+      resource: 'social_external_action',
+      resourceId: action.id,
+      details: {
+        actionType: action.actionType,
+        draftId: action.draftId,
+        reason: result.detail,
+      },
+    });
+    return { ok: true, action: updated as Record<string, unknown> };
+  }
+
+  // Final failure (non-retryable, or retries exhausted).
   const updated = await db.socialExternalAction.update({
     where: { id: action.id },
     data: {
-      status: 'refused',
-      refusalReason: SOCIAL_PUBLISHING_BLOCKER,
+      status: 'failed',
       outcome: JSON.stringify({
         executed: false,
-        apiAccessAvailable: false,
-        handoffPath: HANDOFF_PATH,
+        apiAccessAvailable: true,
+        error: result.detail,
+        errorCategory: result.errorCategory,
+        attempts,
+        deliveryId,
+        deliveryStatus: 'failed',
       }),
     },
   });
-
   await writeAudit({
     userId: actor.actorId,
-    action: 'social_external_action_refused',
+    action: 'social_external_action_failed',
     resource: 'social_external_action',
     resourceId: action.id,
     details: {
       actionType: action.actionType,
       draftId: action.draftId,
-      reason: 'no platform API access exists (SOCIAL_PUBLISHING_BLOCKER)',
-      handoffPath: HANDOFF_PATH,
+      error: result.detail,
+      errorCategory: result.errorCategory,
+      attempts,
     },
   });
-
   return { ok: true, action: updated as Record<string, unknown> };
+}
+
+// ── Scheduled publishing runner (cron) ─────────────────────────────
+
+/**
+ * [W4-A] Execute APPROVED actions whose plan.scheduledFor is due.
+ * Called by POST /api/cron/social-publisher (CRON_SECRET protected).
+ * Manual execution of a not-yet-due action is refused (see above), so
+ * this runner is the only path that fires scheduled publishes.
+ */
+export async function runDueScheduledSocialActions(options?: {
+  limit?: number;
+}): Promise<{
+  processed: number;
+  results: Array<{ actionId: string; status: string }>;
+}> {
+  const limit = Math.min(Math.max(options?.limit ?? 25, 1), 100);
+  const candidates = await db.socialExternalAction.findMany({
+    where: {
+      status: 'approved',
+      outcome: { contains: '"kind":"plan"' },
+    },
+    orderBy: { createdAt: 'asc' },
+    take: limit * 2, // over-fetch; some candidates are not yet due
+  });
+  const now = Date.now();
+  const due: Array<{
+    row: { id: string; outcome: string | null; userId: string; orgId: string | null };
+    plan: ActionPlan;
+  }> = [];
+  for (const row of candidates as Array<{
+    id: string;
+    outcome: string | null;
+    userId: string;
+    orgId: string | null;
+  }>) {
+    const plan = parseActionPlan(row.outcome);
+    if (!plan || !plan.scheduledFor) continue;
+    if (Date.parse(plan.scheduledFor) > now) continue;
+    due.push({ row, plan });
+    if (due.length >= limit) break;
+  }
+
+  const results: Array<{ actionId: string; status: string }> = [];
+  for (const entry of due) {
+    try {
+      const outcome = await executeExternalAction({
+        user: { id: entry.row.userId, orgId: entry.row.orgId },
+        actionId: entry.row.id,
+      });
+      results.push({
+        actionId: entry.row.id,
+        status: outcome.ok
+          ? String((outcome.action as { status?: string }).status ?? 'unknown')
+          : `error:${outcome.code}`,
+      });
+    } catch (error) {
+      results.push({
+        actionId: entry.row.id,
+        status: `error:${error instanceof Error ? error.message : 'unknown'}`,
+      });
+    }
+  }
+  return { processed: results.length, results };
 }
 
 // ── Read paths (workspace members) ──────────────────────────────────

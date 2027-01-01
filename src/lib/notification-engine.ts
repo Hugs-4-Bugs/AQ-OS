@@ -78,7 +78,7 @@ export type NotificationType =
   | 'rate_limit_exceeded';
 
 /** Notification channels */
-export type NotificationChannel = 'in_app' | 'email' | 'telegram' | 'whatsapp';
+export type NotificationChannel = 'in_app' | 'email' | 'telegram' | 'whatsapp' | 'push';
 
 /** Notification category for grouping */
 export type NotificationCategory =
@@ -171,6 +171,7 @@ export interface TypePreference {
   email?: boolean;
   telegram?: boolean;
   whatsapp?: boolean;
+  push?: boolean;
 }
 
 /** Update data for preferences */
@@ -179,6 +180,7 @@ export interface PreferenceUpdates {
   emailEnabled?: boolean;
   telegramEnabled?: boolean;
   whatsappEnabled?: boolean;
+  pushEnabled?: boolean;
   dndStartTime?: string | null;
   dndEndTime?: string | null;
   dndTimezone?: string | null;
@@ -337,6 +339,8 @@ interface NotificationPreferencesRecord {
   emailEnabled: boolean;
   telegramEnabled: boolean;
   whatsappEnabled: boolean;
+  pushEnabled: boolean;
+  pushSubscriptions: string | null;
   dndStartTime: string | null;
   dndEndTime: string | null;
   dndTimezone: string | null;
@@ -363,6 +367,7 @@ export async function getUserPreferences(
         emailEnabled: true,
         telegramEnabled: false,
         whatsappEnabled: false,
+        pushEnabled: false,
       },
     });
   }
@@ -388,6 +393,7 @@ export async function isChannelEnabled(
     email: prefs.emailEnabled,
     telegram: prefs.telegramEnabled,
     whatsapp: prefs.whatsappEnabled,
+    push: prefs.pushEnabled ?? false,
   };
 
   if (!globalEnabled[channel]) {
@@ -418,6 +424,7 @@ export async function isChannelEnabled(
           email: 'email',
           telegram: 'telegram',
           whatsapp: 'whatsapp',
+          push: 'push',
         };
         const key = channelKey[channel];
         if (override[key] !== undefined) {
@@ -491,6 +498,7 @@ export async function updatePreferences(
   if (updates.emailEnabled !== undefined) data.emailEnabled = updates.emailEnabled;
   if (updates.telegramEnabled !== undefined) data.telegramEnabled = updates.telegramEnabled;
   if (updates.whatsappEnabled !== undefined) data.whatsappEnabled = updates.whatsappEnabled;
+  if (updates.pushEnabled !== undefined) data.pushEnabled = updates.pushEnabled;
 
   if (updates.dndStartTime !== undefined) {
     data.dndStartTime = updates.dndStartTime;
@@ -516,6 +524,7 @@ export async function updatePreferences(
       emailEnabled: updates.emailEnabled ?? true,
       telegramEnabled: updates.telegramEnabled ?? false,
       whatsappEnabled: updates.whatsappEnabled ?? false,
+      pushEnabled: updates.pushEnabled ?? false,
       dndStartTime: (updates.dndStartTime as string | null) ?? null,
       dndEndTime: (updates.dndEndTime as string | null) ?? null,
       dndTimezone: (updates.dndTimezone as string | null) ?? null,
@@ -803,6 +812,45 @@ export async function sendWhatsAppNotification(
 // ═══════════════════════════════════════════════════════════════════
 
 /**
+ * 6b. sendPushChannelNotification — Send notification via Web Push
+ *
+ * Fire-and-forget — never blocks the main thread. Delegates to the
+ * RFC 8291/8292-compliant push channel; skips honestly when VAPID
+ * keys are unconfigured or no subscriptions are registered.
+ */
+export async function sendPushChannelNotification(
+  userId: string,
+  notification: { title: string; message: string; type: string; actionUrl?: string | null }
+): Promise<void> {
+  try {
+    const { sendPushNotification } = await import('@/lib/notification-channels/push-channel');
+    const result = await sendPushNotification({
+      userId,
+      title: notification.title,
+      message: notification.message,
+      type: notification.type,
+      actionUrl: notification.actionUrl ?? undefined,
+    });
+    if (result.sent) {
+      await logAudit(userId, 'notification_sent', {
+        channel: 'push',
+        type: notification.type,
+        title: notification.title,
+      });
+    } else {
+      console.log(`[NotificationEngine] Push not delivered (${result.error ?? 'unknown reason'})`);
+    }
+  } catch (error) {
+    console.error('[NotificationEngine] Push notification failed:', error);
+    await logAudit(userId, 'notification_dispatch_failed', {
+      channel: 'push',
+      type: notification.type,
+      error: error instanceof Error ? error.message : 'Unknown error',
+    }).catch(() => {});
+  }
+}
+
+/**
  * 2. dispatchToChannels — Route notification to enabled channels
  *
  * Routes to:
@@ -810,6 +858,7 @@ export async function sendWhatsAppNotification(
  * - Email: call email service (if emailEnabled and not in DND)
  * - Telegram: call telegram service (if telegramEnabled and user has connected bot)
  * - WhatsApp: call whatsapp service (if whatsappEnabled and user has connected account)
+ * - Push: Web Push (RFC 8291/8292) if pushEnabled and subscriptions exist
  *
  * ALL channel dispatches are fire-and-forget (async, non-blocking).
  */
@@ -853,6 +902,7 @@ export async function dispatchToChannels(
             email: 'email',
             telegram: 'telegram',
             whatsapp: 'whatsapp',
+            push: 'push',
           };
           const key = channelKey[channel];
           if (override[key] !== undefined) {
@@ -870,6 +920,7 @@ export async function dispatchToChannels(
       email: preferences.emailEnabled,
       telegram: preferences.telegramEnabled,
       whatsapp: preferences.whatsappEnabled,
+      push: preferences.pushEnabled ?? false,
     };
     return globalEnabled[channel];
   };
@@ -895,6 +946,16 @@ export async function dispatchToChannels(
     channels.push('whatsapp');
     sendWhatsAppNotification(userId, notification).catch((err: unknown) => {
       console.error('[NotificationEngine] WhatsApp dispatch error:', err);
+    });
+  }
+
+  // Web Push dispatch (fire-and-forget) — [W4-A] the REAL push
+  // delivery path, wired into the engine dispatch (RFC 8291 payload
+  // encryption + RFC 8292 VAPID; see push-channel.ts).
+  if (typePrefEnabled('push')) {
+    channels.push('push');
+    sendPushChannelNotification(userId, notification).catch((err: unknown) => {
+      console.error('[NotificationEngine] Push dispatch error:', err);
     });
   }
 

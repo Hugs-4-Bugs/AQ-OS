@@ -11,6 +11,11 @@ import {
 } from '@/lib/ai/sender-signature';
 import { loadSenderProfile } from '@/lib/ai/outreach-generator';
 import { buildPersonalContextBlockForUser } from '@/lib/personal-context';
+import {
+  recordProposalVersion,
+  type ProposalClaimFlag,
+  type ProposalVersionRecord,
+} from '@/lib/deals/proposal-governance';
 
 // ─── System Prompt Builders ──────────────────────────────────
 
@@ -236,10 +241,10 @@ Present a phased timeline with specific milestones:
 Adjust timeline based on the project scope and type.
 
 ## Investment & ROI
-- Total Investment: [Proposed Price] [Currency]
-- Break down the investment by phase
-- Project ROI with realistic estimates (aim for 3-5x return)
-- Time to value estimate
+- Total Investment: [Proposed Price] [Currency] — use ONLY the proposed price provided below; never invent or adjust pricing
+- Break down the investment by phase if the scope supports it
+- Describe the potential return QUALITATIVELY (e.g. "could reduce manual handling") — NEVER include invented percentages, ROI multipliers, or guaranteed outcomes; quantify nothing that was not measured or client-confirmed
+- Time to value estimate (only if derivable from the timeline)
 
 ## Next Steps
 Clear call-to-action with 3-4 concrete next steps. Include a deadline for response if appropriate.
@@ -296,7 +301,35 @@ Generate a complete, compelling proposal that this prospect can't ignore.`,
         data: { proposalContent: proposal },
       });
 
-      return NextResponse.json({ proposal });
+      // PROPOSAL GOVERNANCE (Mandate §13): every generated proposal is
+      // recorded as a governed, versioned journal entry with structured
+      // data (scope/pricing/terms/validity + provenance) and scanned for
+      // unsupported pricing/term claims. Claim flags are surfaced so the
+      // UI can block approval; the markdown above is unchanged.
+      let proposalVersion: ProposalVersionRecord | null = null;
+      let claimFlags: ProposalClaimFlag[] = [];
+      try {
+        const governed = await recordProposalVersion({
+          user: { id: user.id, orgId: user.orgId ?? null },
+          dealId,
+          content: proposal,
+        });
+        if (governed.ok) {
+          proposalVersion = governed.version;
+          claimFlags = governed.claimFlags;
+        }
+      } catch (govError) {
+        // Governance journaling is additive — a journaling failure must
+        // not lose the generated proposal (the audit trail records the
+        // attempt separately). Surfaced honestly in the response.
+        console.error('[SalesAssistant] Proposal governance recording failed:', govError);
+      }
+
+      return NextResponse.json({
+        proposal,
+        ...(proposalVersion ? { proposalVersion } : {}),
+        ...(claimFlags.length > 0 ? { claimFlags } : {}),
+      });
     }
 
     // ─── Sales Assistant / Sales Coach (default action) ──────

@@ -11,7 +11,7 @@ All AcquisitionOS cron jobs are HTTP endpoints under `/api/cron/*` that require 
 
 **Auth:** `CRON_SECRET` in `.env`. Rotate per [SECRETS-MANAGEMENT.md](../security/SECRETS-MANAGEMENT.md).
 
-## 2. The 12 Cron Endpoints
+## 2. The 13 Cron Endpoints
 
 | # | Endpoint | Schedule (current) | What it does | Failure behaviour |
 |---|---|---|---|---|
@@ -27,6 +27,7 @@ All AcquisitionOS cron jobs are HTTP endpoints under `/api/cron/*` that require 
 | 10 | `POST /api/cron/end-of-period` | Daily (configure externally) | End-of-period processing: retention cleanup (delete past-retention records), trial-expiry handling. | Idempotent. |
 | 11 | `POST /api/cron/payment-reconciliation` | Daily (configure externally) | Reconciles `PaymentOrder` rows with Stripe / Razorpay; marks stuck orders. | Idempotent per order. |
 | 12 | `POST /api/cron/process-gmail-replies` | (configure externally) | Processes pending Gmail reply-classification jobs. | Idempotent per message. |
+| 13 | `POST /api/cron/social-publisher` | (configure externally — every 5 min recommended) | Executes APPROVED social external actions whose scheduled publish time (`SocialExternalAction.outcome` plan) is due. Also the only path that fires scheduled publishes (manual execution before the scheduled time is refused). | Idempotent per action (duplicate-prevention on draft+connection+actionType; a due action is never executed twice). |
 
 ## 3. The Keepalive Cron (not under `/api/cron/`)
 
@@ -102,7 +103,7 @@ The external scheduler is the cron-job-gateway visible in the IM system (job 304
 
 - **Move long-running crons to a worker** (ADR-011) — sdr-cycle, autonomous-outreach, sequence-processing, process-gmail-replies.
 - **Add a cron-health dashboard** — show each job's last-run time, success, duration; alert on missed ticks.
-- **Wire the 11 currently-unwired endpoints** to the external scheduler with appropriate schedules:
+- **Wire the 12 currently-unwired endpoints** to the external scheduler with appropriate schedules:
   - `sdr-cycle`: hourly
   - `autonomous-outreach`: hourly
   - `hot-lead-scan`: every 15 min
@@ -113,6 +114,7 @@ The external scheduler is the cron-job-gateway visible in the IM system (job 304
   - `end-of-period`: daily
   - `payment-reconciliation`: daily
   - `process-gmail-replies`: every 5 min
+  - `social-publisher`: every 5 min
 
 ## 10. Review Cadence
 

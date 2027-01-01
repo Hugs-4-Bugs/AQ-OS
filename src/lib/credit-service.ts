@@ -67,6 +67,8 @@ export interface DeductCreditsParams {
   cost: number;
   referenceId?: string;
   idempotencyKey?: string;
+  /** Optional human-readable ledger description (defaults to a generated one). */
+  description?: string;
 }
 
 export interface DeductCreditsResult {
@@ -116,6 +118,8 @@ export interface RefundCreditsParams {
   referenceId?: string;
   /** When provided, the refund is applied at most once for this key (idempotent retries). */
   idempotencyKey?: string;
+  /** Optional human-readable ledger description (defaults to a generated one). */
+  description?: string;
 }
 
 export interface RefundCreditsResult {
@@ -138,7 +142,7 @@ export interface RefundCreditsResult {
 export async function deductCredits(params: DeductCreditsParams): Promise<DeductCreditsResult> {
   // NOTE: destructured OUTSIDE the try so the catch block can reference
   // `idempotencyKey` for the P2002 race-recovery path.
-  const { userId, action, cost, referenceId, idempotencyKey } = params;
+  const { userId, action, cost, referenceId, idempotencyKey, description } = params;
 
   try {
     // Validate cost
@@ -207,7 +211,7 @@ export async function deductCredits(params: DeductCreditsParams): Promise<Deduct
           action: ledgerAction,
           credits: -cost,
           balance: newBalance,
-          description: `Deducted ${cost} credits for ${action}`,
+          description: description || `Deducted ${cost} credits for ${action}`,
           referenceId: referenceId || null,
           // DB-enforced idempotency backstop (nullable — historical rows
           // and non-idempotent writes keep NULL; SQLite treats NULLs as
@@ -646,7 +650,7 @@ export async function checkCreditSufficiency(
 export async function refundCredits(params: RefundCreditsParams): Promise<RefundCreditsResult> {
   // NOTE: destructured OUTSIDE the try so the catch block can reference
   // `refundKey`/`refundAction` for the P2002 race-recovery path.
-  const { userId, amount, originalAction, referenceId, idempotencyKey } = params;
+  const { userId, amount, originalAction, referenceId, idempotencyKey, description } = params;
 
   // Derived idempotency labels — declared OUTSIDE the try for the same
   // reason as the destructuring above (P2002 race recovery in catch).
@@ -704,7 +708,7 @@ export async function refundCredits(params: RefundCreditsParams): Promise<Refund
           action: refundAction,
           credits: amount,
           balance: newBalance,
-          description: `Refund: ${amount} credits returned for failed ${originalAction}`,
+          description: description || `Refund: ${amount} credits returned for failed ${originalAction}`,
           referenceId: referenceId || null,
           ...(refundKey ? { idempotencyKey: refundKey } : {}),
         },

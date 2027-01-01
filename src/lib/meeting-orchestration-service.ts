@@ -31,6 +31,10 @@ import {
   type CRMAction,
 } from '@/lib/meeting/crm-sync';
 import { createMeetingReminders, cancelMeetingReminders, rescheduleMeetingReminders } from '@/lib/meeting/meeting-reminders';
+import {
+  assertRecordingReferenceAllowed,
+  RecordingGovernanceError,
+} from '@/lib/meetings/recording-governance';
 
 // Generate a unique request ID for Google Meet conference creation
 function generateRequestId(): string {
@@ -1030,7 +1034,17 @@ export async function updateMeeting(
   if (otherParams.status) updateData.status = otherParams.status;
   if (otherParams.notes !== undefined) updateData.notes = otherParams.notes;
   if (followUpActions) updateData.followUpActions = JSON.stringify(followUpActions);
-  if (otherParams.recordingUrl) updateData.recordingUrl = otherParams.recordingUrl;
+  if (otherParams.recordingUrl) {
+    // RECORDING GOVERNANCE GATE (Mandate §10): a recording reference may
+    // only be stored when the full consent lifecycle is recorded and an
+    // active authorization exists. The product itself never records
+    // calls — this gates the STORAGE of an external reference only.
+    const gate = await assertRecordingReferenceAllowed(meetingId, userId, otherParams.recordingUrl);
+    if (!gate.ok) {
+      throw new RecordingGovernanceError(gate.error);
+    }
+    updateData.recordingUrl = otherParams.recordingUrl;
+  }
 
   const meeting = await db.meeting.update({
     where: { id: meetingId },

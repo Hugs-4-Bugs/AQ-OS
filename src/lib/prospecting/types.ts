@@ -43,7 +43,12 @@ export interface PipelineResearch {
   subIndustry?: string;
   businessModel?: { type: string; confidence: 'high' | 'medium' | 'low' };
   companySummary?: { whatTheySell: string; whoTheyServe: string; howTheyMakeMoney: string };
-  evidence?: Array<{ kind: string; claim: string; source: string }>;
+  /** Measured evidence entries (Mandate §12 traceability): claim + source
+   *  attribution + URL/timestamp when available. Populated by the research
+   *  step from MEASURED inputs only — never from AI output. */
+  evidence?: Array<{ kind: string; claim: string; source: string; url?: string; observedAt?: string }>;
+  /** ISO timestamp when this research was captured (data freshness). */
+  capturedAt?: string;
 }
 
 export type PipelineGapCategory =
@@ -219,4 +224,10 @@ export interface PipelineStrategy {
   angles: OutreachAngles | null;
   qualification: Qualification;
   strategyVersion: number;
+  /** Evidence-quality assessment (Mandate §12): five-section structure
+   *  (verified facts / source-derived observations / AI inferences /
+   *  recommendations / unknowns), unsupported-claim flags, data
+   *  freshness, and a quality verdict. Computed deterministically from
+   *  the measured research — regenerated with every run. */
+  reportQuality?: import('./report-quality').OpportunityReportQuality;
 }

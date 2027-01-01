@@ -32,6 +32,12 @@ Status codes used throughout: `200 OK`, `201 Created`, `202 Accepted`, `204 No C
 - `access_token` — JWT, 15-minute expiry (set by `setAuthCookies` in `src/lib/auth.ts`).
 - `refresh_token` — JWT, 30-day expiry. Stored in `UserSession` table; revocable.
 
+> **Public API v1:** the API-key-authenticated public surface (`/api/v1/*`, `/api/mcp`) has its OWN
+> documented contract — versioning policy, scopes, rate limits, uniform error envelope
+> (`{ error: { code, message, requestId } }`), idempotency keys and signed outbound webhooks.
+> See **[PUBLIC-API.md](./PUBLIC-API.md)**. The envelope and auth model documented on THIS page
+> apply to the internal session-authenticated routes only.
+
 ---
 
 ## 1. Authentication & Sessions — `/api/auth/*`

@@ -24,10 +24,25 @@
 // ApiKeyUsage-based limit inside verifyApiKey remains the authoritative
 // cross-process backstop — this in-memory window adds fast, honest 429s
 // with Retry-After without weakening anything.
+//
+// API VERSIONING (documented in docs/06-api-reference/PUBLIC-API.md):
+//   - The public API is versioned by URI path: /api/v1/*.
+//   - Every response carries X-API-Version: 1.
+//   - Within a version, changes are additive-only (new optional fields,
+//     new endpoints, new event types). Breaking changes ship ONLY in a
+//     new /api/v2 path; v1 keeps serving with deprecation notice.
+//
+// IDEMPOTENCY SCOPE: POST handlers may honor an Idempotency-Key header.
+// The replay cache below is IN-PROCESS (same deployment model as the
+// rate limiter above): it protects against retried POSTs hitting one
+// server instance and does NOT survive restarts or span replicas.
+// Durable, cross-instance idempotency requires an
+// ApiRequestIdempotency table — see PUBLIC-API.md "Needed schema
+// changes" (not yet added; schema.prisma is owner-controlled).
 // ═══════════════════════════════════════════════════════════════════
 
 import { NextRequest, NextResponse } from 'next/server';
-import { randomUUID } from 'crypto';
+import { randomUUID, createHash } from 'crypto';
 import {
   verifyApiKey,
   recordApiKeyUsage,
@@ -36,6 +51,16 @@ import {
 } from '@/lib/api-key-service';
 
 export type { ApiKeyScope } from '@/lib/api-key-service';
+
+/** Current public API major version (URI path /api/v1, X-API-Version: 1). */
+export const API_VERSION = 1 as const;
+
+/** How long a cached idempotent response is replayed for the same key. */
+const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+/** Bound the replay cache so it can never grow unbounded. */
+const IDEMPOTENCY_MAX_ENTRIES = 1000;
+/** Idempotency-Key charset: 8–128 printable ASCII chars, no whitespace. */
+const IDEMPOTENCY_KEY_PATTERN = /^[\x21-\x7E]{8,128}$/;
 
 /** Context derived from the verified API key. Handlers MUST scope every
  *  query from these fields — this is the tenant boundary for v1. */
@@ -97,6 +122,72 @@ export function __resetV1RateLimiterForTests(): void {
   rateWindows.clear();
 }
 
+// ===== IN-PROCESS IDEMPOTENCY REPLAY CACHE (POST only) =====
+
+interface IdempotencyCacheEntry {
+  cachedAt: number;
+  requestMethod: string;
+  requestPath: string;
+  requestBodyHash: string | null;
+  status: number;
+  bodyJson: string;
+}
+
+/**
+ * Map<`${apiKeyId}:${idempotencyKey}`, cached response>.
+ * Insertion-ordered: the oldest entry is evicted at
+ * IDEMPOTENCY_MAX_ENTRIES (simple FIFO bound — a replayed key is
+ * re-inserted fresh, so frequently-replayed keys stay cached).
+ */
+const idempotencyCache = new Map<string, IdempotencyCacheEntry>();
+
+function cacheKey(apiKeyId: string, idempotencyKey: string): string {
+  return `${apiKeyId}:${idempotencyKey}`;
+}
+
+function hashRequestBody(body: string | null): string | null {
+  if (body === null) return null;
+  return createHash('sha256').update(body).digest('hex');
+}
+
+function pruneIdempotencyCache(now: number): void {
+  for (const [key, entry] of idempotencyCache) {
+    if (now - entry.cachedAt > IDEMPOTENCY_TTL_MS) {
+      idempotencyCache.delete(key);
+    } else {
+      break; // entries are roughly time-ordered; stop at the first fresh one
+    }
+  }
+  while (idempotencyCache.size > IDEMPOTENCY_MAX_ENTRIES) {
+    const oldest = idempotencyCache.keys().next().value;
+    if (oldest === undefined) break;
+    idempotencyCache.delete(oldest);
+  }
+}
+
+/** Test-only: clear the idempotency replay cache between test cases. */
+export function __resetV1IdempotencyForTests(): void {
+  idempotencyCache.clear();
+}
+
+/** Extract and validate the Idempotency-Key header, if present. */
+function extractIdempotencyKey(request: NextRequest): string | null | 'INVALID' {
+  const raw = request.headers.get('idempotency-key');
+  if (raw === null) return null;
+  const key = raw.trim();
+  if (!IDEMPOTENCY_KEY_PATTERN.test(key)) return 'INVALID';
+  return key;
+}
+
+async function readBodyForIdempotency(request: Request): Promise<string | null> {
+  try {
+    const text = await request.text();
+    return text === '' ? null : text;
+  } catch {
+    return null;
+  }
+}
+
 // ===== ERROR CONTRACT =====
 
 export function v1Error(
@@ -108,7 +199,14 @@ export function v1Error(
 ): NextResponse {
   return NextResponse.json(
     { error: { code, message, requestId } },
-    { status, headers: { 'X-Request-Id': requestId, ...(extraHeaders ?? {}) } }
+    {
+      status,
+      headers: {
+        'X-Request-Id': requestId,
+        'X-API-Version': String(API_VERSION),
+        ...(extraHeaders ?? {}),
+      },
+    }
   );
 }
 
@@ -208,7 +306,52 @@ export async function withApiKey(
     requestId,
   };
 
-  // 4. Run the handler.
+  // 4. Idempotency-Key handling (POST only, opt-in via header).
+  //    See the IDEMPOTENCY SCOPE note at the top of this file for the
+  //    honest single-instance limitation of this cache.
+  const requestPath = new URL(request.url).pathname;
+  const idempotencyKey = extractIdempotencyKey(request);
+  if (idempotencyKey === 'INVALID') {
+    return v1Error(
+      400,
+      'IDEMPOTENCY_KEY_INVALID',
+      'Idempotency-Key must be 8-128 printable ASCII characters with no whitespace.',
+      requestId
+    );
+  }
+
+  let idempotencyBodyHash: string | null = null;
+  if (idempotencyKey !== null && request.method === 'POST') {
+    // Read the body from a CLONE so the handler can still consume the
+    // original request body.
+    idempotencyBodyHash = hashRequestBody(await readBodyForIdempotency(request.clone()));
+    const cached = idempotencyCache.get(cacheKey(apiKey.id, idempotencyKey));
+    if (cached) {
+      if (
+        cached.requestMethod !== request.method ||
+        cached.requestPath !== requestPath ||
+        cached.requestBodyHash !== idempotencyBodyHash
+      ) {
+        return v1Error(
+          400,
+          'IDEMPOTENCY_KEY_REUSED',
+          'This Idempotency-Key was already used with a different request (method, path or body differs). Use a new key.',
+          requestId
+        );
+      }
+      const replayed = NextResponse.json(JSON.parse(cached.bodyJson) as unknown, {
+        status: cached.status,
+        headers: {
+          'X-Request-Id': requestId,
+          'X-API-Version': String(API_VERSION),
+          'X-Idempotent-Replay': 'true',
+        },
+      });
+      return replayed;
+    }
+  }
+
+  // 5. Run the handler.
   let response: NextResponse;
   try {
     response = await handler(request, context);
@@ -217,7 +360,29 @@ export async function withApiKey(
     response = v1Error(500, 'INTERNAL_ERROR', 'Unexpected server error.', requestId);
   }
 
-  // 5. Fault-tolerant usage recording — a logging failure must NEVER
+  // 5b. Cache the response for idempotent replay. Only 2xx/4xx responses
+  //     are cached: a 5xx or a rate-limit/auth error must not poison the
+  //     key (the client may legitimately retry the same key).
+  if (idempotencyKey !== null && request.method === 'POST' && response.status >= 200 && response.status < 500) {
+    try {
+      const bodyText = await response.clone().text();
+      const now = Date.now();
+      pruneIdempotencyCache(now);
+      idempotencyCache.delete(cacheKey(apiKey.id, idempotencyKey));
+      idempotencyCache.set(cacheKey(apiKey.id, idempotencyKey), {
+        cachedAt: now,
+        requestMethod: request.method,
+        requestPath,
+        requestBodyHash: idempotencyBodyHash,
+        status: response.status,
+        bodyJson: bodyText,
+      });
+    } catch {
+      // Caching is best-effort — never fail the response because of it.
+    }
+  }
+
+  // 6. Fault-tolerant usage recording — a logging failure must NEVER
   //    fail the request (recordApiKeyUsage already swallows its own
   //    errors; the try/catch here is belt-and-braces for rejections).
   const responseTime = Date.now() - startedAt;
@@ -236,10 +401,11 @@ export async function withApiKey(
     // Never fail the request because of usage logging.
   }
 
-  // 6. Stamp the request id on every response (idempotent if the
-  //    handler already set one).
+  // 7. Stamp the request id and API version on every response
+  //    (idempotent if the handler already set one).
   if (!response.headers.get('X-Request-Id')) {
     response.headers.set('X-Request-Id', requestId);
   }
+  response.headers.set('X-API-Version', String(API_VERSION));
   return response;
 }

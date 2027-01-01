@@ -15,8 +15,18 @@
 //     obtained today, so no connection can ever be marked connected.
 //     The transition code exists so the gate is real code, not a
 //     comment; it is asserted by tests.
+//     [W4-A] When the real authorized provider path IS configured
+//     (provider app credentials + an OAuth authorizationCode from the
+//     consent redirect), markConnected performs the real token
+//     exchange, binds the platform identity and stores the encrypted
+//     token bundle — the governed connection becomes 'connected'.
+//     See src/lib/social/publishing/* (live use is an EXTERNAL
+//     DEPENDENCY until the provider app approval exists).
 //   - checkConnectionHealth reports apiAccessAvailable:false with the
-//     blocker text. It does NOT fake a successful platform check.
+//     blocker text when no provider is configured. It does NOT fake a
+//     successful platform check. [W4-A] When the provider IS
+//     configured and a token exists, it performs a REAL provider
+//     identity check and reports the outcome honestly.
 //   - Rate limiting is REAL bookkeeping: every external-action
 //     request passes through checkConnectionRateLimit (10 requests
 //     per connection per rolling hour, persisted in
@@ -34,6 +44,18 @@
 import { db } from '@/lib/db';
 import { resolveWorkspaceActor, type WorkspaceActor } from '@/lib/custom-objects/custom-object-service';
 import { SOCIAL_PLATFORMS } from '@/lib/social/social-draft-service';
+import {
+  exchangeOAuthCode,
+  fetchProviderIdentity,
+  revokeProviderToken,
+  type ProviderTokenBundle,
+} from '@/lib/social/publishing/oauth';
+import {
+  clearProviderToken,
+  loadProviderToken,
+  storeProviderToken,
+} from '@/lib/social/publishing/token-store';
+import { resolveProviderConfig } from '@/lib/social/publishing/provider-config';
 
 // ── Vocabulary ──────────────────────────────────────────────────────
 
@@ -342,6 +364,13 @@ export interface AuthorizationEvidence {
   provider: string;
   grantedAt: string; // ISO timestamp
   scopes: string[];
+  /**
+   * [W4-A] The OAuth authorization code the provider redirected
+   * back with. When present AND the provider app is configured, the
+   * real code→token exchange runs and the connection becomes
+   * 'connected'. Absent → the honest refusal below stands.
+   */
+  authorizationCode?: string;
 }
 
 /** Shared input for single-connection operations. */
@@ -365,10 +394,19 @@ export interface MarkConnectedInput {
  * — because no LinkedIn/Instagram API access exists for this product,
  * a real platform grant cannot be obtained, so the service refuses to
  * fabricate one. No connection is ever marked connected today.
+ *
+ * [W4-A] The ONE authorized exception: when the evidence carries a
+ * real OAuth `authorizationCode` from the provider consent redirect
+ * AND the provider app is configured (see provider-config.ts), the
+ * real code→token exchange runs, the platform identity is bound to
+ * the connection, and the encrypted token bundle is stored. That is
+ * the governed path the publishing execution runs on — never a
+ * fabricated grant. Live use requires the provider app approval
+ * (EXTERNAL DEPENDENCY); tests drive it fully mocked.
  */
 export async function markConnected(
   input: MarkConnectedInput
-): Promise<SocialResult<never>> {
+): Promise<SocialResult<{ connection: Record<string, unknown> }>> {
   const actor = await resolveActor(input.user);
   if (!actor.ok) return actor;
   const gate = assertConnectionAdmin(actor);
@@ -409,6 +447,119 @@ export async function markConnected(
         'authorizationEvidence must be { provider: string, grantedAt: ISO timestamp, scopes: string[] }.',
       code: 'validation',
     };
+  }
+
+  // [W4-A] THE AUTHORIZED PROVIDER PATH — only when the evidence
+  // carries a real OAuth authorization code AND the provider app is
+  // configured. This is the boundary implemented in
+  // src/lib/social/publishing/*; without it the honest refusal below
+  // stands, unchanged.
+  const evidenceScopes = evidence.scopes as string[];
+  const authorizationCode =
+    typeof (evidence as { authorizationCode?: unknown }).authorizationCode === 'string'
+      ? String((evidence as { authorizationCode?: unknown }).authorizationCode)
+      : '';
+  if (authorizationCode) {
+    const availability = resolveProviderConfig(connection.platform);
+    if (!availability.configured || !availability.config) {
+      return {
+        ok: false,
+        error: availability.blocker ?? SOCIAL_PUBLISHING_BLOCKER,
+        code: 'validation',
+      };
+    }
+    // Real code → token exchange (fetch injectable in tests).
+    const exchange = await exchangeOAuthCode({
+      platform: connection.platform,
+      code: authorizationCode,
+    });
+    if (!exchange.ok) {
+      // No state is written — the connection stays pending_authorization.
+      await writeAudit({
+        userId: actor.actorId,
+        action: 'social_account_connection_connect_failed',
+        resource: 'social_account_connection',
+        resourceId: connection.id,
+        details: {
+          platform: connection.platform,
+          error: exchange.error,
+          errorCategory: exchange.errorCategory,
+          retryable: exchange.retryable,
+        },
+      });
+      return { ok: false, error: exchange.error, code: 'validation' };
+    }
+    // Bind the authorized platform identity (LinkedIn `sub` / IG user).
+    const identity = await fetchProviderIdentity({
+      platform: connection.platform,
+      accessToken: exchange.value.accessToken,
+    });
+    if (!identity.ok) {
+      await writeAudit({
+        userId: actor.actorId,
+        action: 'social_account_connection_connect_failed',
+        resource: 'social_account_connection',
+        resourceId: connection.id,
+        details: {
+          platform: connection.platform,
+          stage: 'identity',
+          error: identity.error,
+        },
+      });
+      return { ok: false, error: identity.error, code: 'validation' };
+    }
+    const bundle = {
+      ...exchange.value,
+      providerSubjectId: identity.value.subjectId,
+      providerHandle: identity.value.handle,
+    };
+    try {
+      await storeProviderToken({
+        userId: actor.scope.userId,
+        orgId: actor.scope.orgId,
+        platform: connection.platform,
+        bundle,
+      });
+    } catch (error) {
+      await writeAudit({
+        userId: actor.actorId,
+        action: 'social_account_connection_connect_failed',
+        resource: 'social_account_connection',
+        resourceId: connection.id,
+        details: {
+          platform: connection.platform,
+          stage: 'token_store',
+          error: error instanceof Error ? error.message : 'token store failure',
+        },
+      });
+      return {
+        ok: false,
+        error: 'Failed to store the encrypted provider token — connection not marked connected.',
+        code: 'validation',
+      };
+    }
+    const updated = await db.socialAccountConnection.update({
+      where: { id: connection.id },
+      data: {
+        status: 'connected',
+        authorizedAt: new Date(),
+        grantedScopes: JSON.stringify(evidenceScopes),
+        accountHandle: connection.accountHandle ?? identity.value.handle,
+      },
+    });
+    await writeAudit({
+      userId: actor.actorId,
+      action: 'social_account_connection_connected',
+      resource: 'social_account_connection',
+      resourceId: connection.id,
+      details: {
+        platform: connection.platform,
+        provider: evidence.provider,
+        scopes: evidenceScopes,
+        providerSubjectId: identity.value.subjectId,
+      },
+    });
+    return { ok: true, connection: updated as Record<string, unknown> };
   }
 
   // THE HONEST REFUSAL — the gate itself. A real platform grant cannot
@@ -472,12 +623,49 @@ export async function revokeConnection(
     },
   });
 
+  // [W4-A] Revocation also kills the stored OAuth grant: best-effort
+  // provider-side revocation (the grant itself), then the local
+  // encrypted bundle is always cleared. Failures here never block the
+  // local revocation above.
+  let providerRevocation: { revoked: boolean; detail: string } | null = null;
+  if (connection.platform === 'linkedin' || connection.platform === 'instagram') {
+    try {
+      const bundle = await loadProviderToken({
+        userId: actor.scope.userId,
+        orgId: actor.scope.orgId,
+        platform: connection.platform,
+      });
+      if (bundle) {
+        providerRevocation = await revokeProviderToken({
+          platform: connection.platform,
+          bundle,
+        });
+      }
+    } catch {
+      // Best-effort only — local state is already revoked.
+    }
+    try {
+      await clearProviderToken({
+        userId: actor.scope.userId,
+        orgId: actor.scope.orgId,
+        platform: connection.platform,
+      });
+    } catch {
+      // Best-effort only — local state is already revoked.
+    }
+  }
+
   await writeAudit({
     userId: actor.actorId,
     action: 'social_account_connection_revoked',
     resource: 'social_account_connection',
     resourceId: connection.id,
-    details: { platform: connection.platform, reason: reason ?? 'revoked by owner/admin' },
+    details: {
+      platform: connection.platform,
+      reason: reason ?? 'revoked by owner/admin',
+      ...(providerRevocation ? { providerRevocation: providerRevocation.detail } : {}),
+      storedTokenCleared: true,
+    },
   });
 
   return { ok: true, connection: updated as Record<string, unknown> };
@@ -588,34 +776,40 @@ export async function listConnections(
 }
 
 export interface ConnectionHealth {
-  apiAccessAvailable: false;
-  blocker: string;
+  apiAccessAvailable: boolean;
+  blocker: string | null;
   status: string;
   statusNote: string;
   checkedAt: string;
+  /** Provider check detail when the authorized path was exercised. */
+  detail?: string;
 }
 
 function healthNoteFor(status: string): string {
   switch (status) {
     case 'pending_authorization':
-      return 'Connection is pending authorization — AcquisitionOS has no platform API access to check against, and no grant can be obtained today.';
+      return 'Connection is pending authorization — no provider grant exists to check against (connect via the OAuth authorize URL when a provider app is configured).';
     case 'connected':
-      return "A 'connected' status cannot exist today (markConnected always refuses honestly) — reporting apiAccessAvailable:false rather than trusting the row.";
+      return "Connected — when the provider app is configured the token is checked live; without a stored token the connection is NOT trusted and apiAccessAvailable stays false.";
     case 'revoked':
-      return 'Connection is revoked — no platform API access exists to check.';
+      return 'Connection is revoked — the stored provider token was cleared on revocation.';
     case 'expired':
-      return 'Connection is expired — no platform API access exists to check.';
+      return 'Connection is expired — reauthorize to continue.';
     case 'failed':
-      return 'Connection failed — no platform API access exists to check.';
+      return 'Connection failed — reauthorize to continue.';
     default:
       return 'Unknown connection status — no platform API access exists to check.';
   }
 }
 
 /**
- * HONEST health check: updates lastCheckedAt and reports
- * apiAccessAvailable:false with the blocker text. It NEVER fakes a
- * successful platform check — there is no platform API to check.
+ * HONEST health check: updates lastCheckedAt and reports the truth.
+ * When no provider app is configured (today's default), it reports
+ * apiAccessAvailable:false with the blocker text — it NEVER fakes a
+ * successful platform check.
+ * [W4-A] When the provider app IS configured and the connection is
+ * 'connected' with a stored token, a REAL provider identity check
+ * runs and the outcome (including failures) is reported honestly.
  */
 export async function checkConnectionHealth(
   input: ExpireConnectionInput
@@ -646,6 +840,41 @@ export async function checkConnectionHealth(
     statusNote: healthNoteFor(connection.status),
     checkedAt: new Date().toISOString(),
   };
+
+  // [W4-A] Real provider check — only on the authorized path.
+  if (connection.status === 'connected') {
+    const availability = resolveProviderConfig(connection.platform);
+    if (availability.configured) {
+      let bundle: ProviderTokenBundle | null = null;
+      try {
+        bundle = await loadProviderToken({
+          userId: actor.scope.userId,
+          orgId: actor.scope.orgId,
+          platform: connection.platform,
+        });
+      } catch {
+        bundle = null;
+      }
+      if (!bundle) {
+        health.blocker =
+          'No stored provider token for this connection — reauthorize via the OAuth flow.';
+        health.detail = 'token missing';
+      } else {
+        const identity = await fetchProviderIdentity({
+          platform: connection.platform,
+          accessToken: bundle.accessToken,
+        });
+        if (identity.ok) {
+          health.apiAccessAvailable = true;
+          health.blocker = null;
+          health.detail = `Provider identity verified (${identity.value.subjectId ?? 'unknown subject'}).`;
+        } else {
+          health.blocker = `Provider check failed: ${identity.error}`;
+          health.detail = identity.errorCategory;
+        }
+      }
+    }
+  }
 
   return {
     ok: true,

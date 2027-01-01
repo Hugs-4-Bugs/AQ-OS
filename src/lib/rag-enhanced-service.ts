@@ -12,6 +12,18 @@
 
 import { db } from '@/lib/db';
 import { chunkDocument } from '@/lib/rag-service';
+import { resolveLeadForExecution } from '@/lib/lead-resolution';
+
+/**
+ * Tenant guard shared by the RAG ingestion paths in this service.
+ * Throws LEAD_ACCESS_DENIED when the lead is not owned (or does not
+ * exist) for the authenticated user — BEFORE any knowledge-base write,
+ * so a caller can never persist content against another user's lead.
+ */
+async function assertLeadOwnedByUser(userId: string, leadId: string): Promise<void> {
+  const resolved = await resolveLeadForExecution(userId, leadId);
+  if (!resolved.ok) throw new Error('LEAD_ACCESS_DENIED');
+}
 
 // ===== TYPES =====
 
@@ -218,15 +230,20 @@ function chunkForRAG(
  */
 export async function ingestLeadData(leadId: string, userId: string): Promise<{ chunksCreated: number }> {
   try {
-    const lead = await db.lead.findUnique({
-      where: { id: leadId },
+    // TENANT ISOLATION: resolve the lead through the authenticated owner
+    // scope (same pattern as vector-search-service.indexLeadEmbedding).
+    // A caller must never be able to ingest ANOTHER user's lead data
+    // (business details, contact info, analysis) into their own RAG
+    // knowledge base by passing an arbitrary leadId.
+    const lead = await db.lead.findFirst({
+      where: { id: leadId, userId },
       include: {
         leadAnalysis: { take: 1, orderBy: { createdAt: 'desc' } },
       },
     });
 
     if (!lead) {
-      console.warn('[RAG Enhanced] Lead not found for ingestion:', leadId);
+      console.warn('[RAG Enhanced] Lead not found for ingestion (or not owned by user):', leadId);
       return { chunksCreated: 0 };
     }
 
@@ -341,6 +358,10 @@ export async function ingestResearchData(
   userId: string,
   researchResult: Record<string, unknown>,
 ): Promise<{ chunksCreated: number }> {
+  // TENANT ISOLATION: reject an unauthorized lead association before any
+  // knowledge-base write (same contract as rag-service ingest functions).
+  await assertLeadOwnedByUser(userId, leadId);
+
   try {
     // Build research content string
     const contentParts: string[] = [];
@@ -468,6 +489,10 @@ export async function ingestCommunication(
   userId: string,
   communication: { content: string; channel: string; direction: string; intent?: string },
 ): Promise<{ chunksCreated: number }> {
+  // TENANT ISOLATION: reject an unauthorized lead association before any
+  // knowledge-base write (same contract as rag-service ingest functions).
+  await assertLeadOwnedByUser(userId, leadId);
+
   try {
     if (!communication.content || communication.content.trim().length === 0) {
       return { chunksCreated: 0 };

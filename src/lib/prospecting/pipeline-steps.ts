@@ -296,6 +296,63 @@ ${sanitizePromptInput(search.text)}`
         ? parsed.summary.trim().slice(0, 700)
         : fallback.summary,
   };
+
+  // Mandate §12 — traceable measured evidence + capture timestamp.
+  // Evidence entries are built from MEASURED inputs only (never the AI
+  // output): the deterministic website score, the pages actually
+  // fetched, and the web-search usage. The AI-built profile fields
+  // above stay clearly separate from this measured manifest.
+  const capturedAt = new Date().toISOString();
+  research.capturedAt = capturedAt;
+  research.evidence = [];
+  if (websiteScore) {
+    research.evidence.push({
+      kind: 'measured_check',
+      claim: `Website technical analysis measured (overall score ${websiteScore.overallScore}/100).`,
+      source: 'website-scorer (deterministic on fetched HTML)',
+      observedAt: capturedAt,
+    });
+  } else if (normalizedSite) {
+    research.evidence.push({
+      kind: 'failed_source',
+      claim: 'Website fetch/scoring failed — the site was not measured.',
+      source: 'website-scorer',
+      observedAt: capturedAt,
+    });
+  } else {
+    research.evidence.push({
+      kind: 'absent_source',
+      claim: 'No website on record — nothing was measured about a site.',
+      source: 'lead record',
+      observedAt: capturedAt,
+    });
+  }
+  if (homepage?.ok) {
+    research.evidence.push({
+      kind: 'fetched_page',
+      claim: `Homepage fetched (${homepage.url}).`,
+      source: 'website-fetch',
+      url: homepage.url,
+      observedAt: capturedAt,
+    });
+  }
+  if (subPages.filter((p) => p.ok).length > 0) {
+    research.evidence.push({
+      kind: 'fetched_page',
+      claim: `${subPages.filter((p) => p.ok).length} additional page(s) fetched.`,
+      source: 'website-fetch',
+      url: subPages.find((p) => p.ok)?.url,
+      observedAt: capturedAt,
+    });
+  }
+  if (search.used) {
+    research.evidence.push({
+      kind: 'web_search',
+      claim: 'Public web-search snippets were gathered for reviews/social/team signals.',
+      source: 'web_search',
+      observedAt: capturedAt,
+    });
+  }
   return research;
 }
 

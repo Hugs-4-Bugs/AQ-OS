@@ -55,6 +55,19 @@ export function isWebhookEventType(value: string): value is WebhookEventType {
   return (WEBHOOK_EVENT_TYPES as readonly string[]).includes(value);
 }
 
+// ===== EVENT VERSIONING =====
+
+/**
+ * Version of the webhook event payload contract. Bumped ONLY on a
+ * breaking payload change (field removed/renamed/retyped). Additive
+ * fields are added WITHOUT a version bump, per the versioning policy
+ * in docs/06-api-reference/PUBLIC-API.md.
+ *
+ * Delivered as the X-AQOS-Event-Version header on every delivery so
+ * receivers can branch on the contract without parsing the body.
+ */
+export const WEBHOOK_EVENT_VERSION = 1 as const;
+
 // ===== TUNING CONSTANTS =====
 
 const SECRET_BYTES = 32; // 64 hex chars
@@ -619,6 +632,7 @@ export async function processDueDeliveries(
             'X-AQOS-Timestamp': String(timestamp),
             'X-AQOS-Event': delivery.eventId,
             'X-AQOS-Delivery-Id': delivery.id,
+            'X-AQOS-Event-Version': String(WEBHOOK_EVENT_VERSION),
           },
           body: delivery.payload,
           signal: controller.signal,
