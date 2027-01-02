@@ -160,6 +160,10 @@ describe('trapFocus', () => {
     function Probe({ isOpen }: { isOpen: boolean }) {
       const ref = useRef<HTMLDivElement>(null);
       useFocusTrap(ref, isOpen);
+      // Test-only probe component: passing the ref object to createElement
+      // is safe here — the rule guards against READS during render, and the
+      // hook consumes the ref object identity only.
+      // eslint-disable-next-line react-hooks/refs
       return createElement('div', { ref }, createElement('button', null, 'inner'));
     }
     act(() => {
