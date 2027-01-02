@@ -37,6 +37,9 @@ export async function POST(request: NextRequest) {
         chunksCount: result.chunksCount,
       });
     } catch (error) {
+      if (error instanceof Error && error.message === 'LEAD_ACCESS_DENIED') {
+        return NextResponse.json({ error: 'Lead not found or you do not have access.' }, { status: 404 });
+      }
       // Unsafe URLs are a client input problem — return 400 with a safe message
       if (error instanceof Error && error.name === 'UnsafeUrlError') {
         return NextResponse.json({ error: 'URL is not allowed' }, { status: 400 });

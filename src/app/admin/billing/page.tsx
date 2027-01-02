@@ -259,6 +259,29 @@ interface ProviderStatusData {
   webhookHealth: 'HEALTHY' | 'DEGRADED' | 'DOWN' | 'UNKNOWN';
 }
 
+// GET /api/payments/config-status — safe diagnostics: env var NAMES and
+// booleans only, never values (see src/lib/payment-config-validator.ts).
+interface GatewaySetupReport {
+  stripe: {
+    secretKey: { envVar: string; configured: boolean; reason?: string };
+    publishableKey: { envVar: string; configured: boolean; reason?: string };
+    webhookSecret: { envVar: string; configured: boolean; reason?: string };
+    plans: Record<string, Record<string, { canonicalEnvVar: string; configured: boolean; matchedVia: string | null }>>;
+    creditPacks: Record<string, { canonicalEnvVar: string; configured: boolean }>;
+  };
+  razorpay: {
+    keyId: { envVar: string; configured: boolean; reason?: string };
+    keySecret: { envVar: string; configured: boolean; reason?: string };
+    webhookSecret: { envVar: string; configured: boolean; reason?: string };
+    plans: Record<string, Record<string, { canonicalEnvVar: string; configured: boolean; matchedVia: string | null }>>;
+  };
+  checkoutReady: {
+    stripeCredentials: boolean;
+    razorpayCredentials: boolean;
+    razorpayRecurringComplete: boolean;
+  };
+}
+
 // ─── Helpers ──────────────────────────────────────────────────────────
 
 function fmtMoney(n: number, currency = 'USD'): string {
@@ -341,6 +364,8 @@ export default function AdminBillingPage() {
   const [aiUsage, setAIUsage] = useState<AIUsageData | null>(null);
   const [events, setEvents] = useState<BillingEventsData | null>(null);
   const [providerStatus, setProviderStatus] = useState<ProviderStatusData | null>(null);
+  const [setupReport, setSetupReport] = useState<GatewaySetupReport | null>(null);
+  const [setupError, setSetupError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -385,6 +410,22 @@ export default function AdminBillingPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Gateway setup diagnostics (admin-only endpoint) — env var NAMES only.
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/payments/config-status', { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && data) setSetupReport(data);
+      })
+      .catch(() => {
+        if (!cancelled) setSetupError('Gateway setup diagnostics unavailable.');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   if (loading) {
     return (
@@ -632,6 +673,103 @@ export default function AdminBillingPage() {
           <p className="px-6 pb-3 pt-2 text-[10px] text-muted-foreground">
             Configuration state reflects env var presence only. Health is derived from PaymentWebhook evidence (last 24h, ≥5 events required). HEALTHY is never claimed from env var presence alone.
           </p>
+        </CardContent>
+      </Card>
+
+      {/* ─── Gateway Setup Instructions (exact missing env vars) ─── */}
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="flex items-center gap-2 text-sm font-medium">
+            <CreditCard className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+            Gateway Setup
+            <span className="ml-auto text-[11px] text-muted-foreground">
+              Exact environment variables to configure — values are never shown
+            </span>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="px-0 pb-0">
+          {setupError ? (
+            <p className="px-6 pb-4 text-xs text-muted-foreground">{setupError}</p>
+          ) : !setupReport ? (
+            <p className="px-6 pb-4 text-xs text-muted-foreground">Loading gateway configuration…</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="pl-6">Provider</TableHead>
+                  <TableHead>Requirement</TableHead>
+                  <TableHead>Environment variable</TableHead>
+                  <TableHead className="pr-6 text-right">Status</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {/* Stripe credentials */}
+                <TableRow>
+                  <TableCell className="pl-6 text-xs font-medium" rowSpan={3}>Stripe</TableCell>
+                  <TableCell className="text-xs">API secret key</TableCell>
+                  <TableCell className="text-xs font-mono">{setupReport.stripe.secretKey.envVar}</TableCell>
+                  <TableCell className="pr-6 text-right">{configBadge(setupReport.stripe.secretKey.configured ? 'CONFIGURED' : 'NOT_CONFIGURED')}</TableCell>
+                </TableRow>
+                <TableRow>
+                  <TableCell className="text-xs">Publishable key</TableCell>
+                  <TableCell className="text-xs font-mono">{setupReport.stripe.publishableKey.envVar}</TableCell>
+                  <TableCell className="pr-6 text-right">{configBadge(setupReport.stripe.publishableKey.configured ? 'CONFIGURED' : 'NOT_CONFIGURED')}</TableCell>
+                </TableRow>
+                <TableRow>
+                  <TableCell className="text-xs">Webhook signing secret</TableCell>
+                  <TableCell className="text-xs font-mono">{setupReport.stripe.webhookSecret.envVar}</TableCell>
+                  <TableCell className="pr-6 text-right">{configBadge(setupReport.stripe.webhookSecret.configured ? 'CONFIGURED' : 'NOT_CONFIGURED')}</TableCell>
+                </TableRow>
+                {/* Stripe plan price IDs */}
+                {Object.entries(setupReport.stripe.plans).map(([plan, cycles]) =>
+                  Object.entries(cycles).map(([cycle, s]) => (
+                    <TableRow key={`stripe-${plan}-${cycle}`}>
+                      <TableCell className="pl-6 text-xs font-medium">Stripe</TableCell>
+                      <TableCell className="text-xs capitalize">{plan} plan · {cycle} Price ID</TableCell>
+                      <TableCell className="text-xs font-mono">{s.matchedVia ?? s.canonicalEnvVar}</TableCell>
+                      <TableCell className="pr-6 text-right">{configBadge(s.configured ? 'CONFIGURED' : 'NOT_CONFIGURED')}</TableCell>
+                    </TableRow>
+                  ))
+                )}
+                {/* Razorpay credentials */}
+                <TableRow>
+                  <TableCell className="pl-6 text-xs font-medium" rowSpan={3}>Razorpay</TableCell>
+                  <TableCell className="text-xs">Key ID</TableCell>
+                  <TableCell className="text-xs font-mono">{setupReport.razorpay.keyId.envVar}</TableCell>
+                  <TableCell className="pr-6 text-right">{configBadge(setupReport.razorpay.keyId.configured ? 'CONFIGURED' : 'NOT_CONFIGURED')}</TableCell>
+                </TableRow>
+                <TableRow>
+                  <TableCell className="text-xs">Key secret</TableCell>
+                  <TableCell className="text-xs font-mono">{setupReport.razorpay.keySecret.envVar}</TableCell>
+                  <TableCell className="pr-6 text-right">{configBadge(setupReport.razorpay.keySecret.configured ? 'CONFIGURED' : 'NOT_CONFIGURED')}</TableCell>
+                </TableRow>
+                <TableRow>
+                  <TableCell className="text-xs">Webhook secret</TableCell>
+                  <TableCell className="text-xs font-mono">{setupReport.razorpay.webhookSecret.envVar}</TableCell>
+                  <TableCell className="pr-6 text-right">{configBadge(setupReport.razorpay.webhookSecret.configured ? 'CONFIGURED' : 'NOT_CONFIGURED')}</TableCell>
+                </TableRow>
+                {/* Razorpay plan IDs */}
+                {Object.entries(setupReport.razorpay.plans).map(([plan, cycles]) =>
+                  Object.entries(cycles).map(([cycle, s]) => (
+                    <TableRow key={`rzp-${plan}-${cycle}`}>
+                      <TableCell className="pl-6 text-xs font-medium">Razorpay</TableCell>
+                      <TableCell className="text-xs capitalize">{plan} plan · {cycle} Plan ID</TableCell>
+                      <TableCell className="text-xs font-mono">{s.canonicalEnvVar}</TableCell>
+                      <TableCell className="pr-6 text-right">{configBadge(s.configured ? 'CONFIGURED' : 'NOT_CONFIGURED')}</TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          )}
+          <div className="px-6 pb-4 pt-3 space-y-1.5">
+            <p className="text-[10px] text-muted-foreground">
+              Razorpay one-time order checkout works with credentials alone (no Plan IDs needed). Razorpay recurring subscriptions additionally require the six Plan ID mappings above. Stripe checkout additionally requires the per-plan Price IDs above.
+            </p>
+            <p className="text-[10px] text-muted-foreground">
+              Setup guides: <span className="font-mono">docs/04-secrets-and-configuration/STRIPE-SETUP.md</span> · <span className="font-mono">docs/04-secrets-and-configuration/RAZORPAY-SETUP.md</span>. After setting variables, restart the server and reload this page.
+            </p>
+          </div>
         </CardContent>
       </Card>
 

@@ -161,6 +161,7 @@ model User {
   securityAlerts           SecurityAlert[]
   knownDevices             KnownDevice[]
   aiCostRecords            AiCostRecord[]
+  aiUsageEvents            AiUsageEvent[]
   fileContexts             FileContext[]
   meetings                 Meeting[]
   googleCalendarTokens     GoogleCalendarToken[]
@@ -313,6 +314,10 @@ model Organization {
   customDomain String?
   branding     String? // JSON: { primaryColor, accentColor, hideBranding }
   ownerId      String
+  // Workspace seat accounting. seatsReserved includes active members and
+  // unexpired pending invitations; updates must be transactional.
+  seatLimit     Int     @default(1)
+  seatsReserved Int     @default(1)
 
   members              OrgMember[]
   invitations          OrgInvitation[]
@@ -345,6 +350,7 @@ model OrgMember {
   orgId  String
   userId String
   role   String @default("member") // owner, admin, member, viewer
+  status String @default("active") // active, suspended, deactivated
 
   organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -354,6 +360,7 @@ model OrgMember {
   @@unique([orgId, userId])
   @@index([orgId])
   @@index([userId])
+  @@index([orgId, status])
 }
 
 model OrgInvitation {
@@ -365,6 +372,8 @@ model OrgInvitation {
   invitedBy  String
   expiresAt  DateTime
   acceptedAt DateTime?
+  // True while this pending invitation holds a workspace seat reservation.
+  seatReserved Boolean @default(true)
 
   organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
   inviter      User         @relation("InvitedBy", fields: [invitedBy], references: [id], onDelete: Cascade)
@@ -374,6 +383,7 @@ model OrgInvitation {
   @@index([orgId])
   @@index([token])
   @@index([email])
+  @@index([orgId, seatReserved])
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -689,6 +699,7 @@ model Lead {
   scoreReasoning        String?
 
   stage       String  @default("discovered")
+  customStageId String? // NEW-05: workspace PipelineCustomStage reference (service-enforced, no FK)
   emailStatus String? // none, sent, bounced, opened, replied, unsubscribed
 
   hasWebsite        Boolean @default(false)
@@ -737,6 +748,11 @@ model Lead {
   sourceUrl          String?
   discoveredVia      String?
   verificationStatus String?
+  // #262 field-level provenance: the provider's own stable record
+  // identifier (Apollo organization id, GLEIF LEI, Companies House
+  // company number, OSM element id, …). Nullable; legacy rows read as
+  // null. Lets users cross-reference the record on the provider site.
+  providerRecordId   String?
 
   // Phase 9 — run metadata: the discovery job that produced this lead
   // (additive, nullable; legacy rows read as null). Together with
@@ -1124,6 +1140,100 @@ model EmailUnsubscribe {
   @@index([email])
   @@index([token])
   @@index([userId])
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// EMAIL VERIFICATION & SUPPRESSION (NEW-02 / expansion package)
+// [MIGRATE-NOTE] EmailVerification is an address-level deliverability
+//   fact (like a DNS cache), keyed by the normalized email address.
+//   It stores NO tenant content beyond the address itself.
+// [MIGRATE-NOTE] EmailSuppression unifies unsubscribe / hard-bounce /
+//   complaint / manual suppression for pre-send eligibility. Scope:
+//   userId (personal) and optionally orgId (workspace-wide). Service
+//   level dedupe; see src/lib/email/pre-send-eligibility.ts.
+// ═══════════════════════════════════════════════════════════════════
+model EmailVerification {
+  id         String   @id @default(cuid())
+  email      String   @unique
+  // valid | invalid | risky | unknown | catch_all
+  status     String
+  // Adapter that produced the result: none (local syntax+MX only),
+  // millionverifier, or another configured adapter id.
+  provider   String
+  // What the classification is based on: syntax | mx | provider | cache | provider_error
+  source     String
+  confidence Float?
+  // Adapter detail summary (classification codes, no credentials, no raw response bodies).
+  detail     String?
+  checkedAt  DateTime @default(now())
+  // Freshness window; NULL for statuses that do not go stale (invalid).
+  expiresAt  DateTime?
+
+  @@index([status])
+  @@index([checkedAt])
+}
+
+model EmailSuppression {
+  id        String   @id @default(cuid())
+  email     String
+  // Owning user (always set — the sending account's owner).
+  userId    String
+  // Workspace scope when the suppression applies to the whole workspace.
+  orgId     String?
+  // unsubscribe | hard_bounce | complaint | manual
+  reason    String
+  // system | import | manual
+  source    String   @default("system")
+  note      String?
+  createdAt DateTime @default(now())
+
+  @@unique([email, userId, orgId])
+  @@index([email])
+  @@index([userId])
+  @@index([orgId])
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// SOCIAL DRAFT LIBRARY (NEW-03 / expansion package)
+// [MIGRATE-NOTE] DRAFT-ONLY by design: AcquisitionOS does NOT publish
+//   to LinkedIn/Instagram (no platform API authorization exists).
+//   Drafts are created, edited (revision history), submitted for HUMAN
+//   approval, approved/rejected, and marked handed off for the user to
+//   act on manually. There is no automated-publishing code path — that
+//   is the honest limitation, disclosed in UI and docs.
+// [MIGRATE-NOTE] Plain String userId (Phase 26 v2 pattern — no
+//   back-relation on User required).
+// ═══════════════════════════════════════════════════════════════════
+model SocialDraft {
+  id          String   @id @default(cuid())
+  userId      String
+  orgId       String?
+  leadId      String?
+  campaignId  String?
+  // linkedin | instagram
+  platform    String
+  // connection_note | direct_message | follow_up
+  contentType String
+  content     String
+  charCount   Int
+  // draft | pending_approval | approved | rejected | handed_off
+  status      String   @default("draft")
+  revision    Int      @default(1)
+  // Bounded JSON array of { content, charCount, savedAt } entries.
+  revisionHistory String?
+  reviewedBy  String?
+  reviewedAt  DateTime?
+  reviewNote  String?
+  handoffNote String?
+  handoffAt   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([userId, platform, status])
+  @@index([leadId])
+  @@index([status])
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -1646,7 +1756,7 @@ model AuditLog {
   @@index([severity])
   @@index([requestId])
   @@index([securityEventType])
-  @@index([sequence])
+  @@unique([sequence])
 }
 
 model SystemEvent {
@@ -1719,6 +1829,29 @@ model ApiKeyUsage {
   @@index([userId])
   @@index([endpoint])
   @@index([createdAt])
+}
+
+// Durable Idempotency-Key replay store for POST /api/v1 (NEW-07 /
+// mandate §18 / W4-D). Written by the api-v1 middleware AFTER a handler
+// returns a 2xx-4xx status; replayed when the same API key retries the
+// same key + method/path/body. requestHash = sha256(method + '\n' +
+// path + '\n' + bodyHash) — a retry with a DIFFERENT request is
+// rejected as key reuse. Deliberately relation-free and additive: the
+// ApiKey model is untouched, and apiKeyId is written/read exclusively
+// by the middleware (which has already verified the key), so a foreign
+// key would add no enforcement this table does not already have.
+model ApiRequestIdempotency {
+  id             String   @id @default(cuid())
+  apiKeyId       String
+  idempotencyKey String
+  requestHash    String?
+  endpoint       String
+  statusCode     Int
+  responseBody   String
+  createdAt      DateTime @default(now())
+
+  @@index([createdAt])
+  @@unique([apiKeyId, idempotencyKey])
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -1972,6 +2105,10 @@ model UserSettings {
   // personalization. JSON object of optional string fields; NOT the same concept
   // as business profiles. Nullable + additive (legacy rows unaffected).
   personalContext     String?
+  // Personal AI routing preferences. Credentials themselves remain in UserAIProvider.
+  aiExecutionMode          String  @default("managed") // managed | byok
+  aiByokDefaultProvider    String?
+  aiByokDefaultModel       String?
 
   @@index([userId])
 }
@@ -2250,6 +2387,30 @@ model AiCostRecord {
   @@index([model])
   @@index([costUsd])
   @@index([createdAt])
+}
+
+// Durable provider usage telemetry. This records what the adapter reports;
+// it deliberately does not invent provider prices or a USD amount.
+model AiUsageEvent {
+  id               String   @id @default(cuid())
+  requestId        String   @unique
+  userId           String
+  action           String
+  provider         String
+  model            String
+  credentialSource String   // byok | managed | platform | unknown
+  totalTokens      Int      @default(0)
+  latencyMs        Int      @default(0)
+  attempt          Int      @default(1)
+  success          Boolean  @default(false)
+  createdAt        DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([provider, model])
+  @@index([action])
+  @@index([credentialSource, createdAt])
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -3080,6 +3241,7 @@ model ProspectPipeline {
   step1ResearchJson String? // STEP 1: company deep research result (JSON)
   step2GapsJson     String? // STEP 2: detected gaps (JSON)
   step3MatchJson    String? // STEP 3: offer-vs-gap match result (JSON)
+  step3bStrategyJson String? // STEP 3b: how-we-can-help strategy report (observed/inferred opportunities, NEW-01)
   step4PitchJson    String? // STEP 4: personalized pitch (JSON)
   step5EmailJson    String? // STEP 5: smart email draft (JSON)
   overallScore      Float? // 0-100 offer-fit score
@@ -3767,6 +3929,7 @@ model Task {
   userId      String
   orgId       String?
   leadId      String?
+  meetingId   String? // NEW-04: originating meeting (service-enforced link, no FK)
   title       String
   priority    String    @default("medium") // low | medium | high | urgent
   status      String    @default("open") // open | in_progress | completed | cancelled
@@ -3777,6 +3940,7 @@ model Task {
 
   @@index([userId])
   @@index([leadId])
+  @@index([meetingId])
   @@index([status])
   @@index([dueAt])
 }
@@ -4239,4 +4403,785 @@ model SensitiveActionConfirmation {
   @@index([status])
   @@index([actionType])
   @@index([expiresAt])
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// NEW-01..NEW-12 EXPANSION — ADDITIVE FOUNDATION (2026-12-30)
+//
+// Six additive migration groups (20261230150000..20261230200000):
+//   20261230150000_meeting_intelligence   → MeetingIntelligence (+ Task.meetingId)
+//   20261230160000_crm_foundation          → Company, LeadCompany,
+//                                            CustomFieldDefinition,
+//                                            CustomFieldValue, SavedView
+//                                            (+ Lead.customStageId)
+//   20261230170000_public_api_webhooks     → WebhookEndpoint, WebhookDelivery
+//   20261230180000_integration_framework   → IntegrationConnection, SyncRun,
+//                                            SyncConflict
+//   20261230190000_onboarding_adoption     → AdoptionEvent
+//   20261230200000_enterprise_custom_objects→ CustomObject, CustomObjectField,
+//                                            CustomObjectRecord
+//
+// Design rules (identical to the NEW-02/NEW-03 precedent):
+//   - Additive plain tables ONLY; no foreign keys to/from existing tables,
+//     no existing column changes, no data migration required.
+//   - Tenant isolation (userId/orgId scoping) is enforced in the service
+//     layer; the DB keeps per-table unique constraints for integrity.
+//   - JSON-shaped columns are stored as TEXT (SQLite/PostgreSQL portable).
+//   - Each migration.sql header documents its rollback statement.
+// ═══════════════════════════════════════════════════════════════════
+
+// NEW-04 — structured meeting intelligence extracted from post-meeting
+// notes: agenda context, outcomes, objections, buying signals, pain
+// points, next actions, proposal-relevant facts and a confirmed
+// pipeline update. One row per meeting (upsert semantics).
+model MeetingIntelligence {
+  id             String   @id @default(cuid())
+  meetingId      String   @unique
+  userId         String
+  orgId          String?
+  researchContext String? // JSON: lead research snapshot at meeting time
+  facts          String   @default("{}") // JSON: { outcomes, objections, buyingSignals, requirements, painPoints }
+  nextActions    String   @default("[]") // JSON: [{ text, dueAt, assignee }]
+  proposedStage  String? // canonical Lead.stage candidate
+  stageReasoning String? // human-readable evidence trace
+  confidence     String   @default("medium") // low | medium | high
+  pipelineStatus String   @default("pending") // pending | confirmed | rejected
+  confirmedBy    String?
+  confirmedAt    DateTime?
+  source         String   @default("notes") // notes | manual (recording/transcription disabled by design)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([userId])
+  @@index([orgId])
+  @@index([pipelineStatus])
+}
+
+// NEW-05 — companies and lead↔company associations.
+model Company {
+  id        String   @id @default(cuid())
+  userId    String
+  orgId     String?
+  name      String
+  domain    String?
+  industry  String?
+  size      String?
+  website   String?
+  phone     String?
+  address   String?
+  notes     String?
+  createdBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, orgId, name])
+  @@index([userId])
+  @@index([orgId])
+  @@index([domain])
+}
+
+model LeadCompany {
+  id           String   @id @default(cuid())
+  leadId       String
+  companyId    String
+  userId       String
+  orgId        String?
+  relationship String   @default("contact") // contact | primary | partner | vendor
+  title        String? // contact's role/title at the company
+  isPrimary    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  @@unique([leadId, companyId])
+  @@index([leadId])
+  @@index([companyId])
+  @@index([userId])
+  @@index([orgId])
+}
+
+// NEW-05 — workspace-scoped custom fields on lead/company/deal entities.
+model CustomFieldDefinition {
+  id          String   @id @default(cuid())
+  userId      String
+  orgId       String?
+  entityType  String // lead | company | deal
+  apiName     String // stable key, [a-z][a-z0-9_]{0,39}
+  label       String
+  fieldType   String // text | number | date | select | multiselect | boolean | url | email
+  options     String   @default("[]") // JSON: select/multiselect choices
+  description String?
+  isActive    Boolean  @default(true)
+  createdBy   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([userId, orgId, entityType, apiName])
+  @@index([userId])
+  @@index([orgId])
+  @@index([entityType])
+}
+
+model CustomFieldValue {
+  id           String   @id @default(cuid())
+  definitionId String
+  entityType   String
+  entityId     String
+  value        String?
+  updatedBy    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([definitionId, entityId])
+  @@index([entityType, entityId])
+  @@index([definitionId])
+}
+
+// NEW-05 — saved/advanced filters per entity with optional sharing.
+model SavedView {
+  id         String   @id @default(cuid())
+  userId     String
+  orgId      String?
+  name       String
+  entityType String // lead | company | deal | task
+  filters    String   @default("{}") // JSON: { field, op, value }[]
+  sortBy     String   @default("createdAt")
+  sortDir    String   @default("desc")
+  columns    String   @default("[]") // JSON: visible column keys
+  isShared   Boolean  @default(false)
+  createdBy  String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([userId])
+  @@index([orgId])
+  @@index([entityType])
+}
+
+// NEW-07 — outbound webhook endpoints. The signing secret is AES-256-GCM
+// encrypted at rest ("v1:<iv>:<tag>:<ct>") and only ever returned in
+// plaintext ONCE (at creation/rotation).
+model WebhookEndpoint {
+  id                 String    @id @default(cuid())
+  userId             String
+  orgId              String?
+  url                String // https:// enforced
+  description        String?
+  events             String    @default("[]") // JSON: subscribed event types
+  secretEncrypted    String
+  status             String    @default("active") // active | paused
+  pausedReason       String?
+  consecutiveFailures Int      @default(0)
+  lastSuccessAt      DateTime?
+  lastFailureAt      DateTime?
+  lastRotatedAt      DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([orgId])
+  @@index([status])
+}
+
+// NEW-07 — one row per delivery attempt batch (at-least-once semantics;
+// eventId is the idempotency key the receiver uses to deduplicate).
+model WebhookDelivery {
+  id             String    @id @default(cuid())
+  endpointId     String
+  eventId        String // idempotency key (unique per endpoint)
+  eventType      String
+  payload        String // JSON string
+  sequence       Int // per-endpoint monotonic ordering
+  status         String    @default("pending") // pending | delivered | failed | dead
+  attempts       Int       @default(0)
+  nextAttemptAt  DateTime?
+  lastAttemptAt  DateTime?
+  lastStatusCode Int?
+  lastError      String?
+  responseSnippet String?
+  createdAt      DateTime  @default(now())
+  deliveredAt    DateTime?
+
+  @@unique([endpointId, eventId])
+  @@index([endpointId, sequence])
+  @@index([status, nextAttemptAt])
+}
+
+// NEW-08 — external system connections (connector-based). Credentials are
+// AES-256-GCM encrypted; status lifecycle draft → testing → active with
+// automatic pause on repeated failure. All external side effects require
+// an ACTIVE connection and are audited.
+model IntegrationConnection {
+  id                  String   @id @default(cuid())
+  userId              String
+  orgId               String?
+  connectorId         String // registry key (generic_rest | csv_source | …)
+  name                String
+  status              String   @default("draft") // draft | testing | active | paused | disconnected
+  credentialsEncrypted String?
+  config              String   @default("{}") // JSON: connector-specific options
+  fieldMappings       String   @default("[]") // JSON: [{ source, target, transform }]
+  conflictPolicy      String   @default("manual") // newest_wins | source_wins | target_wins | manual
+  syncDirection       String   @default("pull") // pull | push | bidirectional
+  lastCursor          String? // JSON: connector-specific resume cursor
+  lastHealth          String   @default("{}") // JSON: { ok, checkedAt, detail }
+  createdBy           String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@index([userId])
+  @@index([orgId])
+  @@index([connectorId])
+  @@index([status])
+}
+
+// NEW-08 — one row per sync execution with resumable cursor state.
+model SyncRun {
+  id               String    @id @default(cuid())
+  connectionId     String
+  direction        String // pull | push
+  status           String    @default("running") // running | completed | failed | canceled
+  recordsProcessed Int       @default(0)
+  recordsCreated   Int       @default(0)
+  recordsUpdated   Int       @default(0)
+  recordsSkipped   Int       @default(0)
+  conflictsDetected Int      @default(0)
+  cursor           String? // JSON: resume point
+  error            String?
+  startedAt        DateTime  @default(now())
+  finishedAt       DateTime?
+
+  @@index([connectionId])
+  @@index([status])
+  @@index([startedAt])
+}
+
+// NEW-08 — detected field/record conflicts with explicit resolution state.
+model SyncConflict {
+  id             String    @id @default(cuid())
+  connectionId   String
+  runId          String?
+  entityType     String
+  externalId     String
+  localId        String?
+  localSnapshot  String? // JSON
+  remoteSnapshot String? // JSON
+  status         String    @default("pending") // pending | resolved | skipped
+  resolution     String? // source_wins | target_wins | manual_merge | skipped
+  resolvedBy     String?
+  resolvedAt     DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([connectionId, status])
+  @@index([runId])
+}
+
+// NEW-09 — product adoption events. (userId, eventType, entityRef) is
+// unique: recordAdoptionEvent is idempotent (replays are no-ops).
+model AdoptionEvent {
+  id         String   @id @default(cuid())
+  userId     String
+  orgId      String?
+  eventType  String // e.g. guide_step_completed, first_lead_discovered, workflow_completed
+  entityRef  String   @default("") // dedup scope ("" when not applicable)
+  metadata   String   @default("{}") // JSON
+  occurredAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, eventType, entityRef])
+  @@index([userId])
+  @@index([orgId])
+  @@index([eventType])
+}
+
+// NEW-11 — enterprise custom objects: definitions, fields and records.
+// DDL (create/drop) is owner/admin-gated; apiName is stable once records
+// exist. Records are JSONB-style dataValues validated against the field
+// definitions in the service layer.
+model CustomObject {
+  id           String   @id @default(cuid())
+  userId      String
+  orgId       String?
+  apiName     String // stable plural key, [a-z][a-z0-9_]{1,39}
+  label       String
+  labelPlural String
+  description String?
+  primaryField String? // apiName of the display field
+  isActive    Boolean  @default(true)
+  createdBy   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([userId, orgId, apiName])
+  @@index([userId])
+  @@index([orgId])
+}
+
+model CustomObjectField {
+  id          String   @id @default(cuid())
+  objectId    String
+  apiName     String
+  label       String
+  fieldType   String // text | number | date | boolean | select | multiselect | email | url
+  options     String   @default("[]") // JSON
+  isRequired  Boolean  @default(false)
+  validation  String   @default("{}") // JSON: { min, max, pattern }
+  createdAt   DateTime @default(now())
+
+  @@unique([objectId, apiName])
+  @@index([objectId])
+}
+
+model CustomObjectRecord {
+  id          String   @id @default(cuid())
+  objectId    String
+  userId      String
+  orgId       String?
+  dataValues  String   @default("{}") // JSON: { fieldApiName: value }
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([objectId])
+  @@index([userId])
+  @@index([orgId])
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// NEW-11 functional foundation (issues #254–#256): custom-object
+// relationships (S1), workflow rules (S2), segments (S3), campaigns +
+// marketing-automation data model (S4), business units + reporting (S5).
+// All tables additive; no FK constraints (house convention — tenant
+// isolation enforced in the service layer); tenancy follows the F1
+// (userId = scope owner, orgId nullable for personal scope) pattern.
+// ═══════════════════════════════════════════════════════════════════
+
+// S1 — link DDL between two custom objects (v1: custom_object → custom_object
+// only; links to core records are a pending product-owner decision).
+model CustomObjectLink {
+  id               String   @id @default(cuid())
+  objectId         String
+  relatedObjectType String  @default("custom_object") // v1: 'custom_object' only
+  relatedObjectId  String
+  apiName          String
+  label            String
+  cardinality      String   // 'one_to_many' | 'many_to_many'
+  onDeletePolicy   String   @default("detach") // 'detach' | 'block' | 'cascade_archive'
+  description      String?
+  createdBy        String
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([objectId, apiName])
+  @@index([relatedObjectId])
+}
+
+// S1 — link VALUES: junction rows attaching a record to a related record.
+model CustomObjectLinkValue {
+  id              String   @id @default(cuid())
+  linkId          String
+  recordId        String
+  relatedRecordId String
+  userId          String
+  orgId           String?
+  createdBy       String
+  createdAt       DateTime @default(now())
+
+  @@unique([linkId, recordId, relatedRecordId])
+  @@index([linkId, recordId])
+  @@index([recordId])
+  @@index([userId, orgId])
+}
+
+// S2 — workflow rule attached to a custom object (triggers use the F3
+// filter vocabulary; actions are ordered; outbound-message actions park
+// in awaiting_approval — never an autonomous send).
+model CustomObjectWorkflowRule {
+  id               String   @id @default(cuid())
+  objectId         String
+  apiName          String
+  label            String
+  triggerType      String   // 'record_created' | 'field_changed' | 'filter_matched'
+  triggerConfig    String   @default("{}") // JSON: e.g. { fieldApiName }
+  conditionFilters String   @default("[]") // JSON: F3 filter shape
+  actions          String   @default("[]") // JSON: ordered action list
+  isActive         Boolean  @default(true)
+  maxRunsPerDay    Int      @default(100) // per-rule rate cap
+  createdBy        String
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([objectId, apiName])
+  @@index([objectId, isActive])
+}
+
+// S2 — one row per rule execution (status includes awaiting_approval).
+model CustomObjectWorkflowRun {
+  id                String    @id @default(cuid())
+  ruleId            String
+  recordId          String
+  status            String    // 'succeeded' | 'failed' | 'awaiting_approval'
+  output            String?   // JSON: per-action outcomes
+  error             String?
+  triggeredByRunId  String?   // loop guard: set when a run's own write triggered this run
+  startedAt         DateTime  @default(now())
+  finishedAt        DateTime?
+
+  @@index([ruleId, recordId])
+  @@index([recordId])
+}
+
+// S3 — named segment over a custom object's records (count-only previews).
+model CustomObjectSegment {
+  id        String   @id @default(cuid())
+  objectId  String
+  name      String
+  filters   String   @default("[]") // JSON: F3 filter shape
+  isShared  Boolean  @default(false)
+  createdBy String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([objectId, createdBy, name])
+  @@index([objectId, isShared])
+}
+
+// S4 — campaign (entry segment + ordered journey). Outbound steps are
+// draft/approval-gated only; suppression + frequency caps are engine-level.
+model Campaign {
+  id             String   @id @default(cuid())
+  userId         String
+  orgId          String?
+  name           String
+  status         String   @default("draft") // 'draft' | 'active' | 'paused' | 'archived'
+  entrySegmentId String?
+  description    String?
+  createdBy      String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([userId, orgId, name])
+  @@index([userId, orgId, status])
+  @@index([entrySegmentId])
+}
+
+// S4 — ordered journey step.
+model CampaignStep {
+  id                  String  @id @default(cuid())
+  campaignId          String
+  position            Int
+  stepType           String  // 'wait' | 'approval_gate' | 'email_draft' | 'social_draft' | 'task' | 'webhook'
+  config              String  @default("{}") // JSON: per-type config
+  suppressionEnforced Boolean @default(true)
+  frequencyCapKey     String?
+
+  @@unique([campaignId, position])
+}
+
+// S4 — one membership per record per campaign.
+model CampaignMembership {
+  id                  String    @id @default(cuid())
+  campaignId          String
+  recordId            String    // CustomObjectRecord.id
+  contactRef          String?   // normalized email used for suppression/caps
+  status              String    @default("active") // 'active' | 'awaiting_approval' | 'exited' | 'failed'
+  currentStepPosition Int       @default(0)
+  stepEnteredAt      DateTime?
+  enteredAt           DateTime  @default(now())
+  exitedAt            DateTime?
+  exitReason          String?   // 'completed' | 'suppressed' | 'frequency_capped' | 'campaign_paused' | 'error'
+
+  @@unique([campaignId, recordId])
+  @@index([campaignId, status])
+  @@index([contactRef])
+}
+
+// S4 — workspace suppression list (evaluated before ANY step executes).
+model SuppressionEntry {
+  id         String   @id @default(cuid())
+  userId     String
+  orgId      String?
+  contactRef String
+  reason     String
+  createdBy  String
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, orgId, contactRef])
+  @@index([userId, orgId])
+}
+
+// S5 — business unit (workspace sub-grouping for rollup access boundaries).
+model BusinessUnit {
+  id          String   @id @default(cuid())
+  userId      String
+  orgId       String
+  name        String
+  description String?
+  createdBy   String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([orgId, name])
+}
+
+// S5 — unit membership drives rollup visibility (unit members + owner/admin).
+model BusinessUnitMember {
+  id        String   @id @default(cuid())
+  unitId    String
+  userId    String
+  role      String   @default("member") // 'member' | 'lead'
+  createdAt DateTime @default(now())
+
+  @@unique([unitId, userId])
+}
+
+// S5 — saved rollup definition over a custom object (computed on demand,
+// bounded scans — no pre-aggregation tables).
+model CustomObjectReport {
+  id         String   @id @default(cuid())
+  userId     String
+  orgId      String?
+  unitId     String?
+  objectId   String
+  name       String
+  definition String   @default("{}") // JSON: { field, aggregation, filters? }
+  isShared   Boolean  @default(false)
+  createdBy  String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([userId, orgId])
+  @@index([unitId])
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// NEW-02 (#226): mailbox warmup provider abstraction + governed
+// lifecycle. NO provider is authorized yet — the activation blocker is
+// documented in docs/product/email/WARMUP-PROVIDER-EVALUATION.md; no
+// credentials are stored and no warmup exchange is claimed to run.
+// ═══════════════════════════════════════════════════════════════════
+
+model WarmupMailbox {
+  id               String    @id @default(cuid())
+  userId           String
+  orgId            String?
+  emailAddress     String
+  displayName      String?
+  providerKey      String?   // registry key of the provider selected for this mailbox
+  status           String    @default("not_configured") // 'not_configured' | 'evaluation' | 'provisioned' | 'warming' | 'active' | 'paused' | 'stopped' | 'failed'
+  rampStage        Int       @default(0) // current position on the ramp schedule (day index)
+  dailyVolumeCap   Int       @default(0) // hard cap; 0 while not warming/active
+  sentToday        Int       @default(0)
+  lastActivityAt   DateTime?
+  consecutiveFailures Int    @default(0)
+  pauseReason      String?
+  createdBy        String
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@unique([userId, orgId, emailAddress])
+  @@index([userId, orgId, status])
+}
+
+// One evaluation/config row per provider per workspace. Authorization is
+// deliberately NOT storable yet — an authorized provider contract does
+// not exist (see the evaluation document).
+model WarmupProviderConfig {
+  id              String   @id @default(cuid())
+  userId          String
+  orgId           String?
+  providerKey     String
+  status          String   @default("not_authorized") // 'not_authorized' | 'evaluation' | 'rejected' | 'authorized'
+  evaluationNotes String?  // JSON: evaluation record (technical/policy/legal)
+  config          String   @default("{}") // JSON: non-secret settings only
+  createdBy       String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([userId, orgId, providerKey])
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// NEW-03 (#230): social account connection lifecycle + governed
+// external actions. There is NO publishing path: official platform
+// outreach APIs are not available to this product, and every external
+// action requires an explicit recorded approval before execution.
+// ═══════════════════════════════════════════════════════════════════
+
+model SocialAccountConnection {
+  id            String    @id @default(cuid())
+  userId        String
+  orgId         String?
+  platform      String    // 'linkedin' | 'instagram'
+  status        String    @default("pending_authorization") // 'pending_authorization' | 'connected' | 'revoked' | 'expired' | 'failed'
+  accountHandle String?
+  grantedScopes String    @default("[]") // JSON list of granted capability scopes
+  consentAt     DateTime?
+  authorizedAt  DateTime?
+  revokedAt     DateTime?
+  revocationReason String?
+  lastCheckedAt DateTime?
+  rateLimitState String    @default("{}") // JSON: per-window counters
+  createdBy     String
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([userId, orgId, platform])
+  @@index([userId, orgId, status])
+}
+
+// Governed external action: an approved draft may be REQUESTED for
+// external publishing; it is executed only after an explicit, recorded
+// approval — and today the execution adapter refuses honestly because
+// no platform API access exists.
+model SocialExternalAction {
+  id             String    @id @default(cuid())
+  userId         String
+  orgId          String?
+  connectionId   String?
+  draftId        String?   // SocialDraft.id this action refers to
+  actionType     String    // 'publish' | 'message' | 'follow'
+  status         String    @default("pending_approval") // 'pending_approval' | 'approved' | 'executed' | 'refused' | 'failed'
+  requestedBy    String
+  approvedBy     String?
+  approvedAt     DateTime?
+  executedAt     DateTime?
+  refusalReason  String?
+  outcome        String?   // JSON: execution outcome record
+  createdAt      DateTime  @default(now())
+
+  @@index([userId, orgId, status])
+  @@index([draftId])
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// NEW-05 (#236): queryable lead stage history (append-only journal of
+// every stage transition, written best-effort by moveLeadToStage).
+// ═══════════════════════════════════════════════════════════════════
+
+model LeadStageHistory {
+  id        String   @id @default(cuid())
+  leadId    String
+  orgId     String?
+  fromStage String?
+  toStage   String
+  changedBy String
+  source    String   @default("manual") // 'manual' | 'workflow' | 'reply' | 'meeting' | 'api' | 'autopilot'
+  changedAt DateTime @default(now())
+
+  @@index([leadId, changedAt])
+  @@index([orgId, changedAt])
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// #262 / #190 / #191: external provider usage accounting.
+// One row per billable provider operation (Apollo search page,
+// MillionVerifier single/bulk credit, Hunter search, …) so cost and
+// usage are attributable per tenant WITHOUT recording any secret
+// values. `requestId` is the caller-supplied idempotency key
+// (provider + operation + run identity) — UNIQUE so a retried run
+// never double-counts.
+// ═══════════════════════════════════════════════════════════════════
+
+// ═══════════════════════════════════════════════════════════════════
+// Phase 2 (#151) — Workspace provider credential + budget control plane
+//
+// WorkspaceProviderCredential: workspace-level BYOK for NON-AI provider
+// integrations (apollo, millionverifier, hunter, companies_house, …).
+// The credential is AES-256-GCM encrypted; only the masked hint is ever
+// projected through read APIs. Unique per (orgId, provider).
+//
+// ProviderBudgetConfig: per-workspace provider enablement + monthly
+// request ceiling enforced by the central pre-call guard
+// (assertProviderCallAllowed). Null monthlyLimit = unlimited.
+// ═══════════════════════════════════════════════════════════════════
+
+model WorkspaceProviderCredential {
+  id                  String    @id @default(cuid())
+  orgId               String
+  provider            String // apollo | millionverifier | hunter | companies_house | …
+  encryptedCredential String // AES-256-GCM encrypted API key
+  credentialHint      String // masked prefix for display (never the value)
+  status              String    @default("active") // active | invalid
+  lastValidatedAt     DateTime?
+  lastValidationError String?
+  createdById         String
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@unique([orgId, provider])
+  @@index([orgId])
+  @@index([provider])
+  @@index([status])
+}
+
+model ProviderBudgetConfig {
+  id          String   @id @default(cuid())
+  orgId       String
+  provider    String
+  enabled     Boolean  @default(true) // workspace provider kill-switch
+  monthlyLimit Int?    // max counted provider operations per calendar month (null = unlimited)
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+
+  @@unique([orgId, provider])
+  @@index([orgId])
+  @@index([provider])
+}
+
+model ProviderUsageEvent {
+  id          String   @id @default(cuid())
+  requestId   String   @unique
+  userId      String?
+  orgId       String?
+  provider    String // apollo | millionverifier | hunter | …
+  operation   String // organization_search | people_search | enrichment | single_verify | bulk_verify …
+  units       Int      @default(1) // pages / emails / credits consumed
+  creditCost  Int      @default(0) // provider-billed credits when known
+  success     Boolean  @default(true)
+  // Small summary (no credentials, no raw provider bodies).
+  detail      String?
+  createdAt   DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([orgId, createdAt])
+  @@index([provider, operation])
+  @@index([createdAt])
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// #191 / #223: MillionVerifier bulk verification pipeline state.
+// A job is created when the user submits a list of emails for bulk
+// verification; it tracks the provider file id, poll status and the
+// reconciliation outcome. Verification rows themselves are upserted
+// into EmailVerification (idempotent on the email key) — this table
+// only tracks the JOB, never raw provider payloads.
+// status: uploaded | in_progress | finished | canceled | error | reconciled
+// ═══════════════════════════════════════════════════════════════════
+
+model EmailVerificationBulkJob {
+  id              String    @id @default(cuid())
+  userId          String
+  orgId           String?
+  provider        String    @default("millionverifier")
+  // Provider-side identifier (MV file_id) once the upload succeeded.
+  fileProviderId  String?
+  status          String    @default("uploaded")
+  totalEmails     Int       @default(0)
+  // Provider progress counters when the provider reports them.
+  processedCount  Int       @default(0)
+  // Reconciliation outcome: {"valid":n,"invalid":n,"risky":n,"unknown":n,"catch_all":n}
+  resultCountsJson String?
+  // Reconciliation failures that were recorded but could not be parsed
+  // (partial-failure honesty — never silently dropped).
+  failedRowsJson  String?
+  error           String?
+  creditsUsed     Int?
+  uploadedAt      DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  finishedAt      DateTime?
+
+  @@unique([provider, fileProviderId])
+  @@index([userId, status])
+  @@index([orgId, status])
+  @@index([uploadedAt])
 }

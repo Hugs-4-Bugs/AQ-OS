@@ -8,6 +8,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // Use vi.hoisted to create mock before vi.mock is hoisted
 const { mockDb } = vi.hoisted(() => {
   const mockDb = {
+    orgMember: { findFirst: vi.fn() },
     user: {
       findUnique: vi.fn(),
       findFirst: vi.fn(),
@@ -71,6 +72,7 @@ import {
   getClientIp,
   getUserAgent,
   extractBearerToken,
+  getAuthUser,
 } from '@/lib/auth';
 
 import {
@@ -707,5 +709,76 @@ describe('Auth Constants', () => {
   it('should have JWT_SECRET set', () => {
     expect(JWT_SECRET).toBeDefined();
     expect(JWT_SECRET.length).toBeGreaterThan(0);
+  });
+});
+
+
+describe('Authenticated workspace membership revalidation', () => {
+  const baseUser = {
+    id: 'user_workspace_auth',
+    email: 'workspace-auth@test.com',
+    name: 'Workspace User',
+    role: 'owner',
+    plan: 'pro',
+    orgId: 'org_workspace_auth',
+    emailVerified: true,
+    avatar: null,
+    isActive: true,
+    deletedAt: null,
+    mfaConfig: null,
+    subscriptions: [],
+  };
+
+  const requestFor = (token: string) => ({
+    headers: new Headers(),
+    cookies: { get: (name: string) => name === 'access_token' ? { value: token } : undefined },
+  }) as any;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('removes workspace context immediately when persisted membership is suspended', async () => {
+    mockDb.user.findUnique.mockResolvedValue(baseUser);
+    mockDb.orgMember.findFirst.mockResolvedValue(null);
+    const token = generateAccessToken({
+      id: baseUser.id, email: baseUser.email, role: baseUser.role, plan: baseUser.plan,
+      orgId: baseUser.orgId, isTrial: false, trialEndsAt: null,
+    });
+
+    const user = await getAuthUser(requestFor(token));
+
+    expect(mockDb.orgMember.findFirst).toHaveBeenCalledWith({
+      where: { userId: baseUser.id, orgId: baseUser.orgId, status: 'active' },
+      select: { role: true },
+    });
+    expect(user?.orgId).toBeNull();
+  });
+
+  it('uses persisted workspace membership role instead of stale account role', async () => {
+    mockDb.user.findUnique.mockResolvedValue(baseUser);
+    mockDb.orgMember.findFirst.mockResolvedValue({ role: 'viewer' });
+    const token = generateAccessToken({
+      id: baseUser.id, email: baseUser.email, role: baseUser.role, plan: baseUser.plan,
+      orgId: baseUser.orgId, isTrial: false, trialEndsAt: null,
+    });
+
+    const user = await getAuthUser(requestFor(token));
+
+    expect(user?.orgId).toBe(baseUser.orgId);
+    expect(user?.role).toBe('viewer');
+  });
+
+  it('does not query workspace membership for personal accounts', async () => {
+    mockDb.user.findUnique.mockResolvedValue({ ...baseUser, orgId: null });
+    const token = generateAccessToken({
+      id: baseUser.id, email: baseUser.email, role: baseUser.role, plan: baseUser.plan,
+      orgId: null, isTrial: false, trialEndsAt: null,
+    });
+
+    const user = await getAuthUser(requestFor(token));
+
+    expect(user?.orgId).toBeNull();
+    expect(mockDb.orgMember.findFirst).not.toHaveBeenCalled();
   });
 });

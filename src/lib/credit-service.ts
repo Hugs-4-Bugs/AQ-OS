@@ -47,16 +47,27 @@ export const SIGNUP_REWARD_CREDITS = 50;
 
 // ===== INTERFACES =====
 
+/** Detect a Prisma unique-constraint violation (P2002). Used by the
+ * idempotent credit operations: when two concurrent requests race past
+ * the application-level findFirst pre-check, the DB UNIQUE(userId,
+ * idempotencyKey) index on CreditsLedger rejects the loser, which is then
+ * reported as alreadyProcessed instead of double-charging. */
+function isUniqueConstraintViolation(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: unknown }).code === 'P2002'
+  );
+}
+
 export interface DeductCreditsParams {
   userId: string;
   action: CreditAction | string;
   cost: number;
   referenceId?: string;
   idempotencyKey?: string;
-  /** Optional ledger description (Part 2): lets callers record the
-   * charge's business context (source, workflow, run identity) directly
-   * on the CreditsLedger row for a reliable audit trail. Falls back to
-   * the generic "Deducted N credits for ACTION" text. */
+  /** Optional human-readable ledger description (defaults to a generated one). */
   description?: string;
 }
 
@@ -107,9 +118,7 @@ export interface RefundCreditsParams {
   referenceId?: string;
   /** When provided, the refund is applied at most once for this key (idempotent retries). */
   idempotencyKey?: string;
-  /** Optional ledger description: business context for the reversal (why the
-   * refund happened — e.g. a never-started workflow execution). Falls back
-   * to the generic "Refund: N credits returned for failed ACTION" text. */
+  /** Optional human-readable ledger description (defaults to a generated one). */
   description?: string;
 }
 
@@ -131,51 +140,27 @@ export interface RefundCreditsResult {
  * - Return detailed result (success, new balance, ledger entry id)
  */
 export async function deductCredits(params: DeductCreditsParams): Promise<DeductCreditsResult> {
+  // NOTE: destructured OUTSIDE the try so the catch block can reference
+  // `idempotencyKey` for the P2002 race-recovery path.
+  const { userId, action, cost, referenceId, idempotencyKey, description } = params;
+
   try {
-    const { userId, action, cost, referenceId, idempotencyKey, description } = params;
-
-    // ── Head Super Admin bypass ──────────────────────────────────
-    // The canonical Head Super Admin (contact@prabhat.online) has
-    // permanent unlimited entitlements. Credit deduction is skipped
-    // entirely — no balance check, no ledger entry, no limit.
-    const headAdmin = await db.user.findUnique({
-      where: { id: userId },
-      select: { email: true, role: true },
-    });
-    if (headAdmin) {
-      const { isHeadSuperAdmin } = await import('@/lib/head-admin');
-      if (isHeadSuperAdmin({ email: headAdmin.email, role: headAdmin.role })) {
-        return {
-          success: true,
-          newBalance: Number.MAX_SAFE_INTEGER,
-          ledgerEntryId: 'head-admin-bypass',
-          alreadyProcessed: false,
-        };
-      }
-      // ISSUE 8: All platform admins (super_admin, admin) bypass
-      // credit deduction under the centralized platform-admin policy.
-      const { isPlatformAdminWithFullAccess } = await import('@/lib/platform-admin-policy');
-      if (isPlatformAdminWithFullAccess(headAdmin.role)) {
-        return {
-          success: true,
-          newBalance: Number.MAX_SAFE_INTEGER,
-          ledgerEntryId: 'platform-admin-bypass',
-          alreadyProcessed: false,
-        };
-      }
-    }
-
     // Validate cost
     if (cost <= 0) {
       return { success: false, newBalance: 0, error: 'Cost must be greater than 0' };
     }
 
-    // Check idempotency key if provided
+    // Check idempotency key if provided.
+    // Lookup covers BOTH the idempotencyKey column (DB-enforced UNIQUE
+    // backstop) and the legacy composite action label (rows written before
+    // the column existed), so replays of either generation are caught.
+    const ledgerAction = idempotencyKey ? `${action}_idempotent_${idempotencyKey}` : action;
+
     if (idempotencyKey) {
       const existingLedger = await db.creditsLedger.findFirst({
         where: {
           userId,
-          action: `${action}_idempotent_${idempotencyKey}`,
+          OR: [{ idempotencyKey }, { action: ledgerAction }],
         },
       });
 
@@ -190,47 +175,36 @@ export async function deductCredits(params: DeductCreditsParams): Promise<Deduct
       }
     }
 
-    // Atomic transaction: check balance, deduct, create ledger entry.
-    // The DB UNIQUE index on CreditsLedger(userId, idempotencyKey) is the
-    // race-condition backstop: if two concurrent calls with the same
-    // idempotencyKey both pass the findFirst pre-check above and both reach
-    // this transaction, only one create succeeds; the loser throws P2002 and
-    // is handled below by re-reading the existing ledger row.
-    let result: { newBalance: number; ledgerEntryId: string; plan: string };
-    try {
-      result = await db.$transaction(async (tx) => {
-      // Get current user with lock-like behavior (read within transaction)
-      const user = await tx.user.findUnique({
+    // Atomic transaction: check balance, deduct, create ledger entry
+    const result = await db.$transaction(async (tx) => {
+      // ATOMIC BALANCE UPDATE: the deduction is a single
+      // `UPDATE ... SET credits = credits - cost` — there is no
+      // read-then-write window, so concurrent deductions (even with
+      // DIFFERENT idempotency keys) can never lose an update or slip
+      // the balance below zero. A post-update negative check rolls the
+      // whole transaction back when the balance was insufficient.
+      const updated = await tx.user.update({
         where: { id: userId },
+        data: { credits: { decrement: cost } },
         select: { credits: true, plan: true },
       });
 
-      if (!user) {
-        throw new Error('User not found');
+      // Balance check — NEVER allow negative. Throwing inside the
+      // interactive transaction rolls the decrement back.
+      if (updated.credits < 0) {
+        throw new Error(
+          `Insufficient credits: have ${updated.credits + cost}, need ${cost}`
+        );
       }
 
-      // Balance check — NEVER allow negative
-      if (user.credits < cost) {
-        throw new Error(`Insufficient credits: have ${user.credits}, need ${cost}`);
-      }
-
-      const newBalance = user.credits - cost;
-
-      // Update user credits
-      await tx.user.update({
-        where: { id: userId },
-        data: { credits: newBalance },
-      });
+      const newBalance = updated.credits;
 
       // Create ledger entry.
       // NOTE: when an idempotencyKey is provided, the ledger row MUST be written
-      // under the same composite action label that the pre-check above looks for
-      // (`${action}_idempotent_${idempotencyKey}`). Writing the plain `action` here
-      // was the root cause of a double-charge bug: the lookup could never match a
-      // real row, so replays/retries deducted again.
-      // The idempotencyKey column is also set so the DB UNIQUE index can catch
-      // concurrent duplicate inserts that won the findFirst race.
-      const ledgerAction = idempotencyKey ? `${action}_idempotent_${idempotencyKey}` : action;
+      // under the same composite action label that the legacy pre-check above
+      // looks for (`${action}_idempotent_${idempotencyKey}`) AND carry the
+      // idempotencyKey column value so the DB UNIQUE(userId, idempotencyKey)
+      // index enforces exactly-once processing for concurrent duplicates.
       const ledgerEntry = await tx.creditsLedger.create({
         data: {
           userId,
@@ -239,51 +213,15 @@ export async function deductCredits(params: DeductCreditsParams): Promise<Deduct
           balance: newBalance,
           description: description || `Deducted ${cost} credits for ${action}`,
           referenceId: referenceId || null,
-          idempotencyKey: idempotencyKey || null,
+          // DB-enforced idempotency backstop (nullable — historical rows
+          // and non-idempotent writes keep NULL; SQLite treats NULLs as
+          // distinct under UNIQUE).
+          ...(idempotencyKey ? { idempotencyKey } : {}),
         },
       });
 
-      return { newBalance, ledgerEntryId: ledgerEntry.id, plan: user.plan };
-      });
-    } catch (txError) {
-      // Race-condition backstop: a concurrent duplicate request with the same
-      // idempotencyKey inserted first and our insert lost the UNIQUE race.
-      // The P2002 itself proves another call won — return already-processed
-      // even if the winning row isn't visible yet (the winner's transaction
-      // may not have committed at the moment we catch P2002). Re-read
-      // best-effort for the balance; if not visible, return success without
-      // a balance (the caller treats alreadyProcessed as a no-op).
-      if (
-        idempotencyKey &&
-        txError &&
-        typeof txError === 'object' &&
-        'code' in txError &&
-        (txError as { code?: string }).code === 'P2002'
-      ) {
-        const prior = await db.creditsLedger.findFirst({
-          where: { userId, idempotencyKey },
-          orderBy: { createdAt: 'asc' },
-        });
-        if (prior) {
-          return {
-            success: true,
-            newBalance: prior.balance,
-            ledgerEntryId: prior.id,
-            alreadyProcessed: true,
-          };
-        }
-        // P2002 fired but the winning row isn't visible yet (the winner's
-        // transaction is still in-flight). Return alreadyProcessed without
-        // a balance — the caller will NOT double-charge.
-        return {
-          success: true,
-          newBalance: 0,
-          ledgerEntryId: '',
-          alreadyProcessed: true,
-        };
-      }
-      throw txError;
-    }
+      return { newBalance, ledgerEntryId: ledgerEntry.id, plan: updated.plan };
+    });
 
     // Log audit event
     await logCreditEvent(userId, 'credits_deducted', {
@@ -346,6 +284,28 @@ export async function deductCredits(params: DeductCreditsParams): Promise<Deduct
     // If it's an insufficient credits error, return structured error
     if (message.includes('Insufficient credits')) {
       return { success: false, newBalance: 0, error: message };
+    }
+
+    // UNIQUE(userId, idempotencyKey) violation = a concurrent duplicate
+    // request that raced past the findFirst pre-check and LOST. The
+    // transaction (including the balance decrement) was rolled back, and
+    // the winner's ledger row is the single source of truth — report it
+    // as alreadyProcessed instead of double-charging.
+    if (idempotencyKey && isUniqueConstraintViolation(error)) {
+      const existing = await db.creditsLedger.findFirst({
+        where: {
+          userId,
+          OR: [{ idempotencyKey }, { action: `${action}_idempotent_${idempotencyKey}` }],
+        },
+      });
+      if (existing) {
+        return {
+          success: true,
+          newBalance: existing.balance,
+          ledgerEntryId: existing.id,
+          alreadyProcessed: true,
+        };
+      }
     }
 
     console.error('[CreditService] Failed to deduct credits:', error);
@@ -669,22 +629,8 @@ export async function checkCreditSufficiency(
   try {
     const user = await db.user.findUnique({
       where: { id: userId },
-      select: { credits: true, email: true, role: true },
+      select: { credits: true },
     });
-
-    // Head Super Admin bypass — always sufficient
-    if (user) {
-      const { isHeadSuperAdmin } = await import('@/lib/head-admin');
-      if (isHeadSuperAdmin({ email: user.email, role: user.role })) {
-        return { sufficient: true, balance: Number.MAX_SAFE_INTEGER, shortfall: 0 };
-      }
-      // ISSUE 8: All platform admins (super_admin, admin) bypass
-      // credit sufficiency checks under the centralized policy.
-      const { isPlatformAdminWithFullAccess } = await import('@/lib/platform-admin-policy');
-      if (isPlatformAdminWithFullAccess(user.role)) {
-        return { sufficient: true, balance: Number.MAX_SAFE_INTEGER, shortfall: 0 };
-      }
-    }
 
     const balance = user?.credits ?? 0;
     const sufficient = balance >= amount;
@@ -702,25 +648,33 @@ export async function checkCreditSufficiency(
  * Creates a positive ledger entry to reverse the deduction.
  */
 export async function refundCredits(params: RefundCreditsParams): Promise<RefundCreditsResult> {
-  try {
-    const { userId, amount, originalAction, referenceId, idempotencyKey, description } = params;
+  // NOTE: destructured OUTSIDE the try so the catch block can reference
+  // `refundKey`/`refundAction` for the P2002 race-recovery path.
+  const { userId, amount, originalAction, referenceId, idempotencyKey, description } = params;
 
+  // Derived idempotency labels — declared OUTSIDE the try for the same
+  // reason as the destructuring above (P2002 race recovery in catch).
+  const refundAction = idempotencyKey
+    ? `${originalAction}_refund_idempotent_${idempotencyKey}`
+    : `${originalAction}_refund`;
+  const refundKey = idempotencyKey ? `refund:${idempotencyKey}` : null;
+
+  try {
     if (amount <= 0) {
       return { success: false, newBalance: 0, error: 'Refund amount must be greater than 0' };
     }
 
     // Idempotency: when a key is provided, apply the refund at most once.
-    // The ledger row is written under `${originalAction}_refund_idempotent_${key}`
-    // and the pre-check looks for exactly that label (same pattern as deductCredits).
-    const refundAction = idempotencyKey
-      ? `${originalAction}_refund_idempotent_${idempotencyKey}`
-      : `${originalAction}_refund`;
-
-    if (idempotencyKey) {
+    // The ledger row is written under BOTH the legacy composite action
+    // label (`${originalAction}_refund_idempotent_${key}`) and the
+    // `refund:<key>` idempotencyKey column (DB UNIQUE backstop), and the
+    // pre-check looks for either, so replays and concurrent duplicates
+    // can never refund twice.
+    if (refundKey) {
       const existingRefund = await db.creditsLedger.findFirst({
         where: {
           userId,
-          action: refundAction,
+          OR: [{ idempotencyKey: refundKey }, { action: refundAction }],
         },
       });
 
@@ -734,34 +688,20 @@ export async function refundCredits(params: RefundCreditsParams): Promise<Refund
       }
     }
 
-    let result: { newBalance: number; ledgerEntryId: string };
-    try {
-      result = await db.$transaction(async (tx) => {
-      const user = await tx.user.findUnique({
+    const result = await db.$transaction(async (tx) => {
+      // ATOMIC balance update: single `UPDATE ... SET credits = credits +
+      // amount` — no read-then-write window for concurrent operations.
+      const updated = await tx.user.update({
         where: { id: userId },
+        data: { credits: { increment: amount } },
         select: { credits: true },
       });
 
-      if (!user) {
-        throw new Error('User not found');
-      }
+      const newBalance = updated.credits;
 
-      const newBalance = user.credits + amount;
-
-      // Update user credits
-      await tx.user.update({
-        where: { id: userId },
-        data: { credits: newBalance },
-      });
-
-      // Create refund ledger entry (composite action when idempotency key given,
-      // so the pre-check above can match it on retries)
-      // The idempotencyKey column is set to a refund-specific value
-      // (prefixed with `refund:`) so it does NOT collide with the original
-      // deduction's idempotencyKey in the DB UNIQUE index on
-      // CreditsLedger(userId, idempotencyKey). A deduction and a refund for
-      // the same logical operation are DIFFERENT ledger rows — they must
-      // not share the same idempotencyKey column value.
+      // Create refund ledger entry (composite action + idempotencyKey
+      // column when a key is given, so both the pre-check above and the
+      // DB UNIQUE index can match it on retries)
       const ledgerEntry = await tx.creditsLedger.create({
         data: {
           userId,
@@ -770,48 +710,12 @@ export async function refundCredits(params: RefundCreditsParams): Promise<Refund
           balance: newBalance,
           description: description || `Refund: ${amount} credits returned for failed ${originalAction}`,
           referenceId: referenceId || null,
-          idempotencyKey: idempotencyKey ? `refund:${idempotencyKey}` : null,
+          ...(refundKey ? { idempotencyKey: refundKey } : {}),
         },
       });
 
       return { newBalance, ledgerEntryId: ledgerEntry.id };
-      });
-    } catch (txError) {
-      // Race-condition backstop: concurrent duplicate refund with the same
-      // idempotencyKey lost the UNIQUE race. The P2002 itself proves another
-      // call won — return already-processed even if the winning row isn't
-      // visible yet (the winner's transaction may not have committed).
-      // The refund-specific key (refund:${idempotencyKey}) is used for the
-      // lookup so it does not match the original deduction's row.
-      if (
-        idempotencyKey &&
-        txError &&
-        typeof txError === 'object' &&
-        'code' in txError &&
-        (txError as { code?: string }).code === 'P2002'
-      ) {
-        const prior = await db.creditsLedger.findFirst({
-          where: { userId, idempotencyKey: `refund:${idempotencyKey}` },
-          orderBy: { createdAt: 'asc' },
-        });
-        if (prior) {
-          return {
-            success: true,
-            newBalance: prior.balance,
-            ledgerEntryId: prior.id,
-            alreadyProcessed: true,
-          };
-        }
-        // P2002 fired but the winning row isn't visible yet.
-        return {
-          success: true,
-          newBalance: 0,
-          ledgerEntryId: '',
-          alreadyProcessed: true,
-        };
-      }
-      throw txError;
-    }
+    });
 
     // Log audit event
     await logCreditEvent(userId, 'credits_refunded', {
@@ -827,6 +731,26 @@ export async function refundCredits(params: RefundCreditsParams): Promise<Refund
       ledgerEntryId: result.ledgerEntryId,
     };
   } catch (error) {
+    // UNIQUE(userId, idempotencyKey) violation = concurrent duplicate refund
+    // that lost the race. The increment was rolled back with the transaction;
+    // report the winner's ledger row as alreadyProcessed (exactly-once).
+    if (refundKey && isUniqueConstraintViolation(error)) {
+      const existing = await db.creditsLedger.findFirst({
+        where: {
+          userId,
+          OR: [{ idempotencyKey: refundKey }, { action: refundAction }],
+        },
+      });
+      if (existing) {
+        return {
+          success: true,
+          newBalance: existing.balance,
+          ledgerEntryId: existing.id,
+          alreadyProcessed: true,
+        };
+      }
+    }
+
     console.error('[CreditService] Failed to refund credits:', error);
     return { success: false, newBalance: 0, error: 'Failed to refund credits' };
   }

@@ -3,8 +3,11 @@
 // Phase 6: Check white-label eligibility, apply overrides, custom domain
 // ═══════════════════════════════════════════════════════════════════
 
+import type { Prisma } from '@prisma/client';
 import { db } from '@/lib/db';
 import { getOrgBranding, applyBrandingTheme, removeBrandingTheme, type OrgBranding } from '@/lib/org-branding-service';
+
+type WhiteLabelClient = Pick<Prisma.TransactionClient, 'organization' | 'user'>;
 
 // ─── Types ───────────────────────────────────────────────────────
 
@@ -63,16 +66,16 @@ const WHITE_LABEL_PLANS = ['elite'];
 /**
  * Check if organization has white-label enabled (plan-based: elite only)
  */
-export async function isWhiteLabelEnabled(orgId: string): Promise<boolean> {
+export async function isWhiteLabelEnabled(orgId: string, client: WhiteLabelClient = db): Promise<boolean> {
   // Check organization's subscription plan
-  const org = await db.organization.findUnique({
+  const org = await client.organization.findUnique({
     where: { id: orgId },
     select: { ownerId: true },
   });
 
   if (!org) return false;
 
-  const owner = await db.user.findUnique({
+  const owner = await client.user.findUnique({
     where: { id: org.ownerId },
     select: { plan: true },
   });
@@ -85,18 +88,18 @@ export async function isWhiteLabelEnabled(orgId: string): Promise<boolean> {
 /**
  * Get white-label configuration for an organization
  */
-export async function getWhiteLabelConfig(orgId: string): Promise<WhiteLabelConfig> {
-  const enabled = await isWhiteLabelEnabled(orgId);
+export async function getWhiteLabelConfig(orgId: string, client: WhiteLabelClient = db): Promise<WhiteLabelConfig> {
+  const enabled = await isWhiteLabelEnabled(orgId, client);
 
   if (!enabled) {
     return { ...DEFAULT_WHITE_LABEL_CONFIG, enabled: false };
   }
 
   // Get stored white-label config from org branding
-  const branding = await getOrgBranding(orgId);
+  const branding = await getOrgBranding(orgId, client);
 
   // Check for stored white-label overrides in the org's branding JSON
-  const org = await db.organization.findUnique({
+  const org = await client.organization.findUnique({
     where: { id: orgId },
     select: { branding: true, name: true, logo: true, customDomain: true },
   });
@@ -251,9 +254,10 @@ export async function resolveCustomDomain(domain: string): Promise<{
  */
 export async function updateWhiteLabelConfig(
   orgId: string,
-  updates: WhiteLabelOverrides
+  updates: WhiteLabelOverrides,
+  client: WhiteLabelClient = db,
 ): Promise<WhiteLabelConfig> {
-  const enabled = await isWhiteLabelEnabled(orgId);
+  const enabled = await isWhiteLabelEnabled(orgId, client);
 
   if (!enabled) {
     throw new Error('White-label is only available on the Elite plan. Upgrade to enable custom branding.');
@@ -275,7 +279,7 @@ export async function updateWhiteLabelConfig(
     }
 
     // Check domain uniqueness
-    const existing = await db.organization.findFirst({
+    const existing = await client.organization.findFirst({
       where: {
         customDomain: updates.customDomain,
         NOT: { id: orgId },
@@ -287,7 +291,7 @@ export async function updateWhiteLabelConfig(
   }
 
   // Get current branding data
-  const org = await db.organization.findUnique({
+  const org = await client.organization.findUnique({
     where: { id: orgId },
     select: { branding: true },
   });
@@ -314,7 +318,7 @@ export async function updateWhiteLabelConfig(
   brandingData.whiteLabel = updatedWhiteLabel;
 
   // Save to database
-  await db.organization.update({
+  await client.organization.update({
     where: { id: orgId },
     data: {
       branding: JSON.stringify(brandingData),
@@ -323,5 +327,5 @@ export async function updateWhiteLabelConfig(
     },
   });
 
-  return getWhiteLabelConfig(orgId);
+  return getWhiteLabelConfig(orgId, client);
 }

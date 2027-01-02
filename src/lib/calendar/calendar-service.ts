@@ -7,6 +7,7 @@
  */
 
 import { db } from '@/lib/db';
+import { executeAICompletion } from '@/lib/ai/ai-provider';
 import { getValidCalendarAccessToken } from '@/lib/google-oauth';
 
 // ===== TYPES =====
@@ -333,7 +334,7 @@ export async function aiBookMeeting(params: {
   // Get lead context if provided
   let leadContext = '';
   if (params.leadId) {
-    const lead = await db.lead.findUnique({ where: { id: params.leadId } });
+    const lead = await db.lead.findFirst({ where: { id: params.leadId, userId } });
     if (lead) {
       leadContext = `Lead: ${lead.businessName}, Niche: ${lead.niche || 'unknown'}, City: ${lead.city || 'unknown'}, Best Timing: ${lead.bestTiming || 'not set'}, Best Channel: ${lead.bestChannel || 'not set'}`;
     }
@@ -366,9 +367,7 @@ export async function aiBookMeeting(params: {
     throw new Error('No available slots found in the next 7 days');
   }
   
-  // Use AI to pick the best slot
-  const ZAI = (await import('z-ai-web-dev-sdk')).default;
-  const zai = await ZAI.create();
+  // Use the authenticated user's configured provider to pick the best slot.
   
   const slotDescriptions = availableSlots.slice(0, 10).map((s, i) => {
     const d = new Date(s.start);
@@ -377,7 +376,7 @@ export async function aiBookMeeting(params: {
     return `Slot ${i + 1}: ${dayName} at ${time}`;
   }).join('\n');
   
-  const response = await zai.chat.completions.create({
+  const response = await executeAICompletion({
     messages: [
       {
         role: 'system',
@@ -388,10 +387,12 @@ export async function aiBookMeeting(params: {
         content: `Find the best slot for a ${durationMinutes}-minute meeting.\n${leadContext}\nUser preferences: ${preferences || 'none'}\n\nAvailable slots:\n${slotDescriptions}`,
       },
     ],
-    model: 'auto',
-  });
-  
-  const content = response.choices?.[0]?.message?.content || '{}';
+  }, userId, 'calendar_ai_slot_selection');
+
+  if (!response.success) {
+    throw new Error(response.error || 'AI calendar slot selection failed');
+  }
+  const content = response.content || '{}';
   const choice = JSON.parse(content.replace(/```json?\n?/g, '').replace(/```/g, '').trim());
   const slotIndex = Math.min(choice.slotIndex || 0, availableSlots.length - 1);
   const selectedSlot = availableSlots[slotIndex];

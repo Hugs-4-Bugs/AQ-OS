@@ -20,6 +20,7 @@ export async function GET(request: NextRequest) {
 
       // Get source health scores (for known sources)
       const knownSources = [
+        'apollo',
         'ai_search', 'google_maps', 'google_business', 'justdial', 'indiamart',
         'yelp', 'yellow_pages', 'sulekha', 'linkedin', 'instagram', 'facebook',
         'csv_import',

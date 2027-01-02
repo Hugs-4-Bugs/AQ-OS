@@ -85,13 +85,20 @@ function makeWorkflow(steps: { id: string; type: string; name: string; config: s
 }
 
 /** DB doubles for one run: create returns an id; findUnique returns live status. */
-function primeExecutionDoubles(opts?: { liveStatus?: string; finalStatus?: string }) {
-  mocks.db.workflowExecution.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
-    id: 'exec_1', status: data.status ?? 'running',
-  }));
-  mocks.db.workflowExecution.findUnique.mockImplementation(async () => ({
-    id: 'exec_1',
-    status: opts?.liveStatus ?? 'running',
+function primeExecutionDoubles(opts?: {
+  liveStatus?: string;
+  finalStatus?: string;
+  initialStatuses?: Record<string, string>;
+}) {
+  const statusById = new Map<string, string>(Object.entries(opts?.initialStatuses ?? {}));
+  mocks.db.workflowExecution.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => {
+    const id = 'exec_1';
+    statusById.set(id, typeof data.status === 'string' ? data.status : 'running');
+    return { id, status: statusById.get(id) };
+  });
+  const executionRow = (id: string) => ({
+    id,
+    status: statusById.get(id) ?? opts?.liveStatus ?? 'running',
     error: null,
     retryCount: 0,
     maxRetries: 3,
@@ -99,9 +106,29 @@ function primeExecutionDoubles(opts?: { liveStatus?: string; finalStatus?: strin
     currentStep: 0,
     workflowId: 'wf_1',
     triggerData: null,
-  }));
-  mocks.db.workflowExecution.update.mockResolvedValue({});
-  mocks.db.workflowExecution.updateMany.mockResolvedValue({ count: 1 });
+    workflow: { userId: 'user_1', id: 'wf_1' },
+  });
+  mocks.db.workflowExecution.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) =>
+    executionRow(where.id)
+  );
+  mocks.db.workflowExecution.findFirst.mockImplementation(async ({ where }: {
+    where?: { id?: string; idempotencyKey?: string };
+  }) => {
+    if (where?.idempotencyKey) return null;
+    return where?.id ? executionRow(where.id) : null;
+  });
+  mocks.db.workflowExecution.update.mockImplementation(async () => ({}));
+  mocks.db.workflowExecution.updateMany.mockImplementation(async ({ where, data }: {
+    where: { id: string; status?: string | { in: string[] } };
+    data: Record<string, unknown>;
+  }) => {
+    const id = where.id;
+    const current = statusById.get(id) ?? 'running';
+    if (typeof where.status === 'string' && current !== where.status) return { count: 0 };
+    if (where.status && typeof where.status === 'object' && !where.status.in.includes(current)) return { count: 0 };
+    if (typeof data.status === 'string') statusById.set(id, data.status);
+    return { count: 1 };
+  });
   mocks.db.workflowLog.create.mockResolvedValue({});
 }
 
@@ -144,7 +171,7 @@ describe('step order and I/O', () => {
     });
 
     const result = await executeWorkflow('wf_1', 'user_1', {});
-    expect(result.status).toBe('running'); // findUnique double returns 'running' — no crash
+    expect(result.status).toBe('completed'); // guarded updateMany commits terminal status
     expect(mocks.executeAction).toHaveBeenCalledTimes(3);
     // Order comes from WorkflowStep.order (asc) — the loader preserves it.
     const types = mocks.executeAction.mock.calls.map((c: unknown[]) => c[0]);
@@ -192,7 +219,7 @@ describe('honest failure and partial failure', () => {
     expect(mocks.executeAction).toHaveBeenCalledTimes(2);
 
     // Execution marked failed with the real error
-    const failedUpdate = mocks.db.workflowExecution.update.mock.calls.find(
+    const failedUpdate = mocks.db.workflowExecution.updateMany.mock.calls.find(
       (c: unknown[]) => (c[0] as { data: { status?: string } }).data?.status === 'failed'
     ) as unknown[];
     expect(failedUpdate).toBeDefined();
@@ -235,7 +262,7 @@ describe('per-step retries', () => {
     expect(retryAttempts).toEqual([0, 1, 2]);
 
     // Execution completed — the retry recovered the step
-    const completedUpdate = mocks.db.workflowExecution.update.mock.calls.find(
+    const completedUpdate = mocks.db.workflowExecution.updateMany.mock.calls.find(
       (c: unknown[]) => (c[0] as { data: { status?: string } }).data?.status === 'completed'
     );
     expect(completedUpdate).toBeDefined();
@@ -285,17 +312,23 @@ describe('mid-run cancellation and pause', () => {
       return { success: true };
     });
     let polls = 0;
-    mocks.db.workflowExecution.findUnique.mockImplementation(async () => {
+    mocks.db.workflowExecution.findFirst.mockImplementation(async ({ where }: { where?: { id?: string; idempotencyKey?: string } }) => {
+      if (where?.idempotencyKey) return null;
+      if (!where?.id) return null;
       polls++;
-      // poll before step1, before step2, final fetch — cancelled from poll 2 on
-      return { id: 'exec_1', status: polls >= 2 ? 'cancelled' : 'running', error: null, retryCount: 0, maxRetries: 3, timeoutMs: 300000, currentStep: 0, workflowId: 'wf_1', triggerData: null };
+      return { id: where.id, status: polls >= 2 ? 'cancelled' : 'running', workflow: { userId: 'user_1' } };
     });
+    mocks.db.workflowExecution.findUnique.mockImplementation(async () => ({
+      id: 'exec_1', status: polls >= 2 ? 'cancelled' : 'running',
+      error: null, retryCount: 0, maxRetries: 3, timeoutMs: 300000,
+      currentStep: 0, workflowId: 'wf_1', triggerData: null,
+    }));
 
     const result = await executeWorkflow('wf_1', 'user_1', {});
 
     expect(stepCalls).toBe(1); // step 2 never ran
     expect(result.status).toBe('cancelled');
-    const completedUpdate = mocks.db.workflowExecution.update.mock.calls.find(
+    const completedUpdate = mocks.db.workflowExecution.updateMany.mock.calls.find(
       (c: unknown[]) => (c[0] as { data: { status?: string } }).data?.status === 'completed'
     );
     expect(completedUpdate).toBeUndefined();
@@ -307,15 +340,22 @@ describe('mid-run cancellation and pause', () => {
       makeStep('s2', 'Two', 'add_note', { content: 'b' }),
     ]));
     let polls = 0;
-    mocks.db.workflowExecution.findUnique.mockImplementation(async () => {
+    mocks.db.workflowExecution.findFirst.mockImplementation(async ({ where }: { where?: { id?: string; idempotencyKey?: string } }) => {
+      if (where?.idempotencyKey) return null;
+      if (!where?.id) return null;
       polls++;
-      return { id: 'exec_1', status: polls >= 2 ? 'paused' : 'running', error: null, retryCount: 0, maxRetries: 3, timeoutMs: 300000, currentStep: 0, workflowId: 'wf_1', triggerData: null };
+      return { id: where.id, status: polls >= 2 ? 'paused' : 'running', workflow: { userId: 'user_1' } };
     });
+    mocks.db.workflowExecution.findUnique.mockImplementation(async () => ({
+      id: 'exec_1', status: polls >= 2 ? 'paused' : 'running',
+      error: null, retryCount: 0, maxRetries: 3, timeoutMs: 300000,
+      currentStep: 0, workflowId: 'wf_1', triggerData: null,
+    }));
 
     await executeWorkflow('wf_1', 'user_1', {});
 
     expect(mocks.executeAction).toHaveBeenCalledTimes(1);
-    expect(mocks.db.workflowExecution.update.mock.calls.find(
+    expect(mocks.db.workflowExecution.updateMany.mock.calls.find(
       (c: unknown[]) => (c[0] as { data: { status?: string } }).data?.status === 'completed'
     )).toBeUndefined();
   });
@@ -339,7 +379,7 @@ describe('execution timeout', () => {
 
     await executeWorkflow('wf_1', 'user_1', {});
 
-    const failedUpdate = mocks.db.workflowExecution.update.mock.calls.find(
+    const failedUpdate = mocks.db.workflowExecution.updateMany.mock.calls.find(
       (c: unknown[]) => (c[0] as { data: { status?: string } }).data?.status === 'failed'
     ) as unknown[];
     expect(failedUpdate).toBeDefined();
@@ -366,7 +406,7 @@ describe('execution timeout', () => {
 
     // Step 2 never ran
     expect(mocks.executeAction).toHaveBeenCalledTimes(1);
-    const failedUpdate = mocks.db.workflowExecution.update.mock.calls.find(
+    const failedUpdate = mocks.db.workflowExecution.updateMany.mock.calls.find(
       (c: unknown[]) => (c[0] as { data: { status?: string; error?: string } }).data?.status === 'failed'
     ) as unknown[];
     expect(failedUpdate).toBeDefined();
@@ -478,13 +518,16 @@ describe('retry of nodes-based definitions', () => {
       { id: 't', type: 'trigger', title: 'Trigger' },
       { id: 'n1', type: 'action', title: 'Record', config: { actionType: 'add_note', content: 'x' } },
     ]);
-    // The execution's workflow has NO WorkflowStep rows — only nodes
+    // The execution's workflow has NO WorkflowStep rows — only nodes.
+    // Seed the fake persisted state so the atomic retry claim sees the same
+    // failed status that the findFirst fixture returns.
+    primeExecutionDoubles({ initialStatuses: { exec_failed: 'failed' } });
     mocks.db.workflowExecution.findFirst.mockResolvedValue({
       id: 'exec_failed', status: 'failed', workflowId: 'wf_1', currentStep: 0,
       retryCount: 1, maxRetries: 3, timeoutMs: 300000, triggerData: null,
       workflow: { userId: 'user_1', id: 'wf_1' },
     });
-    mocks.db.workflowDefinition.findUnique.mockResolvedValue(makeWorkflow([], nodes));
+    mocks.db.workflowDefinition.findFirst.mockResolvedValue(makeWorkflow([], nodes));
 
     const result = await retryExecution('exec_failed', 'user_1');
 

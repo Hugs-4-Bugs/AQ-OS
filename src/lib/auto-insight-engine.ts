@@ -5,6 +5,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
+import { getActiveWorkspaceIdForUser } from '@/lib/workspace-context';
 
 // ── Types ────────────────────────────────────────────────────────────
 
@@ -83,11 +84,7 @@ async function storeInsight(userId: string, orgId: string | null, data: InsightD
 }
 
 async function getUserOrgId(userId: string): Promise<string | null> {
-  const user = await db.user.findUnique({
-    where: { id: userId },
-    select: { orgId: true },
-  });
-  return user?.orgId ?? null;
+  return getActiveWorkspaceIdForUser(userId);
 }
 
 // ═══════════════════════════════════════════════════════════════════

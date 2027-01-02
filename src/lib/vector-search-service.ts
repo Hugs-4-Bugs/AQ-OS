@@ -7,7 +7,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
-import ZAI from 'z-ai-web-dev-sdk';
+import { executeAICompletion } from '@/lib/ai/ai-provider';
 
 // ===== TYPES =====
 
@@ -53,14 +53,16 @@ const MIN_SCORE_DEFAULT = 0.3;
  * Uses a structured prompt to produce a fixed-dimension numeric vector.
  * The LLM acts as a semantic encoder, producing numbers that capture meaning.
  */
-export async function generateEmbedding(text: string): Promise<number[]> {
+export async function generateEmbedding(text: string, userId: string): Promise<number[]> {
   try {
-    const zai = await ZAI.create();
+    if (!userId) {
+      throw new Error('Authenticated user context is required for semantic encoding');
+    }
 
-    // Truncate text to avoid token limits
+    // Truncate text to avoid token limits.
     const truncatedText = text.substring(0, 2000);
 
-    const response = await zai.chat.completions.create({
+    const completion = await executeAICompletion({
       messages: [
         {
           role: 'system',
@@ -79,12 +81,16 @@ RULES:
           content: `Encode this text into a ${EMBEDDING_DIMENSION}-dimensional semantic vector:\n\n${truncatedText}`,
         },
       ],
-      model: 'auto',
-    });
+      config: { temperature: 0 },
+    }, userId, 'semantic_embedding_generation');
 
-    const content = response.choices?.[0]?.message?.content || '[]';
+    if (!completion.success) {
+      throw new Error(completion.error || 'AI semantic encoding failed');
+    }
 
-    // Parse the embedding vector
+    const content = completion.content || '[]';
+
+    // Parse the embedding vector.
     let cleaned = content.trim();
     if (cleaned.startsWith('```')) {
       cleaned = cleaned.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '');
@@ -93,7 +99,7 @@ RULES:
     const parsed = JSON.parse(cleaned);
 
     if (!Array.isArray(parsed) || parsed.length !== EMBEDDING_DIMENSION) {
-      // If LLM didn't return exact dimension, pad or truncate
+      // If LLM didn't return exact dimension, pad or truncate.
       const vector: number[] = [];
       for (let i = 0; i < EMBEDDING_DIMENSION; i++) {
         const val = i < parsed.length ? Number(parsed[i]) || 0 : 0;
@@ -105,7 +111,8 @@ RULES:
     return parsed.map((v: number) => Math.max(-1, Math.min(1, Number(v) || 0)));
   } catch (error) {
     console.error('[VectorSearch] Failed to generate embedding:', error);
-    // Return a zero vector as fallback
+    // Preserve the existing zero-vector fallback so callers can choose their
+    // established text-search / no-result behaviour.
     return new Array(EMBEDDING_DIMENSION).fill(0);
   }
 }
@@ -147,7 +154,7 @@ export async function searchSimilarLeads(
 
   try {
     // Generate query embedding
-    const queryVector = await generateEmbedding(query);
+    const queryVector = await generateEmbedding(query, userId);
 
     // Check if query vector is all zeros (embedding generation failed)
     if (queryVector.every((v) => v === 0)) {
@@ -241,7 +248,7 @@ export async function searchConversations(
   const minScore = options?.minScore ?? MIN_SCORE_DEFAULT;
 
   try {
-    const queryVector = await generateEmbedding(query);
+    const queryVector = await generateEmbedding(query, userId);
 
     if (queryVector.every((v) => v === 0)) {
       return [];
@@ -301,10 +308,12 @@ export async function searchConversations(
  * Index a lead's embedding for future vector searches.
  * Generates embedding from lead data and stores it in the notes field as JSON.
  */
-export async function indexLeadEmbedding(leadId: string): Promise<boolean> {
+export async function indexLeadEmbedding(leadId: string, userId: string): Promise<boolean> {
   try {
-    const lead = await db.lead.findUnique({
-      where: { id: leadId },
+    // Keep this service boundary owner-scoped too; reindexAll is not the only
+    // future caller that could otherwise pass an arbitrary lead identifier.
+    const lead = await db.lead.findFirst({
+      where: { id: leadId, userId, isActive: true, deletedAt: null },
       select: {
         id: true,
         businessName: true,
@@ -339,7 +348,7 @@ export async function indexLeadEmbedding(leadId: string): Promise<boolean> {
       .filter(Boolean)
       .join(' | ');
 
-    const embedding = await generateEmbedding(textForEmbedding);
+    const embedding = await generateEmbedding(textForEmbedding, userId);
 
     // Store embedding in the notes field as JSON
     // Preserve existing notes if any
@@ -355,12 +364,12 @@ export async function indexLeadEmbedding(leadId: string): Promise<boolean> {
     existingNotes._embedding = embedding;
     existingNotes._embeddedAt = new Date().toISOString();
 
-    await db.lead.update({
-      where: { id: leadId },
+    const updated = await db.lead.updateMany({
+      where: { id: leadId, userId, isActive: true, deletedAt: null },
       data: { notes: JSON.stringify(existingNotes) },
     });
 
-    return true;
+    return updated.count === 1;
   } catch (error) {
     console.error(`[VectorSearch] Failed to index lead ${leadId}:`, error);
     return false;
@@ -394,7 +403,7 @@ export async function reindexAll(userId: string): Promise<{
       const batch = leads.slice(i, i + batchSize);
 
       const results = await Promise.allSettled(
-        batch.map((lead) => indexLeadEmbedding(lead.id))
+        batch.map((lead) => indexLeadEmbedding(lead.id, userId))
       );
 
       for (const result of results) {

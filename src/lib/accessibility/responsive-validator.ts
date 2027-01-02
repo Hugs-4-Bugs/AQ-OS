@@ -71,8 +71,10 @@ export function mediaQueries(): Record<BreakpointName, string> {
 
 /**
  * Determine the current breakpoint name based on viewport width.
+ * Exported (additive) so tests and non-hook callers can classify a
+ * width without a window.
  */
-function getCurrentBreakpoint(width: number): BreakpointName {
+export function getCurrentBreakpoint(width: number): BreakpointName {
   if (width >= BREAKPOINTS['4xl']) return '4xl';
   if (width >= BREAKPOINTS['3xl']) return '3xl';
   if (width >= BREAKPOINTS['2xl']) return '2xl';

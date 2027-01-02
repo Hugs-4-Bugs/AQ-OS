@@ -67,6 +67,7 @@ export class GmailReplyIntelligenceService {
         const analysis = await replyIntelligenceService.analyzeReply(
           emailMessage.messageId,
           emailMessage.body,
+          userId,
           { source: 'gmail', subject: emailMessage.subject, fromEmail: emailMessage.fromEmail }
         );
         result.analysis = analysis;
@@ -120,6 +121,7 @@ export class GmailReplyIntelligenceService {
       const analysis = await replyIntelligenceService.analyzeReply(
         emailMessage.messageId,
         emailMessage.body,
+        userId,
         {
           businessName: lead.businessName,
           stage: lead.stage,

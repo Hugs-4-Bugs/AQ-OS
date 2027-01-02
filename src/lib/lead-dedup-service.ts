@@ -17,6 +17,8 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
+import { canUserAccessLead } from '@/lib/lead-resolution';
+import { getActiveWorkspaceIdForUser } from '@/lib/workspace-context';
 import { logAuditEvent } from '@/lib/lead-audit';
 import {
   extractDomain,
@@ -240,14 +242,11 @@ export function findDuplicateMatch(
  * same existing records.
  */
 export async function buildDedupIndex(userId: string): Promise<DedupIndexEntry[]> {
-  const user = await db.user.findUnique({
-    where: { id: userId },
-    select: { orgId: true },
-  });
+  const orgId = await getActiveWorkspaceIdForUser(userId);
 
   const where: Record<string, unknown> = { isActive: true };
-  if (user?.orgId) {
-    where.orgId = user.orgId;
+  if (orgId) {
+    where.orgId = orgId;
   } else {
     where.userId = userId;
   }
@@ -333,6 +332,23 @@ export async function mergeLeads(
         deletedLeadId: sourceId,
         fieldsMerged: [],
         error: 'Source or target lead not found',
+      };
+    }
+
+    // Both parent leads must belong to the caller or the caller's
+    // currently active workspace. A userId alone must not authorize an
+    // arbitrary lead ID passed directly to this service.
+    const orgId = await getActiveWorkspaceIdForUser(userId);
+    if (
+      !canUserAccessLead(source, { id: userId, orgId }) ||
+      !canUserAccessLead(target, { id: userId, orgId })
+    ) {
+      return {
+        success: false,
+        mergedLeadId: targetId,
+        deletedLeadId: sourceId,
+        fieldsMerged: [],
+        error: 'Not authorized to merge these leads',
       };
     }
 

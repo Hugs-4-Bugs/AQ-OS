@@ -40,8 +40,13 @@ export interface EmailResult {
   /**
    * Which provider actually accepted the message. Used by auth routes to
    * annotate the API response (`emailProvider` field).
+   *
+   * 'dev-capture' — the DEVELOPMENT/TEST file-capture transport: the
+   * message was written to .dev-emails/ instead of being delivered.
+   * Only possible when NODE_ENV !== 'production' and EMAIL_DEV_CAPTURE
+   * is explicitly enabled. NEVER available in production.
    */
-  provider?: 'resend' | 'smtp';
+  provider?: 'resend' | 'smtp' | 'dev-capture';
 }
 
 export interface EmailPayload {
@@ -71,6 +76,70 @@ export interface EmailPayload {
 // (supports SMTP_USER/GMAIL_USER and SMTP_PASSWORD/SMTP_PASS/GMAIL_APP_PASSWORD).
 
 /**
+ * DEVELOPMENT/TEST TRANSPORT — file capture.
+ *
+ * When NODE_ENV !== 'production' AND EMAIL_DEV_CAPTURE === 'true', every
+ * email (including OTP and magic-link authentication emails) is written
+ * as a JSON file into EMAIL_DEV_CAPTURE_DIR (default `.dev-emails/`)
+ * INSTEAD of being delivered. This gives tests and local development a
+ * REAL end-to-end path — request OTP → read captured file → verify code —
+ * without ever sending mail.
+ *
+ * Safety rules:
+ *   • NEVER active in production (hard NODE_ENV gate, not just the flag).
+ *   • The capture directory is capped (last 200 messages) to stay bounded.
+ *   • Returns sent: true with provider 'dev-capture' so callers take the
+ *     normal delivered-email path — but the auth routes still annotate
+ *     the API response with the provider, so it is always visible that
+ *     the message was captured, not delivered.
+ */
+export function isDevCaptureEnabled(): boolean {
+  if (process.env.NODE_ENV === 'production') return false;
+  return process.env.EMAIL_DEV_CAPTURE === 'true';
+}
+
+export function devCaptureDir(): string {
+  return process.env.EMAIL_DEV_CAPTURE_DIR || '.dev-emails';
+}
+
+async function sendViaDevCapture(payload: EmailPayload, from: string): Promise<EmailResult> {
+  const dir = devCaptureDir();
+  const { mkdir, writeFile, readdir, unlink } = await import('fs/promises');
+  const path = await import('path');
+  await mkdir(dir, { recursive: true });
+  const stamp = new Date();
+  const id = `dev-${stamp.getTime()}-${Math.random().toString(36).slice(2, 10)}`;
+  const record = {
+    transport: 'dev-capture',
+    note: 'DEVELOPMENT/TEST TRANSPORT — message was captured to this file, not delivered. NODE_ENV !== production and EMAIL_DEV_CAPTURE=true are required.',
+    messageId: id,
+    from,
+    to: payload.to,
+    subject: payload.subject,
+    cc: payload.cc ?? null,
+    bcc: payload.bcc ?? null,
+    replyTo: payload.replyTo ?? null,
+    text: payload.text,
+    html: payload.html,
+    sentAt: stamp.toISOString(),
+  };
+  const file = path.join(dir, `${id}.json`);
+  await writeFile(file, JSON.stringify(record, null, 2), 'utf8');
+  // Bounded: keep only the newest 200 captured messages.
+  try {
+    const files = (await readdir(dir)).filter((f) => f.endsWith('.json')).sort();
+    if (files.length > 200) {
+      for (const f of files.slice(0, files.length - 200)) {
+        await unlink(path.join(dir, f)).catch(() => undefined);
+      }
+    }
+  } catch {
+    // housekeeping is best-effort; the capture itself already succeeded
+  }
+  return { sent: true, messageId: id, provider: 'dev-capture', devMode: true };
+}
+
+/**
  * Returns `true` when at least one REAL email provider is configured.
  *
  * "Configured" means either:
@@ -78,16 +147,21 @@ export interface EmailPayload {
  *   - Real SMTP credentials (not `your-email@gmail.com` / `your-app-password`).
  *
  * Ethereal is NO LONGER considered a provider — there is no test inbox.
+ *
+ * The dev-capture transport (non-production + EMAIL_DEV_CAPTURE=true)
+ * also counts as configured, because sendEmail then completes its full
+ * flow without a real provider.
  */
 export function isEmailServiceConfigured(): boolean {
-  return isRealResendConfigured() || isRealSmtpConfigured();
+  return isRealResendConfigured() || isRealSmtpConfigured() || isDevCaptureEnabled();
 }
 
 /**
  * Returns the human-readable name of the provider that *would* be used right
  * now. Useful for logging and for the `emailProvider` field in API responses.
  */
-export function activeEmailProvider(): 'resend' | 'smtp' | 'none' {
+export function activeEmailProvider(): 'resend' | 'smtp' | 'dev-capture' | 'none' {
+  if (isDevCaptureEnabled()) return 'dev-capture';
   if (isRealResendConfigured()) return 'resend';
   if (isRealSmtpConfigured()) return 'smtp';
   return 'none';
@@ -289,6 +363,22 @@ export async function sendEmail(payload: EmailPayload): Promise<EmailResult> {
   console.log(
     `[EmailService] sendEmail called: to=${payload.to}, subject=${payload.subject}, activeProvider=${provider}`,
   );
+
+  // DEVELOPMENT/TEST TRANSPORT — file capture. When NODE_ENV is not
+  // production and EMAIL_DEV_CAPTURE=true, capture the message to disk
+  // instead of delivering it. This lets authentication flows (OTP,
+  // magic link) be tested end-to-end without a real provider and
+  // without sending real emails. NEVER active in production.
+  if (isDevCaptureEnabled()) {
+    const from =
+      getSmtpFrom() ||
+      (getSmtpUser() ? `AcquisitionOS <${getSmtpUser()}>` : "AcquisitionOS <noreply@acquisitionos.com>");
+    const result = await sendViaDevCapture(payload, from);
+    console.log(
+      `[EmailService] ✓ Captured via dev-capture transport to ${devCaptureDir()}/ (messageId: ${result.messageId}) — message NOT delivered`,
+    );
+    return result;
+  }
 
   // If NO real provider is configured, return a clear error immediately.
   // We do NOT fall back to Ethereal or console — the caller must surface

@@ -15,6 +15,7 @@
 import { db } from '@/lib/db';
 import { deductCredits, CREDIT_COSTS, refundCredits } from '@/lib/credit-service';
 import ZAI from 'z-ai-web-dev-sdk';
+import { executeAICompletion } from '@/lib/ai/ai-provider';
 
 // ═══════════════════════════════════════════════════════════════════
 // TYPE DEFINITIONS
@@ -167,6 +168,33 @@ async function initZAI(): Promise<ZAI> {
   } catch {
     throw new Error('Failed to initialize AI SDK. Check API configuration.');
   }
+}
+
+
+// ═══════════════════════════════════════════════════════════════════
+// HELPER: ACCOUNT-AWARE AI COMPLETION
+// Web search and page-reader remain distinct platform tools; all text
+// generation is routed through the authenticated user's provider policy.
+// ═══════════════════════════════════════════════════════════════════
+
+async function executeCompetitorPrompt(
+  userId: string,
+  action: string,
+  systemPrompt: string,
+  prompt: string
+): Promise<string> {
+  const result = await executeAICompletion({
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: prompt },
+    ],
+    config: { temperature: 0.2 },
+  }, userId, action);
+
+  if (!result.success) {
+    throw new Error(result.error || 'Competitor AI analysis failed');
+  }
+  return result.content || '{}';
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -486,7 +514,7 @@ export async function scanCompetitorWebsite(
     }
 
     // Step 3: Use LLM to extract structured data from the website
-    const extractedData = await extractWebsiteData(zai, competitor, pageContent, searchSnippet);
+    const extractedData = await extractWebsiteData(userId, competitor, pageContent, searchSnippet);
 
     // Step 4: Update CompetitorData (raw) with scraped data
     if (competitor.competitorDataId) {
@@ -543,7 +571,7 @@ export async function scanCompetitorWebsite(
  * Internal: Extract structured website data using LLM.
  */
 async function extractWebsiteData(
-  zai: ZAI,
+  userId: string,
   competitor: { competitorName: string; competitorUrl: string },
   pageContent: string,
   searchSnippet: string
@@ -590,15 +618,7 @@ Extract the following as a JSON object:
 Return ONLY the JSON object. No markdown, no explanations.`;
 
   try {
-    const response = await zai.chat.completions.create({
-      messages: [
-        { role: 'system', content: 'You are a precise competitor analysis assistant. Return only valid JSON. No markdown, no explanations.' },
-        { role: 'user', content: prompt },
-      ],
-      model: 'auto',
-    });
-
-    const content = response.choices?.[0]?.message?.content || '{}';
+    const content = await executeCompetitorPrompt(userId, 'competitor_website_extraction', 'You are a precise competitor analysis assistant. Return only valid JSON. No markdown, no explanations.', prompt);
     return parseLLMJson(content, {});
   } catch (error) {
     console.error('[CompetitorIntel] LLM website extraction failed:', error);
@@ -646,7 +666,7 @@ export async function scanCompetitorSEO(
 
   // Use LLM for deeper SEO analysis if we have content
   if (websiteHtml.length > 500) {
-    const llmSeo = await extractSEOWithLLM(zai, competitor, websiteHtml);
+    const llmSeo = await extractSEOWithLLM(userId, competitor, websiteHtml);
     // Merge LLM findings with HTML-parsed data
     if (llmSeo.keywords.length > 0) seoData.keywords = llmSeo.keywords;
     if (llmSeo.headingStructure.length > 0) seoData.headingStructure = llmSeo.headingStructure;
@@ -736,7 +756,7 @@ function extractSEOFromHtml(html: string): SEOData {
  * Internal: Use LLM for deeper SEO analysis.
  */
 async function extractSEOWithLLM(
-  zai: ZAI,
+  userId: string,
   competitor: { competitorName: string; competitorUrl: string },
   html: string
 ): Promise<{ keywords: string[]; headingStructure: string[]; score: number }> {
@@ -755,15 +775,7 @@ Return a JSON object:
 Return ONLY JSON. No markdown.`;
 
   try {
-    const response = await zai.chat.completions.create({
-      messages: [
-        { role: 'system', content: 'You are an SEO analysis assistant. Return only valid JSON.' },
-        { role: 'user', content: prompt },
-      ],
-      model: 'auto',
-    });
-
-    const content = response.choices?.[0]?.message?.content || '{}';
+    const content = await executeCompetitorPrompt(userId, 'competitor_seo_analysis', 'You are an SEO analysis assistant. Return only valid JSON.', prompt);
     return parseLLMJson(content, { keywords: [], headingStructure: [], score: 0 });
   } catch {
     return { keywords: [], headingStructure: [], score: 0 };
@@ -834,7 +846,7 @@ export async function scanCompetitorPricing(
   }
 
   // Use LLM to extract pricing data
-  const pricingData = await extractPricingWithLLM(zai, competitor, pricingSearchContent, pricingPageContent, pricingPageUrl);
+  const pricingData = await extractPricingWithLLM(userId, competitor, pricingSearchContent, pricingPageContent, pricingPageUrl);
 
   // Update competitor analysis
   await db.competitorAnalysis.update({
@@ -855,7 +867,7 @@ export async function scanCompetitorPricing(
  * Internal: Extract pricing data using LLM.
  */
 async function extractPricingWithLLM(
-  zai: ZAI,
+  userId: string,
   competitor: { competitorName: string; competitorUrl: string },
   searchContent: string,
   pageContent: string,
@@ -884,15 +896,7 @@ Return a JSON object:
 Return ONLY JSON. No markdown.`;
 
   try {
-    const response = await zai.chat.completions.create({
-      messages: [
-        { role: 'system', content: 'You are a pricing analysis assistant. Return only valid JSON.' },
-        { role: 'user', content: prompt },
-      ],
-      model: 'auto',
-    });
-
-    const content = response.choices?.[0]?.message?.content || '{}';
+    const content = await executeCompetitorPrompt(userId, 'competitor_pricing_analysis', 'You are a pricing analysis assistant. Return only valid JSON.', prompt);
     const result = parseLLMJson<PricingData>(content, {
       hasPricingPage: false,
       pricingUrl: '',
@@ -971,7 +975,7 @@ export async function scanCompetitorSocial(
   }
 
   // Use LLM to extract social data
-  const socialData = await extractSocialWithLLM(zai, competitor, socialResults);
+  const socialData = await extractSocialWithLLM(userId, competitor, socialResults);
 
   // Update competitor analysis
   await db.competitorAnalysis.update({
@@ -992,7 +996,7 @@ export async function scanCompetitorSocial(
  * Internal: Extract social data using LLM.
  */
 async function extractSocialWithLLM(
-  zai: ZAI,
+  userId: string,
   competitor: { competitorName: string; competitorUrl: string },
   socialResults: Record<string, string>
 ): Promise<SocialData> {
@@ -1015,15 +1019,7 @@ If a platform is not found, use null for that platform.
 Return ONLY JSON. No markdown.`;
 
   try {
-    const response = await zai.chat.completions.create({
-      messages: [
-        { role: 'system', content: 'You are a social media analysis assistant. Return only valid JSON.' },
-        { role: 'user', content: prompt },
-      ],
-      model: 'auto',
-    });
-
-    const content = response.choices?.[0]?.message?.content || '{}';
+    const content = await executeCompetitorPrompt(userId, 'competitor_social_analysis', 'You are a social media analysis assistant. Return only valid JSON.', prompt);
     const result = parseLLMJson<SocialData>(content, { overallScore: 0 });
 
     // Calculate overall score if not provided
@@ -1097,7 +1093,7 @@ export async function scanCompetitorReviews(
   }
 
   // Use LLM to extract review data
-  const reviewsData = await extractReviewsWithLLM(zai, competitor, reviewSearchContent);
+  const reviewsData = await extractReviewsWithLLM(userId, competitor, reviewSearchContent);
 
   // Update competitor analysis
   await db.competitorAnalysis.update({
@@ -1117,7 +1113,7 @@ export async function scanCompetitorReviews(
  * Internal: Extract reviews data using LLM.
  */
 async function extractReviewsWithLLM(
-  zai: ZAI,
+  userId: string,
   competitor: { competitorName: string; competitorUrl: string },
   searchContent: string
 ): Promise<ReviewsData> {
@@ -1141,15 +1137,7 @@ Return a JSON object:
 Return ONLY JSON. No markdown.`;
 
   try {
-    const response = await zai.chat.completions.create({
-      messages: [
-        { role: 'system', content: 'You are a review analysis assistant. Return only valid JSON.' },
-        { role: 'user', content: prompt },
-      ],
-      model: 'auto',
-    });
-
-    const content = response.choices?.[0]?.message?.content || '{}';
+    const content = await executeCompetitorPrompt(userId, 'competitor_reviews_analysis', 'You are a review analysis assistant. Return only valid JSON.', prompt);
     return parseLLMJson<ReviewsData>(content, {
       sources: [],
       overallRating: 0,
@@ -1222,7 +1210,7 @@ export async function scanCompetitorTechStack(
   }
 
   // Use LLM to detect tech stack
-  const techStackData = await extractTechStackWithLLM(zai, competitor, websiteHtml, techSearchContent);
+  const techStackData = await extractTechStackWithLLM(userId, competitor, websiteHtml, techSearchContent);
 
   // Update competitor analysis
   await db.competitorAnalysis.update({
@@ -1252,7 +1240,7 @@ export async function scanCompetitorTechStack(
  * Internal: Detect tech stack using LLM.
  */
 async function extractTechStackWithLLM(
-  zai: ZAI,
+  userId: string,
   competitor: { competitorName: string; competitorUrl: string },
   html: string,
   searchContent: string
@@ -1316,15 +1304,7 @@ Return a JSON object:
 Return ONLY JSON. No markdown.`;
 
   try {
-    const response = await zai.chat.completions.create({
-      messages: [
-        { role: 'system', content: 'You are a technology detection assistant. Return only valid JSON.' },
-        { role: 'user', content: prompt },
-      ],
-      model: 'auto',
-    });
-
-    const content = response.choices?.[0]?.message?.content || '{}';
+    const content = await executeCompetitorPrompt(userId, 'competitor_tech_stack_analysis', 'You are a technology detection assistant. Return only valid JSON.', prompt);
     const result = parseLLMJson<TechStackData>(content, {
       technologies: detectedTechs,
       categories: {},
@@ -1387,7 +1367,7 @@ export async function scanCompetitorPageSpeed(
   }
 
   // Use LLM to estimate page speed metrics
-  const pageSpeedData = await analyzePageSpeedWithLLM(zai, competitor, websiteHtml);
+  const pageSpeedData = await analyzePageSpeedWithLLM(userId, competitor, websiteHtml);
 
   // Update competitor analysis
   await db.competitorAnalysis.update({
@@ -1417,7 +1397,7 @@ export async function scanCompetitorPageSpeed(
  * Internal: Estimate page speed metrics using LLM and HTML analysis.
  */
 async function analyzePageSpeedWithLLM(
-  zai: ZAI,
+  userId: string,
   competitor: { competitorName: string; competitorUrl: string },
   html: string
 ): Promise<PageSpeedData> {
@@ -1472,15 +1452,7 @@ Return a JSON object:
 Return ONLY JSON. No markdown.`;
 
   try {
-    const response = await zai.chat.completions.create({
-      messages: [
-        { role: 'system', content: 'You are a web performance analysis assistant. Return only valid JSON.' },
-        { role: 'user', content: prompt },
-      ],
-      model: 'auto',
-    });
-
-    const content = response.choices?.[0]?.message?.content || '{}';
+    const content = await executeCompetitorPrompt(userId, 'competitor_page_speed_analysis', 'You are a web performance analysis assistant. Return only valid JSON.', prompt);
     return parseLLMJson<PageSpeedData>(content, {
       performanceScore: perfScore,
       accessibility: 70,
@@ -1536,7 +1508,7 @@ export async function analyzeCompetitor(
 
     if (!competitor) throw new Error('Competitor not found.');
 
-    const zai = await initZAI();
+  
 
     // Gather all available data
     const analysisData = competitor.analysisData ? JSON.parse(competitor.analysisData as string) : {};
@@ -1575,15 +1547,7 @@ Return a JSON object with the SWOT analysis:
 
 Return ONLY JSON. No markdown.`;
 
-    const response = await zai.chat.completions.create({
-      messages: [
-        { role: 'system', content: 'You are a competitive intelligence analyst. Provide thorough, data-driven SWOT analysis. Return only valid JSON.' },
-        { role: 'user', content: prompt },
-      ],
-      model: 'auto',
-    });
-
-    const content = response.choices?.[0]?.message?.content || '{}';
+    const content = await executeCompetitorPrompt(userId, 'competitor_swot_analysis', 'You are a competitive intelligence analyst. Provide thorough, data-driven SWOT analysis. Return only valid JSON.', prompt);
     const swotResult = parseLLMJson<Record<string, unknown>>(content, {});
 
     // Update competitor analysis with SWOT results
@@ -1652,7 +1616,7 @@ export async function compareCompetitors(
   const cached = cacheGet<ComparisonData>(cacheKey);
   if (cached) return cached;
 
-  const zai = await initZAI();
+
 
   // Gather data for each competitor
   const competitorDataList = competitors.map(c => ({
@@ -1718,15 +1682,7 @@ Return a JSON object with the comparison:
 Return ONLY JSON. No markdown.`;
 
   try {
-    const response = await zai.chat.completions.create({
-      messages: [
-        { role: 'system', content: 'You are a competitive analysis assistant. Provide objective comparisons. Return only valid JSON.' },
-        { role: 'user', content: prompt },
-      ],
-      model: 'auto',
-    });
-
-    const content = response.choices?.[0]?.message?.content || '{}';
+    const content = await executeCompetitorPrompt(userId, 'competitor_comparison', 'You are a competitive analysis assistant. Provide objective comparisons. Return only valid JSON.', prompt);
     const comparison = parseLLMJson<ComparisonData>(content, {
       competitors: competitorDataList.map(c => ({ id: c.id, name: c.name, url: c.url })),
       metrics: {},
@@ -1773,7 +1729,7 @@ export async function generateAIInsights(
 
   if (!competitor) throw new Error('Competitor not found.');
 
-  const zai = await initZAI();
+
 
   // Gather all available data
   const analysisData = competitor.analysisData ? JSON.parse(competitor.analysisData as string) : {};
@@ -1815,15 +1771,7 @@ Return a JSON object:
 Return ONLY JSON. No markdown.`;
 
   try {
-    const response = await zai.chat.completions.create({
-      messages: [
-        { role: 'system', content: 'You are a strategic competitive intelligence analyst. Provide actionable, specific insights. Return only valid JSON.' },
-        { role: 'user', content: prompt },
-      ],
-      model: 'auto',
-    });
-
-    const content = response.choices?.[0]?.message?.content || '{}';
+    const content = await executeCompetitorPrompt(userId, 'competitor_strategic_insights', 'You are a strategic competitive intelligence analyst. Provide actionable, specific insights. Return only valid JSON.', prompt);
     const insights = parseLLMJson<AIInsightsData>(content, {
       strategicPosition: '',
       competitiveAdvantages: [],
@@ -1877,7 +1825,7 @@ export async function detectOpportunities(
 
   if (!competitor) throw new Error('Competitor not found.');
 
-  const zai = await initZAI();
+
 
   // Gather all available data
   const weaknesses = competitor.weaknesses ? JSON.parse(competitor.weaknesses as string) : [];
@@ -1915,15 +1863,7 @@ Focus on actionable opportunities based on competitor weaknesses and gaps.
 Return ONLY the JSON array. No markdown, no explanations.`;
 
   try {
-    const response = await zai.chat.completions.create({
-      messages: [
-        { role: 'system', content: 'You are a competitive strategy assistant. Identify actionable differentiation opportunities. Return only valid JSON.' },
-        { role: 'user', content: prompt },
-      ],
-      model: 'auto',
-    });
-
-    const content = response.choices?.[0]?.message?.content || '[]';
+    const content = await executeCompetitorPrompt(userId, 'competitor_differentiation_opportunities', 'You are a competitive strategy assistant. Identify actionable differentiation opportunities. Return only valid JSON.', prompt);
     let opportunities = parseLLMJson<OpportunityData[]>(content, []);
 
     // Ensure each opportunity has an id
@@ -2361,15 +2301,7 @@ Maximum 15 competitors. Do NOT include the user's own business - only competitor
   let discoveredCompetitors: Array<{ name: string; url: string; description?: string; threatLevel?: string }>;
 
   try {
-    const response = await zai.chat.completions.create({
-      messages: [
-        { role: 'system', content: 'You are a precise data extraction assistant. Return only valid JSON arrays. No markdown, no explanations.' },
-        { role: 'user', content: prompt },
-      ],
-      model: 'auto',
-    });
-
-    const content = response.choices?.[0]?.message?.content || '[]';
+    const content = await executeCompetitorPrompt(userId, 'competitor_discovery', 'You are a precise data extraction assistant. Return only valid JSON arrays. No markdown, no explanations.', prompt);
     discoveredCompetitors = parseLLMJson<Array<{ name: string; url: string; description?: string; threatLevel?: string }>>(content, []);
   } catch {
     return [];

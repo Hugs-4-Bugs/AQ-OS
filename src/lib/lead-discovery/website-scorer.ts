@@ -10,6 +10,7 @@
 // This prevents the module from being loaded at server boot.
 
 import { safeFetch } from '@/lib/net/url-guard';
+import { safeCheerioLoad, HtmlParseDepthError } from '@/lib/security/html-parse-guard';
 
 // ===== TYPES =====
 
@@ -133,10 +134,33 @@ export async function analyzeWebsite(
     return buildNoWebsiteResult(companyName, niche);
   }
 
-  // ── Parse HTML with cheerio ─────────────────────────────────────
+  // ── Parse HTML with cheerio (through the nesting-depth guard) ─
   // DYNAMIC IMPORT: Load cheerio only when actually analyzing a website
-  const cheerio = await import('cheerio');
-  const $ = cheerio.load(html);
+  let $: ReturnType<typeof import('cheerio').load>;
+  try {
+    $ = await safeCheerioLoad(html);
+  } catch (err) {
+    if (err instanceof HtmlParseDepthError) {
+      // Refuse adversarially nested HTML honestly — degraded result, no fabricated scores.
+      console.warn(`[WebsiteScorer] Refused deeply-nested page (depth ${err.depth} > ${err.cap}): ${normalizedUrl}`);
+      return {
+        overallScore: 40,
+        hasWebsite: true,
+        isMobile: false,
+        hasSSL,
+        loadSpeed: 'slow',
+        hasContactInfo: false,
+        hasSocialLinks: false,
+        hasOnlineBooking: false,
+        techStack: [],
+        designAge: 'unknown',
+        seoScore: 10,
+        gaps: ['Page structure too deeply nested to analyze safely'],
+        opportunityStatement: `${companyName} has a website that could not be structurally analyzed — a manual review of their ${niche} business online presence is recommended.`,
+      };
+    }
+    throw err;
+  }
   const bodyText = $('body').text() || '';
   const lowerBody = bodyText.toLowerCase();
 

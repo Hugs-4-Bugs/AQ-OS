@@ -1,0 +1,121 @@
+
+[*] Redefined table `AgentEvent`
+
+[*] Redefined table `BroadcastTarget`
+
+[*] Redefined table `CalendarWatch`
+
+[*] Redefined table `Communication`
+
+[*] Redefined table `CompetitorAnalysis`
+
+[*] Redefined table `CompetitorData`
+
+[*] Redefined table `Conversation`
+
+[*] Redefined table `ConversationMessage`
+
+[*] Redefined table `CustomNiche`
+
+[*] Redefined table `DailyOutreachUsage`
+
+[*] Redefined table `Deal`
+
+[*] Redefined table `DeliveryDeadLetter`
+
+[*] Redefined table `DiscoveryJob`
+
+[*] Redefined table `FeedbackComment`
+
+[*] Redefined table `FeedbackReport`
+
+[*] Redefined table `FeedbackStatusLog`
+
+[*] Redefined table `FollowUpReminder`
+
+[*] Redefined table `GoogleCalendarToken`
+
+[*] Redefined table `Invoice`
+
+[*] Redefined table `KbArticleFeedback`
+
+[*] Redefined table `Lead`
+
+[*] Redefined table `LeadActivity`
+
+[*] Redefined table `LeadAnalysis`
+
+[*] Redefined table `MediaFile`
+
+[*] Redefined table `Meeting`
+
+[*] Redefined table `MeetingIntentLog`
+
+[*] Redefined table `MeetingReminder`
+
+[*] Redefined table `MessageBroadcast`
+
+[*] Redefined table `MessageDelivery`
+
+[*] Redefined table `MessageTemplateApproval`
+
+[*] Redefined table `OutreachMessage`
+
+[*] Redefined table `OutreachSequence`
+
+[*] Redefined table `PipelineStage`
+
+[*] Redefined table `PromptTemplate`
+
+[*] Redefined table `ProspectPipeline`
+
+[*] Redefined table `RealtimeEvent`
+
+[*] Redefined table `ResearchJob`
+
+[*] Redefined table `ResearchSnapshot`
+
+[*] Redefined table `ScheduledEmail`
+
+[*] Redefined table `SensitiveActionConfirmation`
+
+[*] Redefined table `SseConnection`
+
+[*] Redefined table `SupportTicket`
+
+[*] Redefined table `SupportTicketMessage`
+
+[*] Redefined table `SupportTicketStatusLog`
+
+[*] Redefined table `TelegramConfig`
+
+[*] Redefined table `WebProperty`
+
+[*] Redefined table `WhatsappConfig`
+
+[*] Redefined table `WorkflowDefinition`
+
+[*] Redefined table `WorkflowExecutionLead`
+
+[*] Redefined table `WsConnection`
+
+[*] Changed the `AiUsageEvent` table
+  [*] Redefined index `AIUsageEvent_credentialSource_createdAt_idx`
+  [*] Redefined index `AIUsageEvent_action_idx`
+  [*] Redefined index `AIUsageEvent_provider_model_idx`
+  [*] Redefined index `AIUsageEvent_userId_createdAt_idx`
+  [*] Redefined index `AIUsageEvent_requestId_key`
+
+[*] Changed the `AutopilotRun` table
+  [+] Added unique index on columns (runKey)
+  [+] Added unique index on columns (idempotencyKey)
+  [+] Added unique index on columns (correlationId)
+
+[*] Changed the `CreditsLedger` table
+  [+] Added unique index on columns (userId, idempotencyKey)
+
+[*] Changed the `ExecutionActivity` table
+  [-] Removed index on columns (leadId)
+
+[*] Changed the `WorkflowExecution` table
+  [+] Added unique index on columns (workflowId, idempotencyKey)

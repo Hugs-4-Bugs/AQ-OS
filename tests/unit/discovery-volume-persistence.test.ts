@@ -131,6 +131,12 @@ const zaiState = vi.hoisted(() => {
   };
 });
 
+const mockExecuteAICompletion = vi.hoisted(() => vi.fn());
+
+vi.mock('@/lib/ai/ai-provider', () => ({
+  executeAICompletion: mockExecuteAICompletion,
+}));
+
 vi.mock('z-ai-web-dev-sdk', () => ({
   default: {
     create: async () => ({
@@ -143,33 +149,6 @@ vi.mock('z-ai-web-dev-sdk', () => ({
             name: `Result ${zaiState.searchCalls.length}-${i}`,
             snippet: 'snippet text',
           }));
-        },
-      },
-      chat: {
-        completions: {
-          create: async (req: { messages?: Array<{ role: string; content: string }> }) => {
-            const userContent =
-              (req?.messages ?? []).map((m) => String(m.content ?? '')).join(' ') ?? '';
-            // Locality-generation call (fan-out phrasing helper). It asks
-            // for well-known neighborhoods — distinguishable from lead
-            // extraction calls by its prompt. Returns ONLY area names as
-            // search phrasings — never lead data.
-            if (userContent.includes('well-known neighborhoods')) {
-              zaiState.localityCalls += 1;
-              const payload = zaiState.localityPayload ?? [];
-              return { choices: [{ message: { content: JSON.stringify(payload) } }] };
-            }
-            zaiState.extractionCalls += 1;
-            const payload = zaiState.customExtraction ??
-              Array.from({ length: zaiState.leadsPerExtraction }, (_, i) => ({
-                businessName: `Company ${zaiState.extractionCalls}-${i}`,
-                // NOTE: no city/country/website/email/phone on purpose —
-                // worldwide candidates carry no location.
-              }));
-            return {
-              choices: [{ message: { content: JSON.stringify(payload) } }],
-            };
-          },
         },
       },
     }),
@@ -198,6 +177,41 @@ const baseParams = (over: Partial<import('@/lib/lead-discovery-service').Discove
 });
 
 beforeEach(() => {
+  vi.clearAllMocks();
+  mockExecuteAICompletion.mockReset();
+  mockExecuteAICompletion.mockImplementation(async (request: {
+    messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>;
+  }) => {
+    const userContent = request.messages.map((m) => String(m.content || '')).join(' ');
+    if (userContent.includes('well-known neighborhoods')) {
+      zaiState.localityCalls += 1;
+      return {
+        success: true,
+        content: JSON.stringify(zaiState.localityPayload ?? []),
+        provider: 'z-ai',
+        model: 'test-model',
+        tokensUsed: 10,
+        latencyMs: 1,
+        retries: 0,
+      };
+    }
+    zaiState.extractionCalls += 1;
+    const payload = zaiState.customExtraction ??
+      Array.from({ length: zaiState.leadsPerExtraction }, (_, i) => ({
+        businessName: `Company ${zaiState.extractionCalls}-${i}`,
+        // NOTE: no city/country/website/email/phone on purpose —
+        // worldwide candidates carry no location.
+      }));
+    return {
+      success: true,
+      content: JSON.stringify(payload),
+      provider: 'z-ai',
+      model: 'test-model',
+      tokensUsed: 10,
+      latencyMs: 1,
+      retries: 0,
+    };
+  });
   state.createdLeads.length = 0;
   state.jobUpdates.length = 0;
   state.duplicateOf = null;

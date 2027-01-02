@@ -7,6 +7,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
+import { executeAICompletion } from '@/lib/ai/ai-provider';
 import { deductCredits, refundCredits, CREDIT_COSTS } from '@/lib/credit-service';
 import { logAuditEvent } from '@/lib/lead-audit';
 import {
@@ -48,6 +49,7 @@ import {
 
 export type DiscoverySource =
   | 'all'
+  | 'apollo'
   | 'ai_search'
   | 'google_maps'
   | 'google_business'
@@ -58,11 +60,26 @@ export type DiscoverySource =
   | 'sulekha'
   | 'linkedin'
   | 'instagram'
-  | 'facebook';
+  | 'facebook'
+  // #262 — global public/free sources
+  | 'gleif'
+  | 'sec_edgar'
+  | 'companies_house'
+  | 'wikidata'
+  | 'openstreetmap'
+  // #262 — distinct capabilities (NOT company-discovery fan-out members)
+  | 'hunter';
 
-// Sources fanned out (in parallel) when the user selects "all".
-// Keep in sync with the client-side ALL_SOURCES_COUNT (7).
-const ALL_DISCOVERY_SOURCES: DiscoverySource[] = [
+/**
+ * Sources fanned out (in parallel) when the user selects "all".
+ * Apollo is FIRST — the primary, first-priority discovery source.
+ * #262 additions append AFTER the pre-existing members so existing
+ * fan-out ordering is preserved. Hunter (email finding) and the paid
+ * catalogue entries are deliberately excluded from this fan-out.
+ * Keep in sync with the client-side ALL_SOURCES_COUNT.
+ */
+export const ALL_DISCOVERY_SOURCES: DiscoverySource[] = [
+  'apollo',
   'ai_search',
   'google_maps',
   'linkedin',
@@ -70,6 +87,9 @@ const ALL_DISCOVERY_SOURCES: DiscoverySource[] = [
   'indiamart',
   'yellow_pages',
   'sulekha',
+  'gleif',
+  'wikidata',
+  'openstreetmap',
 ];
 
 export interface DiscoveryParams {
@@ -126,6 +146,8 @@ export interface DiscoveryJobContext {
 export interface DiscoveredLead {
   businessName: string;
   ownerName?: string;
+  /** Contact job title when the provider states one (Apollo people search). */
+  title?: string;
   website?: string;
   email?: string;
   phone?: string;
@@ -152,6 +174,12 @@ export interface DiscoveredLead {
   employeeCount?: number | null;
   /** Provider employee RANGE when no exact count exists (e.g. "51-100", "10000+"). */
   employeeRange?: string | null;
+  /**
+   * #262 provider-stable record id (Apollo organization/person id, GLEIF
+   * LEI, Companies House number, OSM element id, …). Null unless the
+   * provider actually returned one — never fabricated.
+   */
+  providerRecordId?: string;
   /**
    * Phase 8 — every niche whose query independently surfaced this SAME
    * business within the run ("hospital" and "dentist" both returning ABC
@@ -785,7 +813,7 @@ export async function processDiscoveryJob(
 
           const settled = await Promise.allSettled(
             ALL_DISCOVERY_SOURCES.map((src) =>
-              discoverFromSource(zai, { ...comboParams, source: src, maxResults: perSourceLimit }, perSourceLimit)
+              discoverFromSource(userId, zai, { ...comboParams, source: src, maxResults: perSourceLimit }, perSourceLimit)
             )
           );
 
@@ -809,7 +837,7 @@ export async function processDiscoveryJob(
           comboLeads = comboLeads.slice(0, Math.max(comboBudget, 1));
           console.log(`[DiscoveryService] "all" mode combo "${combo.label}": merged ${beforeDedupe} results → ${comboLeads.length} unique leads`);
         } else {
-          const result = await discoverFromSource(zai, comboParams, comboBudget);
+          const result = await discoverFromSource(userId, zai, comboParams, comboBudget);
           comboLeads = result.leads;
           queriesRun += result.queriesRun;
           queriesFailed += result.queriesFailed;
@@ -917,7 +945,7 @@ export async function processDiscoveryJob(
 
     if (hardCriteria && hasEmployeeConstraint(hardCriteria)) {
       try {
-        const { enriched, enrichedCount } = await enrichLeadEvidence(zai, discoveredLeads, params);
+        const { enriched, enrichedCount } = await enrichLeadEvidence(userId, zai, discoveredLeads, params);
         discoveredLeads = enriched;
         console.log(`[DiscoveryService] enrichment resolved evidence for ${enrichedCount} candidates`);
       } catch (enrichErr) {
@@ -1111,12 +1139,17 @@ export async function processDiscoveryJob(
                 employeeRange: leadData.employeeRange || null,
                 sourceUrl: leadData.sourceUrl || null,
                 discoveredVia: leadData.discoveredVia || null,
+                // #262 provider-stable record id (Apollo org/person id,
+                // GLEIF LEI, Companies House number, …) — only what the
+                // provider actually returned, null otherwise.
+                providerRecordId: leadData.providerRecordId || null,
                 verificationStatus: importVerificationStatus,
                 // Phase 9 — run metadata: every discovered lead links back to
                 // the job that produced it (provenance/audit trail).
                 discoveryJobId: jobId,
                 notes: [
                   leadData.address ? `Address: ${leadData.address}` : '',
+                  leadData.title ? `Contact title: ${leadData.title}` : '',
                   probeNote,
                   nichesNote,
                 ]
@@ -1408,12 +1441,13 @@ interface SourceRunOutcome {
  * the source as skipped. Fake or placeholder data is NEVER returned.
  */
 async function discoverFromSource(
+  userId: string,
   zai: ZAI,
   params: DiscoveryParams,
   maxResults: number
 ): Promise<SourceRunOutcome> {
   if (params.source === 'ai_search') {
-    const run = await searchSourceLeads(zai, params, maxResults);
+    const run = await searchSourceLeads(userId, zai, params, maxResults);
     const leads = sanitizeDiscoveredLeads(run.leads, params, maxResults);
     return {
       leads,
@@ -1755,6 +1789,26 @@ export function buildDiscoveryCompletionMessage(s: DiscoveryCompletionSummary): 
   return message;
 }
 
+
+/**
+ * Run deterministic discovery text generation through the account-aware
+ * provider boundary. Platform web_search remains a separate service tool.
+ */
+async function executeDiscoveryCompletion(
+  userId: string,
+  action: string,
+  messages: Array<{ role: 'system' | 'user'; content: string }>
+): Promise<string> {
+  const result = await executeAICompletion({
+    messages,
+    config: { temperature: 0 },
+  }, userId, action);
+  if (!result.success) {
+    throw new Error(result.error || 'Lead discovery AI completion failed');
+  }
+  return result.content || '';
+}
+
 // ===== LEAD EVIDENCE ENRICHMENT =====
 
 /**
@@ -1774,6 +1828,7 @@ export function buildDiscoveryCompletionMessage(s: DiscoveryCompletionSummary): 
  *     hard validator then rejects — we never fabricate a passing value.
  */
 async function enrichLeadEvidence(
+  userId: string,
   zai: ZAI,
   leads: DiscoveredLead[],
   params: DiscoveryParams,
@@ -1847,9 +1902,7 @@ async function enrichLeadEvidence(
       .join('\n\n');
 
     try {
-      const response = await pacedZaiCall(() =>
-        zai.chat.completions.create({
-          messages: [
+      const content = await executeDiscoveryCompletion(userId, 'lead_discovery_evidence_enrichment', [
             {
               role: 'system',
               content:
@@ -1866,14 +1919,9 @@ Return ONLY a JSON array with one object per company, in the same order as given
 
 ${evidenceText}`,
           },
-        ],
-        model: 'auto',
-        // Deterministic evidence extraction — never creative
-        temperature: 0,
-      })
-      );
+      ]);
 
-      let cleaned = (response.choices?.[0]?.message?.content || '[]').trim();
+      let cleaned = (content || '[]').trim();
       if (cleaned.startsWith('```')) {
         cleaned = cleaned.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '');
       }
@@ -1953,16 +2001,14 @@ ${evidenceText}`,
  * expansion is strictly better than wrong expansion.
  */
 async function generateSubLocalities(
-  zai: ZAI,
+  userId: string,
   location: string,
   maxAreas: number
 ): Promise<string[]> {
   if (maxAreas <= 0 || !location) return [];
   const capped = Math.min(maxAreas, 8);
   try {
-    const response = await pacedZaiCall(() =>
-      zai.chat.completions.create({
-        messages: [
+    const content = await executeDiscoveryCompletion(userId, 'lead_discovery_locality_expansion', [
           {
             role: 'system',
             content:
@@ -1975,13 +2021,8 @@ async function generateSubLocalities(
               'Only real, widely recognized area names that local residents would use. ' +
               'Return a JSON array of strings, e.g. ["Area One", "Area Two"].',
           },
-        ],
-        model: 'auto',
-        temperature: 0,
-      })
-    );
+      ]);
 
-    const content = response.choices?.[0]?.message?.content || '[]';
     let cleaned = content.trim();
     if (cleaned.startsWith('```')) {
       cleaned = cleaned.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '');
@@ -2010,6 +2051,7 @@ async function generateSubLocalities(
  * success vs. partial (query failures, malformed provider payloads).
  */
 async function searchSourceLeads(
+  userId: string,
   zai: ZAI,
   params: DiscoveryParams,
   maxResults: number
@@ -2035,7 +2077,7 @@ async function searchSourceLeads(
   const budget = searchQueryBudget(params.maxResults);
   if (searchQueries.length < budget && (params.city || params.country)) {
     const location = [params.city, params.country].filter(Boolean).join(', ');
-    const areas = await generateSubLocalities(zai, location, budget - searchQueries.length);
+    const areas = await generateSubLocalities(userId, location, budget - searchQueries.length);
     for (const area of areas) {
       searchQueries.push(`${params.niche} in ${area}, ${location}`.replace(/\s+/g, ' '));
     }
@@ -2116,7 +2158,7 @@ async function searchSourceLeads(
       // URL, and the identity filter below trims any overlap).
       const remainingBudget = maxResults - discoveredLeads.length;
       let leadsFromResults = await extractLeadsFromSearchResults(
-        zai,
+        userId,
         searchResults,
         params,
         Math.min(remainingBudget + 10, maxResults)
@@ -2129,7 +2171,7 @@ async function searchSourceLeads(
       // the final gate.
       if (leadsFromResults.length === 0) {
         leadsFromResults = await extractLeadsFromSearchResults(
-          zai,
+          userId,
           searchResults,
           params,
           Math.min(remainingBudget + 10, maxResults),
@@ -2412,7 +2454,7 @@ export function buildSearchQueries(params: DiscoveryParams): string[] {
 // ===== LLM EXTRACTION =====
 
 async function extractLeadsFromSearchResults(
-  zai: ZAI,
+  userId: string,
   searchResults: Array<{ url: string; name: string; snippet: string }>,
   params: DiscoveryParams,
   maxLeads: number,
@@ -2510,20 +2552,10 @@ If no businesses found, return empty array [].
 Maximum ${maxLeads} results.`;
 
   try {
-    const response = await pacedZaiCall(() =>
-      zai.chat.completions.create({
-        messages: [
+    const content = await executeDiscoveryCompletion(userId, 'lead_discovery_structured_extraction', [
           { role: 'system', content: 'You are a precise data extraction assistant. Return only valid JSON arrays. No markdown, no explanations.' },
           { role: 'user', content: prompt },
-        ],
-        model: 'auto',
-        // Data extraction must be deterministic — sampling variance was
-        // producing wildly different candidate yields between runs.
-        temperature: 0,
-      })
-    );
-
-    const content = response.choices?.[0]?.message?.content || '[]';
+      ]);
 
     // Parse the LLM response - handle potential markdown wrapping
     let cleaned = content.trim();

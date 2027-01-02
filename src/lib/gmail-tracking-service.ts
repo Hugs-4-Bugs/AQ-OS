@@ -6,6 +6,7 @@
 
 import crypto from 'crypto';
 import { db } from '@/lib/db';
+import { getActiveWorkspaceIdForUser } from '@/lib/workspace-context';
 import { logUnsubscribeDetected, logBounceDetected } from './gmail-audit-service';
 
 // ===== TYPES =====
@@ -64,7 +65,10 @@ const UNSUBSCRIBE_SECRET = process.env.GMAIL_UNSUBSCRIBE_SECRET || 'default-unsu
 export function generateTrackingPixel(messageId: string): string {
   // Generate a unique tracking ID that maps back to the message
   const trackingId = generateTrackingId(messageId, 'open');
-  return `${TRACKING_BASE_URL}/api/gmail/track/open?id=${trackingId}`;
+  // Repointed (W1-FIX follow-up): the open-tracking route is
+  // GET /api/gmail/tracking/pixel/[messageId] — the signed trackingId is
+  // the PATH PARAM (base64url is URL-safe), not an ?id= query parameter.
+  return `${TRACKING_BASE_URL}/api/gmail/tracking/pixel/${trackingId}`;
 }
 
 /**
@@ -136,7 +140,11 @@ export async function handleTrackingPixelHit(
 export function generateClickTrackingUrl(messageId: string, url: string): string {
   const trackingId = generateTrackingId(messageId, 'click');
   const encodedUrl = Buffer.from(url).toString('base64url');
-  return `${TRACKING_BASE_URL}/api/gmail/track/click?id=${trackingId}&url=${encodedUrl}`;
+  // Repointed (W1-FIX follow-up): the click-tracking route is
+  // GET /api/gmail/tracking/click?id=…&url=… (allowlisted redirect target,
+  // see src/app/api/gmail/tracking/click/route.ts). The legacy
+  // /api/gmail/track/* paths no longer exist.
+  return `${TRACKING_BASE_URL}/api/gmail/tracking/click?id=${trackingId}&url=${encodedUrl}`;
 }
 
 /**
@@ -399,16 +407,12 @@ export async function checkUnsubscribeStatus(
     // Check if the unsubscribe belongs to this user or their org
     if (unsubscribe.userId && unsubscribe.userId !== userId) {
       // Check if same org
-      const user = await db.user.findUnique({
-        where: { id: userId },
-        select: { orgId: true },
-      });
-      const unsubUser = await db.user.findUnique({
-        where: { id: unsubscribe.userId },
-        select: { orgId: true },
-      });
+      const [userOrgId, unsubscribeOwnerOrgId] = await Promise.all([
+        getActiveWorkspaceIdForUser(userId),
+        getActiveWorkspaceIdForUser(unsubscribe.userId),
+      ]);
 
-      if (!user?.orgId || user.orgId !== unsubUser?.orgId) {
+      if (!userOrgId || userOrgId !== unsubscribeOwnerOrgId) {
         // Different org/user — still respect the unsubscribe
         // but don't expose details
         return { isUnsubscribed: true };

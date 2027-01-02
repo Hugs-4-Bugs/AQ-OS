@@ -83,6 +83,7 @@ const resumeToastsShown = new Set<string>();
 // ─── Discovery Source Config ─────────────────────────────
 const DISCOVERY_SOURCES = [
   { value: 'all', label: 'All Sources', icon: Layers, color: 'text-primary' },
+  { value: 'apollo', label: 'Apollo (Primary)', icon: Building2, color: 'text-indigo-500', badge: 'PRIMARY' },
   { value: 'ai_search', label: 'AI Search', icon: Sparkles, color: 'text-violet-500' },
   { value: 'google_maps', label: 'Google Maps', icon: MapPin, color: 'text-red-500' },
   { value: 'google_business', label: 'Google Business', icon: Globe, color: 'text-blue-500' },
@@ -94,10 +95,16 @@ const DISCOVERY_SOURCES = [
   { value: 'linkedin', label: 'LinkedIn', icon: Building2, color: 'text-blue-600' },
   { value: 'instagram', label: 'Instagram', icon: Globe, color: 'text-pink-500' },
   { value: 'facebook', label: 'Facebook', icon: Globe, color: 'text-blue-500' },
+  // #262 — global public/free sources
+  { value: 'gleif', label: 'GLEIF (LEI Registry)', icon: Globe, color: 'text-emerald-500', badge: 'FREE' },
+  { value: 'sec_edgar', label: 'SEC EDGAR (US issuers)', icon: Globe, color: 'text-emerald-600', badge: 'FREE' },
+  { value: 'companies_house', label: 'UK Companies House', icon: Building2, color: 'text-emerald-700', badge: 'FREE' },
+  { value: 'wikidata', label: 'Wikidata', icon: Globe, color: 'text-emerald-400', badge: 'FREE' },
+  { value: 'openstreetmap', label: 'OpenStreetMap', icon: MapPin, color: 'text-emerald-500', badge: 'FREE' },
 ] as const;
 
 // Sources fanned out when "All Sources" is selected (must match server-side ALL_DISCOVERY_SOURCES)
-const ALL_SOURCES_COUNT = 7;
+const ALL_SOURCES_COUNT = 11;
 
 function Star(props: React.SVGProps<SVGSVGElement>) {
   return (
@@ -1326,6 +1333,13 @@ export default function DiscoverTab() {
                         <div className="flex items-center gap-2">
                           <Icon className={cn('h-3.5 w-3.5', s.color)} />
                           {s.label}
+                          {'badge' in s && s.badge && (
+                            <span
+                              className="rounded bg-indigo-500/15 px-1 py-px text-[9px] font-semibold uppercase tracking-wide text-indigo-500"
+                            >
+                              {s.badge}
+                            </span>
+                          )}
                           {st && st.status !== 'connected' && (
                             <span
                               className="h-1.5 w-1.5 rounded-full bg-yellow-500 shrink-0"
@@ -1912,8 +1926,8 @@ export default function DiscoverTab() {
           <AlertDialogHeader>
             <AlertDialogTitle>Search all {ALL_SOURCES_COUNT} sources?</AlertDialogTitle>
             <AlertDialogDescription>
-              Searching all {ALL_SOURCES_COUNT} sources (AI Search, Google Maps, LinkedIn, JustDial,
-              IndiaMart, Yellow Pages and Sulekha) will use approximately{' '}
+              Searching all {ALL_SOURCES_COUNT} sources (Apollo — primary, AI Search, Google Maps, LinkedIn,
+              JustDial, IndiaMart, Yellow Pages, Sulekha, GLEIF, Wikidata and OpenStreetMap) will use approximately{' '}
               <span className="font-semibold text-foreground">{allSourcesCreditsEstimate} credits</span>.
               Results are merged and deduplicated. Continue?
             </AlertDialogDescription>

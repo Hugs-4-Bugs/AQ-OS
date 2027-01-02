@@ -208,13 +208,20 @@ function primeExecutionStore() {
     async ({ where, data }: { where: { id: string; status?: unknown }; data: Record<string, unknown> }) => {
       const row = sim.state.executions.get(where.id);
       if (!row) return { count: 0 };
-      // Simulate the atomic status claim: only succeed if current status is retriable
-      const retriable = ['failed', 'cancelled', 'exhausted'];
-      if (retriable.includes(row.status as string)) {
-        Object.assign(row, data);
-        return { count: 1 };
-      }
-      return { count: 0 };
+
+      // Mirror Prisma updateMany predicates used by the engine:
+      // - currentStep advancement and terminal failure/completion require running;
+      // - retry claims require failed/cancelled/exhausted.
+      const predicate = where.status;
+      const statusMatches =
+        predicate === undefined ||
+        (typeof predicate === 'string' && row.status === predicate) ||
+        (predicate && typeof predicate === 'object' && 'in' in predicate &&
+          (predicate as { in: string[] }).in.includes(String(row.status)));
+      if (!statusMatches) return { count: 0 };
+
+      Object.assign(row, data);
+      return { count: 1 };
     },
   );
 }

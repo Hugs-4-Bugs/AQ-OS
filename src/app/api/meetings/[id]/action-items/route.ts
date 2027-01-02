@@ -5,6 +5,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@/lib/auth-middleware';
+import { assertMeetingLinkedResourcesAccessible } from '@/lib/meeting-orchestration-service';
 import { withApiLogging } from '@/lib/observability/api-logger';
 import { db } from '@/lib/db';
 import { generateActionItems } from '@/lib/ai/meeting-assistant';
@@ -23,6 +24,18 @@ export const POST = withApiLogging(async (request: NextRequest, { params }: { pa
       });
 
       if (!meeting) {
+        return NextResponse.json(
+          { error: 'Meeting not found or you do not have access.' },
+          { status: 404 }
+        );
+      }
+
+      try {
+        await assertMeetingLinkedResourcesAccessible(user.id, {
+          leadId: meeting.leadId,
+          dealId: meeting.dealId,
+        });
+      } catch {
         return NextResponse.json(
           { error: 'Meeting not found or you do not have access.' },
           { status: 404 }

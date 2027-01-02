@@ -14,6 +14,7 @@ import { db } from '@/lib/db';
 import { withAuth } from '@/lib/auth-middleware';
 import { logAuditEvent } from '@/lib/lead-audit';
 import { sendNotification } from '@/lib/notification-engine';
+import { canUserAccessLead } from '@/lib/lead-resolution';
 
 // Valid deal statuses in progression order
 const VALID_STATUSES = ['draft', 'sent', 'viewed', 'negotiating', 'accepted', 'rejected'];
@@ -28,9 +29,16 @@ export async function PATCH(
       const { id } = await params;
       const body = await request.json();
 
-      // Check if deal exists AND belongs to this user
+      // Deals are child resources of their lead. Preserve the lead's
+      // owner-or-same-non-null-workspace policy; a solo user's null org
+      // must never become a shared-tenant match.
+      const leadAccessWhere = user.orgId
+        ? { OR: [{ userId: user.id }, { orgId: user.orgId }] }
+        : { userId: user.id };
+      const dealWhere = { id, lead: leadAccessWhere };
+
       const existing = await db.deal.findFirst({
-        where: { id, lead: { userId: user.id } },
+        where: dealWhere,
         include: {
           lead: {
             select: {
@@ -44,6 +52,7 @@ export async function PATCH(
               phone: true,
               stage: true,
               userId: true,
+              orgId: true,
             },
           },
         },
@@ -51,6 +60,11 @@ export async function PATCH(
 
       if (!existing) {
         return NextResponse.json({ error: 'Deal not found' }, { status: 404 });
+      }
+
+      // Keep the in-memory policy check aligned with the database predicate.
+      if (!canUserAccessLead(existing.lead, user)) {
+        return NextResponse.json({ error: 'Not authorized' }, { status: 403 });
       }
 
       // Validate status if provided
@@ -79,9 +93,18 @@ export async function PATCH(
       if (body.proposalContent !== undefined) updateData.proposalContent = body.proposalContent;
       if (body.notes !== undefined) updateData.notes = body.notes;
 
-      const deal = await db.deal.update({
-        where: { id },
+      // Re-apply the parent ownership predicate in the mutation itself.
+      // If the deal's parent changes after the read, no row is updated.
+      const updateResult = await db.deal.updateMany({
+        where: dealWhere,
         data: updateData,
+      });
+      if (updateResult.count !== 1) {
+        return NextResponse.json({ error: 'Deal not found' }, { status: 404 });
+      }
+
+      const deal = await db.deal.findFirst({
+        where: dealWhere,
         include: {
           lead: {
             select: {
@@ -98,12 +121,28 @@ export async function PATCH(
           },
         },
       });
+      if (!deal) {
+        return NextResponse.json({ error: 'Deal not found' }, { status: 404 });
+      }
 
       // ── SIDE EFFECTS on status change ──
       // Mirror the pattern used in pipeline-service.ts → moveLeadToStage()
       if (isStatusChange) {
         const newStatus = body.status as string;
         const leadId = deal.leadId;
+
+        // NEW-07 — emit deal.won / deal.lost webhook events (lazy import,
+        // never-throw: webhook problems must never break the deal update).
+        if (newStatus === 'accepted' || newStatus === 'rejected') {
+          import('@/lib/webhooks/event-emitters')
+            .then((emitters) =>
+              (newStatus === 'accepted'
+                ? emitters.emitDealWon({ userId: user.id, orgId: user.orgId ?? null, deal, leadId: leadId ?? undefined })
+                : emitters.emitDealLost({ userId: user.id, orgId: user.orgId ?? null, deal, leadId: leadId ?? undefined })
+              ).catch(() => {})
+            )
+            .catch(() => {});
+        }
 
         // 1. Create LeadActivity record (if deal has associated leadId)
         if (leadId) {
@@ -174,15 +213,15 @@ export async function PATCH(
           try {
             // If deal is accepted, move lead to closed_won
             if (newStatus === 'accepted') {
-              await db.lead.update({
-                where: { id: leadId },
+              await db.lead.updateMany({
+                where: { id: leadId, ...leadAccessWhere },
                 data: { stage: 'closed_won', lastContactedAt: new Date() },
               });
             }
             // If deal is rejected, move lead to closed_lost
             else if (newStatus === 'rejected') {
-              await db.lead.update({
-                where: { id: leadId },
+              await db.lead.updateMany({
+                where: { id: leadId, ...leadAccessWhere },
                 data: { stage: 'closed_lost', lastContactedAt: new Date() },
               });
             }
@@ -197,8 +236,8 @@ export async function PATCH(
               };
               const currentLevel = stageOrder[currentStage || 'discovered'] ?? 0;
               if (currentLevel < 5) {
-                await db.lead.update({
-                  where: { id: leadId },
+                await db.lead.updateMany({
+                  where: { id: leadId, ...leadAccessWhere },
                   data: { stage: 'negotiation' },
                 });
               }

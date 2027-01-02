@@ -30,6 +30,25 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       return NextResponse.json({ error: 'Approval not owned by this user' }, { status: 403 });
     }
 
+    // Verify both parents, not just the child row's userId. This prevents a
+    // malformed or stale approval->agent/run link from crossing tenants.
+    const [agent, ownedRun] = await Promise.all([
+      db.agent.findFirst({
+        where: { id: approval.agentId, userId: user.id },
+      }),
+      db.agentRun.findFirst({
+        where: {
+          id: approval.runId,
+          agentId: approval.agentId,
+          userId: user.id,
+        },
+        select: { id: true },
+      }),
+    ]);
+    if (!agent || !ownedRun) {
+      return NextResponse.json({ error: 'Approval not found' }, { status: 404 });
+    }
+
     if (approval.status !== 'requested') {
       return NextResponse.json({ error: `Approval already ${approval.status}` }, { status: 400 });
     }
@@ -37,7 +56,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     // Mark the approval as decided (CAS via updateMany — only transitions if
     // status is still 'requested', preventing double-decision races).
     const transitioned = await db.agentApproval.updateMany({
-      where: { id, status: 'requested' },
+      where: {
+        id,
+        userId: user.id,
+        agentId: approval.agentId,
+        runId: approval.runId,
+        status: 'requested',
+      },
       data: {
         status: decision === 'approve' ? 'approved' : 'rejected',
         decidedAt: new Date(),
@@ -52,7 +77,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (decision === 'reject') {
       // Update the run status to cancelled (the paused run cannot continue).
       await db.agentRun.updateMany({
-        where: { id: approval.runId, status: 'paused_awaiting_approval' },
+        where: {
+          id: approval.runId,
+          agentId: approval.agentId,
+          userId: user.id,
+          status: 'paused_awaiting_approval',
+        },
         data: { status: 'cancelled', error: `Approval ${id} rejected by user` },
       });
       return NextResponse.json({ decided: 'rejected', runCancelled: true });
@@ -67,11 +97,6 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     //     re-executing the tool. NO double-send.)
     //   · invokeTool (the actual tool execution via the secure registry)
     //   · audit logging (agentActivity)
-    const agent = await db.agent.findUnique({ where: { id: approval.agentId } });
-    if (!agent) {
-      return NextResponse.json({ error: 'Agent not found' }, { status: 404 });
-    }
-
     let toolInput: Record<string, unknown> = {};
     try { toolInput = JSON.parse(approval.input); } catch { /* keep default */ }
 
@@ -96,16 +121,30 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const toolResult = await authorizeAndInvokeTool(approval.toolName, toolInput, authzCtx);
 
     // Persist the invocation result on the approval row.
-    await db.agentApproval.update({
-      where: { id },
+    const persistedResult = await db.agentApproval.updateMany({
+      where: {
+        id,
+        userId: user.id,
+        agentId: approval.agentId,
+        runId: approval.runId,
+        status: 'approved',
+      },
       data: {
         invocationResult: JSON.stringify(toolResult.output || toolResult.error),
       },
     });
+    if (persistedResult.count !== 1) {
+      return NextResponse.json({ error: 'Approval state changed during tool execution' }, { status: 409 });
+    }
 
     // Update the run status to completed (the paused run is now resumed + finished).
     await db.agentRun.updateMany({
-      where: { id: approval.runId, status: 'paused_awaiting_approval' },
+      where: {
+        id: approval.runId,
+        agentId: approval.agentId,
+        userId: user.id,
+        status: 'paused_awaiting_approval',
+      },
       data: {
         status: 'completed',
         finishedAt: new Date(),

@@ -42,6 +42,7 @@ export async function POST(request: NextRequest) {
       const analysis = await replyIntelligenceService.analyzeReply(
         messageId,
         messageContent,
+        user.id,
         leadContext
       );
 

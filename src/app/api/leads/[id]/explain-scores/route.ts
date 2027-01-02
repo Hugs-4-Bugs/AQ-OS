@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
 import { canUserAccessLead } from '@/lib/lead-resolution';
-import ZAI from 'z-ai-web-dev-sdk';
+import { executeAICompletion } from '@/lib/ai/ai-provider';
 
 // POST /api/leads/[id]/explain-scores - Use AI to explain lead scores
 export async function POST(
@@ -32,8 +32,6 @@ export async function POST(
       return NextResponse.json({ error: 'Not authorized' }, { status: 403 });
     }
 
-    const zai = await ZAI.create();
-
     const leadContext = `
 Business: ${lead.businessName}
 Owner: ${lead.ownerName || 'Unknown'}
@@ -53,10 +51,10 @@ Deals: ${lead.deals.length > 0 ? lead.deals.map(d => `${d.projectType || 'Unknow
 Recent Activities: ${lead.activities.length > 0 ? lead.activities.map(a => `${a.type}: ${a.description}`).join('\n') : 'None'}
     `.trim();
 
-    const completion = await zai.chat.completions.create({
+    const completion = await executeAICompletion({
       messages: [
         {
-          role: 'assistant',
+          role: 'system',
           content: `You are a sales intelligence analyst. Explain WHY a lead has their specific scores based on their data. Be specific, data-driven, and actionable. Format your response in clear markdown with headers for each score area. Keep the analysis concise but insightful.`,
         },
         {
@@ -80,10 +78,12 @@ Please provide:
 5. **Key Recommendation**: What's the single most important action to take with this lead?`,
         },
       ],
-      thinking: { type: 'disabled' },
-    });
+    }, user.id, 'lead_score_explanation');
+    if (!completion.success) {
+      throw new Error(completion.error || 'AI score explanation failed');
+    }
 
-    const explanation = completion.choices?.[0]?.message?.content || 'Unable to generate score explanation.';
+    const explanation = completion.content || 'Unable to generate score explanation.';
 
     // Create activity for this analysis
     await db.leadActivity.create({

@@ -21,7 +21,7 @@ import {
 import { logEntitlementEvent } from '@/lib/billing-audit';
 import { loadPersonalContextForAi } from '@/lib/personal-context';
 import { validateWebhookUrl } from '@/lib/workflow-webhook';
-import ZAI from 'z-ai-web-dev-sdk';
+import { executeAICompletion } from '@/lib/ai/ai-provider';
 
 const AI_WORKFLOW_COST = 5;
 
@@ -322,8 +322,7 @@ export async function POST(request: NextRequest) {
         // change for them. Loaded AFTER the credit gate/deduction so this
         // can never be used to skip entitlement or billing checks.
         const { block: userContextBlock } = await loadPersonalContextForAi(user.id);
-        const zai = await ZAI.create();
-        const response = await zai.chat.completions.create({
+        const response = await executeAICompletion({
           messages: [
             { role: 'system', content: SYSTEM_PROMPT },
             {
@@ -333,10 +332,9 @@ export async function POST(request: NextRequest) {
                 : description,
             },
           ],
-          model: 'auto',
-        });
-
-        const content = response.choices?.[0]?.message?.content || '{}';
+        }, user.id, 'workflow_ai_generate');
+        if (!response.success) throw new Error(response.error || 'AI workflow generation failed');
+        const content = response.content || '{}';
         let cleaned = content.trim();
         if (cleaned.startsWith('```')) {
           cleaned = cleaned.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '');

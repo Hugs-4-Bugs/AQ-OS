@@ -29,6 +29,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
+import { getActiveWorkspaceIdForUser } from '@/lib/workspace-context';
 import { sendNotification } from '@/lib/notification-engine';
 import { logAuditEvent } from '@/lib/lead-audit';
 
@@ -466,12 +467,7 @@ interface LeadWithRelations {
  */
 async function fetchLeadsForUser(userId: string): Promise<LeadWithRelations[]> {
   // Get user's orgId for org-scoped leads
-  const user = await db.user.findUnique({
-    where: { id: userId },
-    select: { orgId: true },
-  });
-
-  const orgId = user?.orgId;
+  const orgId = await getActiveWorkspaceIdForUser(userId);
 
   // Build where clause — user's own leads or org-scoped leads
   const where: Record<string, unknown> = {
@@ -541,12 +537,7 @@ async function fetchLeadsForUser(userId: string): Promise<LeadWithRelations[]> {
  */
 async function fetchLeadById(leadId: string, userId: string): Promise<LeadWithRelations | null> {
   // Get user's orgId for access check
-  const user = await db.user.findUnique({
-    where: { id: userId },
-    select: { orgId: true },
-  });
-
-  const orgId = user?.orgId;
+  const orgId = await getActiveWorkspaceIdForUser(userId);
 
   // Build where clause with access control
   const accessFilter: Record<string, unknown>[] = [{ userId }];

@@ -34,6 +34,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // vi.mock factory runs.
 
 const mockDb = {
+  userSettings: {
+    findUnique: vi.fn(),
+  },
   userAIProvider: {
     upsert: vi.fn(),
     findUnique: vi.fn(),
@@ -70,6 +73,11 @@ beforeEach(() => {
   vi.clearAllMocks();
   // Re-establish safe defaults so tests don't see bleed-through state
   mockDb.userAIProvider.findUnique.mockResolvedValue(null);
+  mockDb.userSettings.findUnique.mockResolvedValue({
+    aiExecutionMode: 'managed',
+    aiByokDefaultProvider: null,
+    aiByokDefaultModel: null,
+  });
   mockDb.discoveredModel.findMany.mockResolvedValue([]);
   mockDb.discoveredModel.upsert.mockResolvedValue({});
 });

@@ -4,7 +4,9 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
+import { getActiveWorkspaceIdForUser } from '@/lib/workspace-context';
 import { logAuditEvent } from '@/lib/lead-audit';
+import { recordAuditEvent } from '@/lib/security/audit-chain';
 import { checkDuplicate } from '@/lib/lead-dedup-service';
 import { aliasesFor } from '@/lib/countries';
 import ExcelJS from 'exceljs';
@@ -108,6 +110,21 @@ export async function importCSV(
       };
     }
 
+    // Service-level guard: a caller cannot stamp imported leads into a
+    // workspace using a stale or caller-supplied orgId.
+    const activeOrgId = await getActiveWorkspaceIdForUser(userId);
+    if (options?.orgId && options.orgId !== activeOrgId) {
+      return {
+        success: false,
+        total: rows.length,
+        imported: 0,
+        duplicates: 0,
+        failed: rows.length,
+        errors: [{ row: 0, message: 'Not authorized to import into this workspace' }],
+      };
+    }
+    const targetOrgId = options?.orgId ? activeOrgId : null;
+
     // Import each row
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
@@ -139,7 +156,7 @@ export async function importCSV(
         const createdLead = await db.lead.create({
           data: {
             userId,
-            orgId: options?.orgId || null,
+            orgId: targetOrgId,
             businessName: leadData.businessName as string,
             ownerName: (leadData.ownerName as string) || null,
             website: (leadData.website as string) || null,
@@ -199,7 +216,7 @@ export async function importCSV(
 // to a UI page), and honest record counts (no silent truncation).
 
 /** Columns every plan may receive — no secrets, no internal-only data. */
-const EXPORT_HEADERS = [
+export const EXPORT_HEADERS = [
   'businessName', 'ownerName', 'email', 'phone', 'whatsapp', 'website',
   'linkedin', 'instagram', 'facebook', 'sourceUrl', 'discoveredVia',
   'city', 'country', 'niche', 'employeeCount', 'employeeRange',
@@ -249,17 +266,25 @@ async function getFilteredLeads(
   userId: string,
   filters: LeadFilters,
   maxRows: number
-): Promise<{ leads: Array<Record<string, unknown>>; truncated: boolean; totalMatching: number }> {
-  const user = await db.user.findUnique({
-    where: { id: userId },
-    select: { orgId: true },
-  });
+): Promise<{ leads: Array<Record<string, unknown>>; truncated: boolean; totalMatching: number; scopeOrgId: string | null }> {
+  // TENANT ISOLATION — mega-swarm semantics (kept, superseding the W1-D
+  // agent's older user-record lookup): the export scope is derived ONLY
+  // from the caller's own persisted active workspace membership
+  // (getActiveWorkspaceIdForUser — user record orgId + active OrgMember
+  // row). A stale User.orgId with a suspended/removed membership must NOT
+  // grant workspace exports (covered by
+  // tests/unit/lead-import-export-tenant-isolation.test.ts). No
+  // orgId/userId/lead ids are ever accepted from the request, so
+  // identifier manipulation cannot widen the scope.
+  const scopeOrgId = await getActiveWorkspaceIdForUser(userId);
 
   const where: Record<string, unknown> = { isActive: true };
 
-  // Tenant isolation — identical to GET /api/leads
-  if (user?.orgId) {
-    where.orgId = user.orgId;
+  // Tenant isolation — active members export the organization's lead
+  // set; everyone else exports their personal leads. Request-supplied
+  // identifiers are structurally ignored.
+  if (scopeOrgId) {
+    where.orgId = scopeOrgId;
   } else {
     where.userId = userId;
   }
@@ -335,7 +360,61 @@ async function getFilteredLeads(
     if (batch.length < BATCH) break;
   }
 
-  return { leads: collected, truncated: collected.length < totalMatching, totalMatching };
+  return { leads: collected, truncated: collected.length < totalMatching, totalMatching, scopeOrgId };
+}
+
+/** Audit metadata shared by every export format — records the tenant scope
+ * (organization vs personal) so sensitive exports are attributable (W1-D). */
+function exportAuditMetadata(
+  format: string,
+  leads: Array<Record<string, unknown>>,
+  totalMatching: number,
+  truncated: boolean,
+  scopeOrgId: string | null,
+  filters: LeadFilters
+): Record<string, unknown> {
+  return {
+    format,
+    recordCount: leads.length,
+    totalMatching,
+    truncated,
+    scopedTo: scopeOrgId ? 'organization' : 'user',
+    ...(scopeOrgId ? { orgId: scopeOrgId } : {}),
+    filters,
+  };
+}
+
+/**
+ * Write the MANDATORY export audit event (sensitive-data exfiltration
+ * trail). Prefers the tamper-evident hash-chain writer (audit-chain);
+ * that writer deliberately fails soft (returns null on write errors so
+ * ordinary lead events never block a mutation), so fall back to a direct
+ * AuditLog row when it could not persist the event — a sensitive export
+ * must never go unaudited.
+ */
+async function writeExportAuditEvent(
+  userId: string,
+  metadata: Record<string, unknown>
+): Promise<void> {
+  const chained = await recordAuditEvent({
+    actorId: userId,
+    action: 'export_generated',
+    details: metadata,
+    resource: 'lead',
+  });
+  if (chained) return;
+  try {
+    await db.auditLog.create({
+      data: {
+        userId,
+        action: 'export_generated',
+        details: JSON.stringify(metadata).slice(0, 4000),
+        resource: 'lead',
+      },
+    });
+  } catch {
+    console.error('[Export] Failed to persist export_generated audit event');
+  }
 }
 
 export async function exportCSV(
@@ -343,7 +422,7 @@ export async function exportCSV(
   filters: LeadFilters
 ): Promise<ExportResult> {
   try {
-    const { leads, truncated, totalMatching } = await getFilteredLeads(userId, filters, EXPORT_MAX_ROWS);
+    const { leads, truncated, totalMatching, scopeOrgId } = await getFilteredLeads(userId, filters, EXPORT_MAX_ROWS);
 
     if (leads.length === 0) {
       return { success: false, data: '', filename: '', contentType: 'text/csv', recordCount: 0, error: 'No leads found matching filters' };
@@ -363,13 +442,7 @@ export async function exportCSV(
       console.warn(`[Export] CSV truncated: exported ${leads.length} of ${totalMatching} matching rows (cap ${EXPORT_MAX_ROWS})`);
     }
 
-    await logAuditEvent(userId, 'export_generated', {
-      format: 'csv',
-      recordCount: leads.length,
-      totalMatching,
-      truncated,
-      filters,
-    });
+    await writeExportAuditEvent(userId, exportAuditMetadata('csv', leads, totalMatching, truncated, scopeOrgId, filters));
 
     return {
       success: true,
@@ -397,7 +470,7 @@ export async function exportXLSX(
   filters: LeadFilters
 ): Promise<ExportResult> {
   try {
-    const { leads, truncated, totalMatching } = await getFilteredLeads(userId, filters, EXPORT_MAX_ROWS);
+    const { leads, truncated, totalMatching, scopeOrgId } = await getFilteredLeads(userId, filters, EXPORT_MAX_ROWS);
 
     if (leads.length === 0) {
       return { success: false, data: '', filename: '', contentType: '', recordCount: 0, error: 'No leads found matching filters' };
@@ -438,13 +511,7 @@ export async function exportXLSX(
     const buffer = await workbook.xlsx.writeBuffer();
     const filename = `leads_export_${new Date().toISOString().split('T')[0]}.xlsx`;
 
-    await logAuditEvent(userId, 'export_generated', {
-      format: 'xlsx',
-      recordCount: leads.length,
-      totalMatching,
-      truncated,
-      filters,
-    });
+    await writeExportAuditEvent(userId, exportAuditMetadata('xlsx', leads, totalMatching, truncated, scopeOrgId, filters));
 
     return {
       success: true,
@@ -472,21 +539,31 @@ export async function exportJSON(
   filters: LeadFilters
 ): Promise<ExportResult> {
   try {
-    const { leads, truncated, totalMatching } = await getFilteredLeads(userId, filters, EXPORT_MAX_ROWS);
+    const { leads, truncated, totalMatching, scopeOrgId } = await getFilteredLeads(userId, filters, EXPORT_MAX_ROWS);
 
     if (leads.length === 0) {
       return { success: false, data: '', filename: '', contentType: 'application/json', recordCount: 0, error: 'No leads found matching filters' };
     }
 
-    const jsonData = JSON.stringify(leads, null, 2);
+    // FIELD WHITELIST (W1-D): JSON previously serialized ENTIRE lead rows
+    // (internal ids, userId/orgId, and any future sensitive column),
+    // bypassing the EXPORT_HEADERS contract enforced by the CSV/XLSX paths
+    // ("Columns every plan may receive — no secrets, no internal-only
+    // data"). JSON now projects exactly the same whitelist.
+    const jsonData = JSON.stringify(
+      leads.map((lead) => {
+        const row: Record<string, unknown> = {};
+        for (const h of EXPORT_HEADERS) {
+          row[h] = lead[h] ?? null;
+        }
+        return row;
+      }),
+      null,
+      2
+    );
     const filename = `leads_export_${new Date().toISOString().split('T')[0]}.json`;
 
-    await logAuditEvent(userId, 'export_generated', {
-      format: 'json',
-      recordCount: leads.length,
-      truncated,
-      filters,
-    });
+    await writeExportAuditEvent(userId, exportAuditMetadata('json', leads, totalMatching, truncated, scopeOrgId, filters));
 
     return {
       success: true,

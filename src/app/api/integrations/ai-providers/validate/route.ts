@@ -42,7 +42,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
 import {
-  resolveProviderApiKey,
+  resolveProviderApiKeyForValidation,
+  markProviderValidated,
   markProviderInvalid,
 } from '@/lib/ai/user-ai-provider-service';
 import {
@@ -52,6 +53,7 @@ import {
 import { providerSupportsLiveDiscovery } from '@/lib/ai/model-catalog';
 import { executeAICompletion, type ProviderType } from '@/lib/ai/ai-provider';
 import { readZaiGatewayConfigStatus } from '@/lib/ai/zai-gateway-config';
+import { sanitizeProviderDiagnostic } from '@/lib/ai/provider-secret-redaction';
 
 export const dynamic = 'force-dynamic';
 
@@ -100,6 +102,7 @@ export async function POST(request: NextRequest) {
     // Z-AI is a platform SDK gateway, not a conventional API-key provider.
     let source: 'user' | 'platform' = 'platform';
     let apiKey: string | null = null;
+    let credentialVersion: string | undefined;
     if (provider === 'z-ai') {
       const gateway = readZaiGatewayConfigStatus();
       if (!gateway.resolved || !gateway.hasToken) {
@@ -116,16 +119,17 @@ export async function POST(request: NextRequest) {
       }
     } else {
       try {
-        const resolved = await resolveProviderApiKey(user.id, provider);
+        const resolved = await resolveProviderApiKeyForValidation(user.id, provider);
         apiKey = resolved.apiKey;
         source = resolved.source;
+        credentialVersion = resolved.credentialVersion;
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         const resp: ValidateResponse = {
           provider, valid: false, source: 'none',
           failureCategory: 'credential_unavailable', models: [],
           message: `No credential available for ${provider}`,
-          error: msg,
+          error: sanitizeProviderDiagnostic(msg),
         };
         return NextResponse.json(resp, { status: 200 });
       }
@@ -133,7 +137,11 @@ export async function POST(request: NextRequest) {
 
     // Model catalog presence is not validation: catalog-only providers must
     // pass one real, minimal completion before the credential is marked valid.
-    const discovery = await discoverModelsForProvider({ userId: user.id, provider });
+    const discovery = await discoverModelsForProvider({
+      userId: user.id,
+      provider,
+      validateSavedCredential: true,
+    });
     let valid = discovery.source === 'live' && discovery.models.length > 0;
     let exercisedCredential = discovery.exercisedCredential;
     let failureCategory: FailureCategory | null = null;
@@ -213,19 +221,13 @@ export async function POST(request: NextRequest) {
     // Step 4 — persist UserAIProvider status update (when user-scoped).
     if (source === 'user') {
       if (valid) {
-        await db.userAIProvider.updateMany({
-          where: { userId: user.id, provider },
-          data: {
-            status: 'active',
-            lastValidatedAt: new Date(),
-            lastValidationError: null,
-          },
-        });
+        await markProviderValidated({ userId: user.id, provider, credentialVersion });
       } else if (!validationBlocked) {
         await markProviderInvalid({
           userId: user.id,
           provider,
           error: errorMessage || 'Validation failed',
+          credentialVersion,
         });
       }
     }
@@ -241,7 +243,7 @@ export async function POST(request: NextRequest) {
       message: valid
         ? discovery.message
         : `${provider} validation failed${failureCategory ? ` (${failureCategory})` : ''}`,
-      ...(errorMessage ? { error: errorMessage } : {}),
+      ...(errorMessage ? { error: sanitizeProviderDiagnostic(errorMessage) } : {}),
     };
 
     return NextResponse.json(response, { status: 200 });

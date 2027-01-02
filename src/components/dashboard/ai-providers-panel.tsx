@@ -120,6 +120,7 @@ type UXState =
   | 'not_connected'
   | 'connecting'
   | 'connected'
+  | 'not_validated'
   | 'validation_failed'
   | 'credential_expired'
   | 'rate_limited'
@@ -137,6 +138,9 @@ function deriveUXState(
   if (p.userConnected) {
     if (validating) return { state: 'connected' }; // keep showing connected while revalidating
     if (p.userStatus === 'active') return { state: 'connected' };
+    if (p.userStatus === 'inactive') {
+      return { state: 'not_validated', reason: 'This key is stored securely but has not passed provider validation yet.' };
+    }
     if (p.userStatus === 'invalid') {
       const err = (p.userLastError || '').toLowerCase();
       if (/429|rate limit/.test(err)) return { state: 'rate_limited', reason: p.userLastError || undefined };
@@ -167,6 +171,10 @@ export function AIProvidersPanel() {
   const [validating, setValidating] = useState<Set<string>>(new Set());
   const [discoveredModels, setDiscoveredModels] = useState<Record<string, DiscoveredModel[]>>({});
   const [validatingModels, setValidatingModels] = useState<Set<string>>(new Set());
+  const [routingMode, setRoutingMode] = useState<'managed' | 'byok'>('managed');
+  const [routingDefaultProvider, setRoutingDefaultProvider] = useState('');
+  const [routingDefaultModel, setRoutingDefaultModel] = useState('');
+  const [routingSaving, setRoutingSaving] = useState(false);
 
   const loadProviders = useCallback(async () => {
     try {
@@ -176,6 +184,10 @@ export function AIProvidersPanel() {
       const data = await res.json();
       const providerList: AIProvider[] = data.providers || [];
       setProviders(providerList);
+      const routing = data.routingPreferences || {};
+      setRoutingMode(routing.mode === 'byok' ? 'byok' : 'managed');
+      setRoutingDefaultProvider(typeof routing.defaultProvider === 'string' ? routing.defaultProvider : '');
+      setRoutingDefaultModel(typeof routing.defaultModel === 'string' ? routing.defaultModel : '');
       setModelInput(prev => {
         const next = { ...prev };
         for (const provider of providerList) {
@@ -249,6 +261,41 @@ export function AIProvidersPanel() {
   useEffect(() => {
     void loadExecutionHistory();
   }, [loadExecutionHistory]);
+
+  const activePersonalProviders = providers.filter(
+    (provider) => provider.kind === 'api-key' && provider.userConnected && provider.userStatus === 'active'
+  );
+
+  const handleSaveRoutingPreferences = async () => {
+    if (routingMode === 'byok' && !activePersonalProviders.some((provider) => provider.id === routingDefaultProvider)) {
+      toast.error('Choose a connected and validated personal API key before enabling BYOK mode.');
+      return;
+    }
+    setRoutingSaving(true);
+    try {
+      const response = await fetch('/api/integrations/ai-providers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          action: 'update-routing-preferences',
+          mode: routingMode,
+          defaultProvider: routingDefaultProvider || null,
+          defaultModel: routingDefaultModel.trim() || null,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+      toast.success('AI routing preferences saved');
+      await loadProviders();
+    } catch (error) {
+      toast.error('Could not save AI routing preferences', {
+        description: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      setRoutingSaving(false);
+    }
+  };
 
   const handleConnect = async (providerId: string) => {
     const apiKey = apiKeyInput[providerId]?.trim();
@@ -395,6 +442,82 @@ export function AIProvidersPanel() {
           </p>
         </div>
       </div>
+
+      <Card>
+        <CardContent className="pt-5 pb-5 space-y-4">
+          <div>
+            <h4 className="text-sm font-semibold">Default AI execution</h4>
+            <p className="text-xs text-muted-foreground mt-1">
+              AcquisitionOS-managed AI is the default. You can choose a validated personal key; your provider bills that usage directly to your account.
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label className="text-xs font-medium">Execution source</Label>
+              <select
+                aria-label="Default AI execution source"
+                className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+                value={routingMode}
+                onChange={(event) => setRoutingMode(event.target.value === 'byok' ? 'byok' : 'managed')}
+              >
+                <option value="managed">AcquisitionOS managed AI</option>
+                <option value="byok">My personal API key</option>
+              </select>
+            </div>
+            {routingMode === 'byok' && (
+              <>
+                <div className="space-y-2">
+                  <Label className="text-xs font-medium">Default personal provider</Label>
+                  <select
+                    aria-label="Default personal AI provider"
+                    className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+                    value={routingDefaultProvider}
+                    onChange={(event) => {
+                      const providerId = event.target.value;
+                      const selected = activePersonalProviders.find((provider) => provider.id === providerId);
+                      setRoutingDefaultProvider(providerId);
+                      setRoutingDefaultModel(selected?.userModelPreferences?.defaultModel || selected?.defaultModel || '');
+                    }}
+                  >
+                    <option value="">Choose a validated key</option>
+                    {activePersonalProviders.map((provider) => (
+                      <option key={provider.id} value={provider.id}>{provider.label}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-2 sm:col-span-2">
+                  <Label className="text-xs font-medium">Default model (optional)</Label>
+                  <Input
+                    value={routingDefaultModel}
+                    onChange={(event) => setRoutingDefaultModel(event.target.value)}
+                    placeholder="Uses this provider's saved default model when blank"
+                    maxLength={160}
+                    className="h-9"
+                  />
+                </div>
+              </>
+            )}
+          </div>
+          {routingMode === 'byok' && activePersonalProviders.length === 0 && (
+            <p className="text-xs text-amber-700 dark:text-amber-300">
+              No validated personal keys are available. Connect and validate a provider below before enabling BYOK.
+            </p>
+          )}
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-xs text-muted-foreground">
+              BYOK changes AI inference routing only. Plan entitlements, product-action credits, and external service costs still apply.
+            </p>
+            <Button
+              size="sm"
+              onClick={handleSaveRoutingPreferences}
+              disabled={routingSaving || (routingMode === 'byok' && !activePersonalProviders.some((provider) => provider.id === routingDefaultProvider))}
+            >
+              {routingSaving ? <Loader2 className="mr-2 h-3 w-3 animate-spin" /> : null}
+              Save AI preferences
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
 
       {providers.map(p => {
         const { state, reason } = deriveUXState(
@@ -605,6 +728,8 @@ function UXStateBadge({ state, reason }: { state: UXState; reason?: string }) {
   switch (state) {
     case 'connected':
       return <Badge variant="default" className="text-xs bg-green-600"><CheckCircle2 className="h-3 w-3 mr-1" /> Connected</Badge>;
+    case 'not_validated':
+      return <Badge variant="outline" className="text-xs" title={reason}>Validation required</Badge>;
     case 'connecting':
       return <Badge variant="secondary" className="text-xs"><Loader2 className="h-3 w-3 mr-1 animate-spin" /> Connecting</Badge>;
     case 'validation_failed':

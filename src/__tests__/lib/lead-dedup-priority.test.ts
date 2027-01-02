@@ -13,6 +13,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('@/lib/db', () => ({
   db: {
     user: { findUnique: vi.fn() },
+    orgMember: { findFirst: vi.fn() },
     lead: { findMany: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn() },
   },
 }));
@@ -40,7 +41,8 @@ const entry = (over: Partial<DedupIndexEntry> & { id: string }): DedupIndexEntry
 
 beforeEach(() => {
   vi.clearAllMocks();
-  (db.user.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue({ orgId: null });
+  (db.user.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue({ orgId: null, isActive: true });
+  (db.orgMember.findFirst as ReturnType<typeof vi.fn>).mockResolvedValue(null);
   (db.lead.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([]);
 });
 
@@ -170,8 +172,18 @@ describe('buildDedupIndex (run-scoped loading)', () => {
     expect(where.isActive).toBe(true);
   });
 
+  it('falls back to personal scope when the stored orgId has no active membership', async () => {
+    (db.user.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue({ orgId: 'org-old', isActive: true });
+    (db.orgMember.findFirst as ReturnType<typeof vi.fn>).mockResolvedValue(null);
+    await buildDedupIndex('user-1');
+    const where = (db.lead.findMany as ReturnType<typeof vi.fn>).mock.calls[0][0].where;
+    expect(where.userId).toBe('user-1');
+    expect(where.orgId).toBeUndefined();
+  });
+
   it('scopes to the ORG when the user belongs to one', async () => {
-    (db.user.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue({ orgId: 'org-9' });
+    (db.user.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue({ orgId: 'org-9', isActive: true });
+    (db.orgMember.findFirst as ReturnType<typeof vi.fn>).mockResolvedValue({ orgId: 'org-9' });
     await buildDedupIndex('user-1');
     const where = (db.lead.findMany as ReturnType<typeof vi.fn>).mock.calls[0][0].where;
     expect(where.orgId).toBe('org-9');

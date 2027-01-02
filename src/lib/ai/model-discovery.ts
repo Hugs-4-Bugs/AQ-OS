@@ -27,7 +27,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
-import { resolveProviderApiKey } from '@/lib/ai/user-ai-provider-service';
+import { resolveProviderApiKey, resolveProviderApiKeyForValidation } from '@/lib/ai/user-ai-provider-service';
 import {
   getProviderCatalog,
   providerSupportsLiveDiscovery,
@@ -366,8 +366,13 @@ async function persistDiscoveredModels(params: {
 export async function discoverModelsForProvider(params: {
   userId: string;
   provider: string;
+  /** Only set by the explicit credential-validation API. */
+  validateSavedCredential?: boolean;
 }): Promise<DiscoveryResult> {
-  const { userId, provider } = params;
+  const { userId, provider, validateSavedCredential = false } = params;
+  const resolveCredential = validateSavedCredential
+    ? resolveProviderApiKeyForValidation
+    : resolveProviderApiKey;
 
   // Catalog-only providers (Anthropic, Z-AI, Local)
   if (!providerSupportsLiveDiscovery(provider)) {
@@ -398,7 +403,7 @@ export async function discoverModelsForProvider(params: {
       }
     } else {
       try {
-        await resolveProviderApiKey(userId, provider);
+        await resolveCredential(userId, provider);
       } catch (err) {
         return {
           provider, source: 'catalog', models: [],
@@ -433,7 +438,7 @@ export async function discoverModelsForProvider(params: {
   let apiKey: string;
   let source: 'user' | 'platform';
   try {
-    const resolved = await resolveProviderApiKey(userId, provider);
+    const resolved = await resolveCredential(userId, provider);
     apiKey = resolved.apiKey;
     source = resolved.source;
   } catch (err) {

@@ -293,7 +293,7 @@ export default function ApiDocsPage() {
               <div className="rounded-lg border bg-muted/30 p-4">
                 <p className="text-xs text-muted-foreground mb-2">Example request — authenticate with Bearer token</p>
                 <pre className="text-xs font-mono leading-relaxed overflow-x-auto whitespace-pre-wrap break-all"><code>{`curl -X GET https://acquisition.space-z.ai/api/leads?limit=5 \\
-  -H "Authorization: Bearer aq_live_4f8e2c1b9a3d7e6f5c2b1a0d8e7f6c5b4a3d2e1f0c9b8a7d6e5f4c3b2a1d0e" \\
+  -H "Authorization: Bearer aq_live_XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX.example-do-not-use" \\
   -H "Content-Type: application/json"`}</code></pre>
               </div>
 

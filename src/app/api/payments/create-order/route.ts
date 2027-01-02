@@ -98,6 +98,40 @@ export const POST = withMonitoring(async (request: NextRequest) => {
       }
 
       // ═══════════════════════════════════════════════════════════════
+      // IDEMPOTENCY CHECK — must run BEFORE the eligibility and
+      // pending-order checks below. A retry of the same logical order
+      // creation (same idempotencyKey) must be answered as an idempotent
+      // replay of the existing order — never rejected with the
+      // "pending order" 409 (which used to fire against the very order
+      // the caller was retrying) and never create a second order.
+      // ═══════════════════════════════════════════════════════════════
+      if (idempotencyKey) {
+        const existingOrder = await db.paymentOrder.findFirst({
+          where: {
+            userId: user.id,
+            idempotencyKey,
+          },
+        });
+
+        if (existingOrder) {
+          return NextResponse.json({
+            orderId: existingOrder.id,
+            amount: existingOrder.amount,
+            currency: existingOrder.currency,
+            subtotal: existingOrder.subtotal,
+            discountAmount: existingOrder.discountAmount,
+            taxAmount: existingOrder.taxAmount,
+            gstRate: currency === 'INR' ? GST_RATE : 0,
+            plan,
+            billingCycle,
+            idempotent: true,
+            razorpayOrderId: existingOrder.providerOrderId || `order_dev_${existingOrder.id}`,
+            razorpayKeyId: process.env.RAZORPAY_KEY_ID || 'rzp_test_dev',
+          });
+        }
+      }
+
+      // ═══════════════════════════════════════════════════════════════
       // Check eligibility — verify user can change to this plan
       // ═══════════════════════════════════════════════════════════════
       const subscription = await db.subscription.findFirst({
@@ -141,72 +175,35 @@ export const POST = withMonitoring(async (request: NextRequest) => {
       }
 
       // ═══════════════════════════════════════════════════════════════
-      // Idempotency: check if an order with this idempotency key already
-      // exists. This check runs BEFORE the pending-order guard so that a
-      // legitimate replay (same idempotencyKey) returns the original order
-      // as idempotent:true instead of being rejected by the pending-order
-      // guard (409). The pending-order guard only applies to callers that
-      // do NOT supply an idempotency key (preventing accidental duplicate
-      // checkouts from double-clicks without a client-supplied key).
+      // Only allow ONE pending checkout at a time per user.
+      // NOTE: this runs AFTER the idempotency check, so a retry with the
+      // same idempotencyKey has already been answered as a replay; this
+      // gate only rejects a genuinely different second checkout.
       // ═══════════════════════════════════════════════════════════════
-      if (idempotencyKey) {
-        const existingOrder = await db.paymentOrder.findFirst({
-          where: {
-            userId: user.id,
-            status: 'pending',
-            idempotencyKey,
-          },
-        });
+      const pendingOrder = await db.paymentOrder.findFirst({
+        where: {
+          userId: user.id,
+          status: 'pending',
+          plan,
+          billingCycle,
+        },
+        orderBy: { createdAt: 'desc' },
+      });
 
-        if (existingOrder) {
-          return NextResponse.json({
-            orderId: existingOrder.id,
-            amount: existingOrder.amount,
-            currency,
-            subtotal: existingOrder.subtotal,
-            discountAmount: existingOrder.discountAmount,
-            taxAmount: existingOrder.taxAmount,
-            gstRate: currency === 'INR' ? GST_RATE : 0,
-            plan,
-            billingCycle,
-            idempotent: true,
-            razorpayOrderId: existingOrder.providerOrderId || `order_dev_${existingOrder.id}`,
-            razorpayKeyId: process.env.RAZORPAY_KEY_ID || 'rzp_test_dev',
-          });
+      if (pendingOrder) {
+        const orderAge = Date.now() - new Date(pendingOrder.createdAt).getTime();
+        // Allow retry if pending order is older than 30 minutes
+        if (orderAge < 30 * 60 * 1000) {
+          return NextResponse.json(
+            { error: 'You already have a pending order. Please wait or cancel it first.' },
+            { status: 409 }
+          );
         }
-      }
-
-      // ═══════════════════════════════════════════════════════════════
-      // Only allow ONE pending checkout at a time per user (when no
-      // idempotency key is supplied — the idempotency check above handles
-      // intentional replays).
-      // ═══════════════════════════════════════════════════════════════
-      if (!idempotencyKey) {
-        const pendingOrder = await db.paymentOrder.findFirst({
-          where: {
-            userId: user.id,
-            status: 'pending',
-            plan,
-            billingCycle,
-          },
-          orderBy: { createdAt: 'desc' },
+        // Expire the old pending order
+        await db.paymentOrder.update({
+          where: { id: pendingOrder.id },
+          data: { status: 'failed' },
         });
-
-        if (pendingOrder) {
-          const orderAge = Date.now() - new Date(pendingOrder.createdAt).getTime();
-          // Allow retry if pending order is older than 30 minutes
-          if (orderAge < 30 * 60 * 1000) {
-            return NextResponse.json(
-              { error: 'You already have a pending order. Please wait or cancel it first.' },
-              { status: 409 }
-            );
-          }
-          // Expire the old pending order
-          await db.paymentOrder.update({
-            where: { id: pendingOrder.id },
-            data: { status: 'failed' },
-          });
-        }
       }
 
       // Get pricing for the plan and currency
@@ -256,54 +253,64 @@ export const POST = withMonitoring(async (request: NextRequest) => {
       // ═══════════════════════════════════════════════════════════════
       const devPlaceholderOrderId = `order_dev_${Date.now()}`;
 
-      const order = await db.paymentOrder.create({
-        data: {
-          userId: user.id,
-          provider,
-          providerOrderId: devPlaceholderOrderId, // Will be updated with real provider ID
-          amount: totalAmount,
-          currency,
-          plan,
-          billingCycle,
-          status: 'pending',
-          subtotal,
-          discountAmount,
-          taxRate: currency === 'INR' ? GST_RATE : 0,
-          taxAmount,
-          couponCode: couponCode || null,
-          idempotencyKey: idempotencyKey || undefined,
-        },
-      }).catch(async (createErr: unknown) => {
-        // Race-condition backstop: PaymentOrder.idempotencyKey has a DB UNIQUE
-        // index. If a concurrent duplicate request with the same idempotencyKey
-        // inserted first, our insert loses with P2002. Instead of surfacing a
-        // generic 500, re-read the winning pending order and return it as an
-        // idempotent replay — matching the sequential-replay contract.
-        if (
-          idempotencyKey &&
-          createErr &&
-          typeof createErr === 'object' &&
-          'code' in createErr &&
-          (createErr as { code?: string }).code === 'P2002'
-        ) {
-          const existing = await db.paymentOrder.findFirst({
-            where: { userId: user.id, status: 'pending', idempotencyKey },
+      let order;
+      try {
+        order = await db.paymentOrder.create({
+          data: {
+            userId: user.id,
+            provider,
+            providerOrderId: devPlaceholderOrderId, // Will be updated with real provider ID
+            amount: totalAmount,
+            currency,
+            plan,
+            billingCycle,
+            status: 'pending',
+            subtotal,
+            discountAmount,
+            taxRate: currency === 'INR' ? GST_RATE : 0,
+            taxAmount,
+            couponCode: couponCode || null,
+            idempotencyKey: idempotencyKey || undefined,
+          },
+        });
+      } catch (createError) {
+        // P2002 on PaymentOrder.idempotencyKey = a concurrent request with
+        // the SAME idempotencyKey won the create race. Resolve the winner
+        // and answer as an idempotent replay — never a 500 (which would
+        // make the frontend show a spurious failure for a purchase that
+        // actually succeeded).
+        const isUniqueViolation =
+          typeof createError === 'object' &&
+          createError !== null &&
+          'code' in createError &&
+          (createError as { code?: unknown }).code === 'P2002';
+
+        if (isUniqueViolation && idempotencyKey) {
+          const winner = await db.paymentOrder.findFirst({
+            where: {
+              userId: user.id,
+              idempotencyKey,
+            },
           });
-          if (existing) {
-            return existing;
-          }
-          // P2002 fired but no pending row found — the winner may have already
-          // transitioned status. Re-read without the status filter as a last
-          // resort so we still return the canonical order for this key.
-          const anyExisting = await db.paymentOrder.findFirst({
-            where: { userId: user.id, idempotencyKey },
-          });
-          if (anyExisting) {
-            return anyExisting;
+          if (winner) {
+            return NextResponse.json({
+              orderId: winner.id,
+              amount: winner.amount,
+              currency: winner.currency,
+              subtotal: winner.subtotal,
+              discountAmount: winner.discountAmount,
+              taxAmount: winner.taxAmount,
+              gstRate: currency === 'INR' ? GST_RATE : 0,
+              plan,
+              billingCycle,
+              idempotent: true,
+              razorpayOrderId: winner.providerOrderId || `order_dev_${winner.id}`,
+              razorpayKeyId: process.env.RAZORPAY_KEY_ID || 'rzp_test_dev',
+            });
           }
         }
-        throw createErr;
-      });
+        throw createError;
+      }
 
       // Now that we have the order ID, create provider-specific orders
       // and update the payment order with the real provider order ID.

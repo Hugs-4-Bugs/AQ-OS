@@ -8,7 +8,7 @@
 //   - Action item extraction
 // ═══════════════════════════════════════════════════════════════════
 
-import ZAI from 'z-ai-web-dev-sdk';
+import { executeAICompletion } from '@/lib/ai/ai-provider';
 import { db } from '@/lib/db';
 
 // ── Types ──────────────────────────────────────────────────────────
@@ -80,28 +80,34 @@ export interface ActionItem {
 const LOG_PREFIX = '[AI Meeting Assistant]';
 
 /**
- * Call z-ai-web-dev-sdk chat completions with a system + user prompt.
- * Returns the raw text content, or null on failure.
+ * Call the canonical account-aware AI boundary for a meeting operation.
+ * Returns null on missing ownership, consent denial, provider failure, or empty content.
  */
-async function callAI(systemPrompt: string, userPrompt: string): Promise<string | null> {
+async function callAI(
+  systemPrompt: string,
+  userPrompt: string,
+  userId: string,
+  action: string
+): Promise<string | null> {
   try {
-    const zai = await ZAI.create();
+    if (!userId) {
+      console.warn(`${LOG_PREFIX} AI call blocked: authenticated owner is missing (${action})`);
+      return null;
+    }
 
-    const completion = await zai.chat.completions.create({
+    const completion = await executeAICompletion({
       messages: [
-        {
-          role: 'assistant', // z-ai SDK maps system intent to assistant role
-          content: systemPrompt,
-        },
-        {
-          role: 'user',
-          content: userPrompt,
-        },
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
       ],
-      thinking: { type: 'disabled' },
-    });
+      config: { temperature: 0.2 },
+    }, userId, action);
 
-    const content = completion.choices?.[0]?.message?.content || '';
+    if (!completion.success) {
+      throw new Error(completion.error || 'AI meeting request failed');
+    }
+
+    const content = completion.content || '';
     if (!content.trim()) {
       console.warn(`${LOG_PREFIX} AI returned empty content`);
       return null;
@@ -251,7 +257,7 @@ ${context.deal ? `Deal Information:
 
 Return a JSON array of agenda items.`;
 
-    const rawResponse = await callAI(systemPrompt, userPrompt);
+    const rawResponse = await callAI(systemPrompt, userPrompt, meeting.userId, 'meeting_agenda_generation');
     if (!rawResponse) {
       console.warn(`${LOG_PREFIX} generateMeetingAgenda: AI returned null for meeting ${meetingId}`);
       return [];
@@ -401,7 +407,7 @@ Tags: ${context.tags}
 
 Return a JSON object with companyOverview, keyContacts, recentNews, industryInsights, and talkingPoints.`;
 
-    const rawResponse = await callAI(systemPrompt, userPrompt);
+    const rawResponse = await callAI(systemPrompt, userPrompt, lead.userId || '', 'lead_pre_meeting_research');
     if (!rawResponse) {
       console.warn(`${LOG_PREFIX} generatePreMeetingResearch: AI returned null for lead ${leadId}`);
       return null;
@@ -510,7 +516,7 @@ ${textToAnalyze}
 
 Return a JSON object with overall sentiment, confidence score, and timeline of sentiment shifts.`;
 
-    const rawResponse = await callAI(systemPrompt, userPrompt);
+    const rawResponse = await callAI(systemPrompt, userPrompt, meeting.userId, 'meeting_sentiment_analysis');
     if (!rawResponse) {
       console.warn(`${LOG_PREFIX} analyzeMeetingSentiment: AI returned null for meeting ${meetingId}`);
       return null;
@@ -634,7 +640,7 @@ ${textToAnalyze}
 
 Return a JSON object with an "objections" array.`;
 
-    const rawResponse = await callAI(systemPrompt, userPrompt);
+    const rawResponse = await callAI(systemPrompt, userPrompt, meeting.userId, 'meeting_objection_extraction');
     if (!rawResponse) {
       console.warn(`${LOG_PREFIX} extractObjections: AI returned null for meeting ${meetingId}`);
       return null;
@@ -780,7 +786,7 @@ Attendees: ${context.attendees}
 
 Return a JSON object with "subject" and "body".`;
 
-    const rawResponse = await callAI(systemPrompt, userPrompt);
+    const rawResponse = await callAI(systemPrompt, userPrompt, meeting.userId, 'meeting_followup_email_generation');
     if (!rawResponse) {
       console.warn(`${LOG_PREFIX} generateFollowUpEmail: AI returned null for meeting ${meetingId}`);
       return null;
@@ -900,7 +906,7 @@ ${context.followUpActions ? `Existing Follow-up Actions: ${context.followUpActio
 
 Return a JSON array of action items.`;
 
-    const rawResponse = await callAI(systemPrompt, userPrompt);
+    const rawResponse = await callAI(systemPrompt, userPrompt, meeting.userId, 'meeting_action_item_extraction');
     if (!rawResponse) {
       console.warn(`${LOG_PREFIX} generateActionItems: AI returned null for meeting ${meetingId}`);
       return [];

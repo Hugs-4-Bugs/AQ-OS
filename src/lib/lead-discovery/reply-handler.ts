@@ -127,10 +127,17 @@ export async function processLeadReply(
       // Set status, bump score, move pipeline stage
       const newScore = Math.min(100, lead.replyScore + 20);
 
+      // NEW-01 / EXP-01: do NOT persist the raw legacy stage value here.
+      // This branch previously wrote `stage: 'replied_positive'` and then
+      // immediately overwrote it via moveLeadToStage('replied') — a
+      // contradictory double-write that left a non-canonical value on
+      // the lead whenever the move failed. Keep the score/status fields
+      // on this update; the canonical stage write happens only through
+      // moveLeadToStage below (same end state as before, without the
+      // intermediate non-canonical value).
       await db.lead.update({
         where: { id: lead.id },
         data: {
-          stage: 'replied_positive',
           replyScore: newScore,
           emailStatus: 'replied',
           lastContactedAt: new Date(),
@@ -140,7 +147,7 @@ export async function processLeadReply(
       // Move to next pipeline stage
       await moveLeadToStage(lead.id, 'replied', userId);
 
-      console.log(`[ReplyHandler] Lead ${lead.id} → replied_positive, score +20 → ${newScore}`);
+      console.log(`[ReplyHandler] Lead ${lead.id} → replied (canonical), score +20 → ${newScore}`);
       break;
     }
 

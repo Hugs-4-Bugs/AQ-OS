@@ -680,7 +680,7 @@ export async function POST(
           orderBy: { createdAt: 'asc' },
           select: { leadId: true, leadName: true, status: true, error: true },
         });
-        const leadCounts = await getLeadCounts(batchResult.executionId);
+        const leadCounts = await getLeadCounts(batchResult.executionId, user.id);
 
         // Per-lead outcomes (the UI's `executions` field name is kept for
         // compatibility; `leads` is the same array under its true name).

@@ -13,6 +13,8 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
+import { getActiveWorkspaceIdForUser } from '@/lib/workspace-context';
+import { canUserAccessLead } from '@/lib/lead-resolution';
 import { logAIAudit } from './ai-audit';
 import { AI_CONFIG } from './ai-provider';
 
@@ -58,7 +60,29 @@ export async function getRelevantMemory(
 ): Promise<MemoryEntry | null> {
   const cacheKey = `memory:${userId}:${leadId || 'global'}:${type}`;
 
+  // Validate the parent lead before consulting the cache or its analysis.
+  // Cached workspace context must stop being visible after membership
+  // suspension or a change in lead ownership.
+  if (leadId) {
+    const [lead, orgId] = await Promise.all([
+      db.lead.findFirst({
+        where: { id: leadId, isActive: true },
+        select: { userId: true, orgId: true },
+      }),
+      getActiveWorkspaceIdForUser(userId),
+    ]);
+    if (!lead || !canUserAccessLead(lead, { id: userId, orgId })) {
+      memoryCache.delete(cacheKey);
+      return null;
+    }
+  }
+
   // Check cache
+  if (type === 'org' && !(await getActiveWorkspaceIdForUser(userId))) {
+    memoryCache.delete(cacheKey);
+    return null;
+  }
+
   const cached = memoryCache.get(cacheKey);
   if (cached) {
     const ageHours = (Date.now() - new Date(cached.updatedAt).getTime()) / (1000 * 60 * 60);
@@ -124,15 +148,13 @@ export async function getRelevantMemory(
       }
     }
 
-    // Check for org-level memory
-    const user = await db.user.findUnique({
-      where: { id: userId },
-      select: { orgId: true },
-    });
+    // Check for org-level memory only while the caller has a current,
+    // persisted active membership in the workspace.
+    const orgId = type === 'org' ? await getActiveWorkspaceIdForUser(userId) : null;
 
-    if (user?.orgId && type === 'org') {
+    if (orgId && type === 'org') {
       const orgLeads = await db.lead.count({
-        where: { orgId: user.orgId, isActive: true },
+        where: { orgId, isActive: true },
       });
 
       const entry: MemoryEntry = {
@@ -168,6 +190,17 @@ export async function updateMemory(
   leadId: string,
   data: UpdateMemoryInput
 ): Promise<void> {
+  const [lead, orgId] = await Promise.all([
+    db.lead.findFirst({
+      where: { id: leadId, isActive: true },
+      select: { userId: true, orgId: true },
+    }),
+    getActiveWorkspaceIdForUser(userId),
+  ]);
+  if (!lead || !canUserAccessLead(lead, { id: userId, orgId })) {
+    throw new Error('LEAD_ACCESS_DENIED');
+  }
+
   const cacheKey = `memory:${userId}:${leadId}:lead`;
   const existing = memoryCache.get(cacheKey);
 

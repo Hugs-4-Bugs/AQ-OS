@@ -26,6 +26,14 @@ export async function GET(request: NextRequest) {
         signupUrl: s.signupUrl || null,
         notes: s.notes || null,
         noSetupRequired: s.noSetupRequired || false,
+        // #262 — catalogue fields: capabilities, pricing, coverage,
+        // attribution, rate limits, paid-plan documentation flags.
+        capabilities: s.capabilities,
+        pricing: s.pricing,
+        coverage: s.coverage || null,
+        attribution: s.attribution || null,
+        rateLimit: s.rateLimit || null,
+        requiresPaidPlan: s.requiresPaidPlan || false,
       }));
 
       return NextResponse.json({ sources });

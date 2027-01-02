@@ -202,15 +202,11 @@ export async function POST(request: NextRequest) {
         case 'lead': {
           // Per-lead predictions for advanced-stage leads
           try {
-            const userOrg = await db.user.findUnique({
-              where: { id: user.id },
-              select: { orgId: true },
-            });
-
+            // withAuth returns orgId only after persisted active-membership validation.
             const activeLeads = await db.lead.findMany({
               where: {
                 isActive: true,
-                OR: [{ userId: user.id }, ...(userOrg?.orgId ? [{ orgId: userOrg.orgId }] : [])],
+                OR: [{ userId: user.id }, ...(user.orgId ? [{ orgId: user.orgId }] : [])],
                 stage: { in: ['interested', 'negotiation', 'proposal_sent'] },
               },
               select: { id: true },

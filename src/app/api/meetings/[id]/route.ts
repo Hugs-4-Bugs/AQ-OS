@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@/lib/auth-middleware';
 import { withApiLogging } from '@/lib/observability/api-logger';
 import { getMeetingById, updateMeeting, cancelMeeting } from '@/lib/meeting-orchestration-service';
+import { RECORDING_GOVERNANCE_REFUSAL_PREFIX } from '@/lib/meetings/recording-governance';
 
 // ── GET: Get meeting by ID ────────────────────────────────────────
 
@@ -80,6 +81,15 @@ export const PUT = withApiLogging(async (request: NextRequest) => {
       return NextResponse.json({ meeting });
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+
+      // Recording governance refusals are honest 409s with the governed
+      // reason — never a silent 500 (Mandate §10).
+      if (errorMessage.startsWith(RECORDING_GOVERNANCE_REFUSAL_PREFIX)) {
+        return NextResponse.json(
+          { error: errorMessage },
+          { status: 409 }
+        );
+      }
 
       if (errorMessage.includes('Meeting not found')) {
         return NextResponse.json(

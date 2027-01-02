@@ -9,17 +9,35 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { createHash } from 'crypto';
 
 // ── Mock Prisma ──────────────────────────────────────────────────────
 
+const mockRecordAuditEvent = vi.hoisted(() => vi.fn().mockResolvedValue({
+  id: 'audit-event-1',
+  sequence: 1,
+  eventHash: 'test-hash',
+}));
+const mockExecuteAICompletion = vi.hoisted(() => vi.fn());
+const mockResolveDefaultAIProvider = vi.hoisted(() => vi.fn());
+
 const mockDb = {
+  userSettings: {
+    findUnique: vi.fn().mockResolvedValue({
+      aiExecutionMode: 'managed',
+      aiByokDefaultProvider: null,
+      aiByokDefaultModel: null,
+    }),
+  },
   userAIProvider: {
     upsert: vi.fn(),
     findUnique: vi.fn(),
     findMany: vi.fn(),
     deleteMany: vi.fn(),
+    update: vi.fn(),
     updateMany: vi.fn(),
   },
+  $transaction: vi.fn(async (callback: (tx: unknown) => unknown) => callback(mockDb)),
   agent: {
     create: vi.fn(),
     findFirst: vi.fn(),
@@ -50,9 +68,13 @@ const mockDb = {
 
 vi.mock('@/lib/db', () => ({ db: mockDb }));
 
+vi.mock('@/lib/security/audit-chain', () => ({
+  recordAuditEvent: mockRecordAuditEvent,
+}));
+
 // Mock the AI provider (so agent runtime doesn't make real API calls)
 vi.mock('@/lib/ai/ai-provider', () => ({
-  executeAICompletion: vi.fn(),
+  executeAICompletion: mockExecuteAICompletion,
 }));
 
 // Mock the agent-tools registry (to avoid loading the real registry)
@@ -111,6 +133,11 @@ describe('Encryption Service', () => {
 describe('UserAIProvider resolution order', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockDb.userSettings.findUnique.mockResolvedValue({
+      aiExecutionMode: 'managed',
+      aiByokDefaultProvider: null,
+      aiByokDefaultModel: null,
+    });
     // Reset env
     vi.resetModules();
   });
@@ -133,6 +160,265 @@ describe('UserAIProvider resolution order', () => {
     expect(result.source).toBe('user');
   });
 
+  it('rejects user-supplied Z-AI credentials because Z-AI is a platform SDK gateway', async () => {
+    const { connectUserAIProvider } = await import('@/lib/ai/user-ai-provider-service');
+
+    await expect(connectUserAIProvider({
+      userId: 'user-1',
+      provider: 'z-ai',
+      apiKey: 'user-supplied-zai-key',
+    })).rejects.toThrow(/platform SDK gateway/i);
+
+    expect(mockDb.userAIProvider.upsert).not.toHaveBeenCalled();
+    expect(mockDb.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('stores newly connected BYOK credentials inactive until validation succeeds', async () => {
+    const now = new Date();
+    mockDb.userAIProvider.upsert.mockResolvedValueOnce({
+      id: 'uap-pending',
+      userId: 'user-1',
+      provider: 'openai',
+      credentialHint: 'sk-u***cret',
+      modelPreferences: '{}',
+      status: 'inactive',
+      lastValidatedAt: null,
+      lastValidationError: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const { connectUserAIProvider } = await import('@/lib/ai/user-ai-provider-service');
+    const connected = await connectUserAIProvider({
+      userId: 'user-1',
+      provider: 'openai',
+      apiKey: 'sk-user-secret-123',
+    });
+
+    expect(connected.status).toBe('inactive');
+    expect(connected.lastValidatedAt).toBeNull();
+    expect(mockDb.userAIProvider.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      create: expect.objectContaining({ status: 'inactive', lastValidatedAt: null }),
+      update: expect.objectContaining({ status: 'inactive', lastValidatedAt: null }),
+    }));
+    expect(mockDb.$transaction).toHaveBeenCalledTimes(1);
+    expect(mockRecordAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actorId: 'user-1',
+        action: 'ai_provider_credential_connected',
+        details: expect.objectContaining({
+          provider: 'openai',
+          validationStatus: 'inactive',
+        }),
+      }),
+      mockDb,
+    );
+    expect(JSON.stringify(mockRecordAuditEvent.mock.calls)).not.toContain('sk-user-secret-123');
+  });
+
+  it('audits model preference changes in the same transaction', async () => {
+    mockDb.userAIProvider.findUnique.mockResolvedValueOnce({
+      id: 'uap-1',
+      userId: 'user-1',
+      provider: 'openai',
+    });
+    mockDb.userAIProvider.update.mockResolvedValueOnce({
+      id: 'uap-1',
+      userId: 'user-1',
+      provider: 'openai',
+      credentialHint: 'sk-u***cret',
+      modelPreferences: JSON.stringify({ defaultModel: 'gpt-4o-mini' }),
+      status: 'active',
+      lastValidatedAt: new Date(),
+      lastValidationError: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    const { updateUserAIProviderModelPreferences } = await import('@/lib/ai/user-ai-provider-service');
+    await updateUserAIProviderModelPreferences({
+      userId: 'user-1',
+      provider: 'openai',
+      modelPreferences: { defaultModel: 'gpt-4o-mini' },
+    });
+
+    expect(mockRecordAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actorId: 'user-1',
+        action: 'ai_provider_preferences_updated',
+        resourceId: 'uap-1',
+      }),
+      mockDb,
+    );
+  });
+
+  it('audits disconnects in the same transaction without recording credential material', async () => {
+    mockDb.userAIProvider.findUnique.mockResolvedValueOnce({
+      id: 'uap-1',
+      credentialHint: 'sk-u***cret',
+    });
+    mockDb.userAIProvider.deleteMany.mockResolvedValueOnce({ count: 1 });
+
+    const { disconnectUserAIProvider } = await import('@/lib/ai/user-ai-provider-service');
+    await expect(disconnectUserAIProvider({
+      userId: 'user-1',
+      provider: 'openai',
+    })).resolves.toEqual({ disconnected: true });
+
+    expect(mockRecordAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actorId: 'user-1',
+        action: 'ai_provider_credential_disconnected',
+        resourceId: 'uap-1',
+        details: expect.objectContaining({ provider: 'openai', credentialHint: 'sk-u***cret' }),
+      }),
+      mockDb,
+    );
+  });
+
+  it('audits successful provider validation and activation in the same transaction', async () => {
+    mockDb.userAIProvider.findUnique.mockResolvedValueOnce({
+      id: 'uap-1',
+      status: 'inactive',
+      encryptedCredential: 'cipher-v1',
+    });
+    mockDb.userAIProvider.updateMany.mockResolvedValueOnce({ count: 1 });
+
+    const { markProviderValidated } = await import('@/lib/ai/user-ai-provider-service');
+    await markProviderValidated({
+      userId: 'user-1',
+      provider: 'openai',
+      credentialVersion: createHash('sha256').update('cipher-v1').digest('hex'),
+    });
+
+    expect(mockDb.userAIProvider.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        userId: 'user-1',
+        provider: 'openai',
+        encryptedCredential: 'cipher-v1',
+      }),
+      data: expect.objectContaining({ status: 'active', lastValidatedAt: expect.any(Date) }),
+    }));
+    expect(mockRecordAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actorId: 'user-1',
+        action: 'ai_provider_credential_validated',
+        resourceId: 'uap-1',
+        details: expect.objectContaining({
+          provider: 'openai',
+          previousStatus: 'inactive',
+          status: 'active',
+        }),
+      }),
+      mockDb,
+    );
+  });
+
+  it('does not activate a credential if it was rotated while validation was in flight', async () => {
+    mockDb.userAIProvider.findUnique.mockResolvedValueOnce({
+      id: 'uap-1',
+      status: 'inactive',
+      encryptedCredential: 'new-cipher-v2',
+    });
+
+    const { markProviderValidated } = await import('@/lib/ai/user-ai-provider-service');
+    await markProviderValidated({
+      userId: 'user-1',
+      provider: 'openai',
+      credentialVersion: createHash('sha256').update('old-cipher-v1').digest('hex'),
+    });
+
+    expect(mockDb.userAIProvider.updateMany).not.toHaveBeenCalled();
+    expect(mockRecordAuditEvent).not.toHaveBeenCalled();
+  });
+
+  it('redacts provider secrets before storing validation diagnostics', async () => {
+    mockDb.userAIProvider.findUnique.mockResolvedValueOnce({
+      id: 'uap-1',
+      status: 'active',
+    });
+    mockDb.userAIProvider.updateMany.mockResolvedValueOnce({ count: 1 });
+
+    const { markProviderInvalid } = await import('@/lib/ai/user-ai-provider-service');
+    await markProviderInvalid({
+      userId: 'user-1',
+      provider: 'anthropic',
+      error: '401 invalid key sk-ant-api03-supersecret123456789 Bearer another-secret-token',
+    });
+
+    const storedError = mockDb.userAIProvider.updateMany.mock.calls[0][0].data.lastValidationError;
+    expect(storedError).not.toContain('sk-ant-api03-supersecret123456789');
+    expect(storedError).not.toContain('another-secret-token');
+    expect(storedError).toContain('[REDACTED]');
+  });
+
+  it('audits provider invalidation in the same transaction without persisting raw error details to the audit', async () => {
+    mockDb.userAIProvider.findUnique.mockResolvedValueOnce({
+      id: 'uap-1',
+      status: 'active',
+    });
+    mockDb.userAIProvider.updateMany.mockResolvedValueOnce({ count: 1 });
+
+    const { markProviderInvalid } = await import('@/lib/ai/user-ai-provider-service');
+    await markProviderInvalid({
+      userId: 'user-1',
+      provider: 'openai',
+      error: 'provider rejected the credential',
+    });
+
+    expect(mockRecordAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actorId: 'user-1',
+        action: 'ai_provider_credential_invalidated',
+        resourceId: 'uap-1',
+        details: expect.objectContaining({ provider: 'openai', previousStatus: 'active', status: 'invalid' }),
+      }),
+      mockDb,
+    );
+  });
+
+  it('does not invalidate a newer BYOK credential after a stale provider failure', async () => {
+    mockDb.userAIProvider.findUnique.mockResolvedValueOnce({
+      id: 'uap-1',
+      status: 'active',
+      encryptedCredential: 'new-cipher-v2',
+    });
+
+    const { markProviderInvalid } = await import('@/lib/ai/user-ai-provider-service');
+    await markProviderInvalid({
+      userId: 'user-1',
+      provider: 'openai',
+      error: '401 unauthorized',
+      credentialVersion: createHash('sha256').update('old-cipher-v1').digest('hex'),
+    });
+
+    expect(mockDb.userAIProvider.updateMany).not.toHaveBeenCalled();
+    expect(mockRecordAuditEvent).not.toHaveBeenCalled();
+  });
+
+  it('does not commit a new credential when its required audit write fails', async () => {
+    mockDb.userAIProvider.upsert.mockResolvedValueOnce({
+      id: 'uap-pending',
+      userId: 'user-1',
+      provider: 'openai',
+      credentialHint: 'sk-u***cret',
+      modelPreferences: '{}',
+      status: 'inactive',
+      lastValidatedAt: null,
+      lastValidationError: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    mockRecordAuditEvent.mockRejectedValueOnce(new Error('audit write failed'));
+
+    const { connectUserAIProvider } = await import('@/lib/ai/user-ai-provider-service');
+    await expect(connectUserAIProvider({
+      userId: 'user-1',
+      provider: 'openai',
+      apiKey: 'sk-user-secret-123',
+    })).rejects.toThrow('audit write failed');
+  });
+
   it('falls back to platform env when user has no credential', async () => {
     process.env.OPENAI_API_KEY = 'sk-platform-key-12345';
     mockDb.userAIProvider.findUnique.mockResolvedValueOnce(null);
@@ -151,6 +437,71 @@ describe('UserAIProvider resolution order', () => {
 
     const { resolveProviderApiKey, ExplicitProviderUnavailableError } = await import('@/lib/ai/user-ai-provider-service');
     await expect(resolveProviderApiKey('user-1', 'openai')).rejects.toThrow(ExplicitProviderUnavailableError);
+  });
+
+  it.each(['inactive', 'invalid'])(
+    'does not fall back to a platform key when the saved BYOK credential is %s',
+    async (status) => {
+      process.env.OPENAI_API_KEY = 'sk-platform-key-12345';
+      mockDb.userAIProvider.findUnique.mockResolvedValueOnce({
+        id: 'uap-unavailable',
+        userId: 'user-1',
+        provider: 'openai',
+        encryptedCredential: 'previous-user-key-ciphertext',
+        status,
+      });
+
+      const { resolveProviderApiKey } = await import('@/lib/ai/user-ai-provider-service');
+      await expect(resolveProviderApiKey('user-1', 'openai')).rejects.toThrow(
+        new RegExp(`credential is ${status}`, 'i'),
+      );
+      delete process.env.OPENAI_API_KEY;
+    },
+  );
+
+  it('allows explicit validation of an inactive saved BYOK key without enabling inference fallback', async () => {
+    process.env.OPENAI_API_KEY = 'sk-platform-key-12345';
+    const { encryptCredential } = await import('@/lib/crypto/encryption');
+    const userKey = 'sk-user-key-for-validation';
+    const encryptedCredential = encryptCredential(userKey);
+    mockDb.userAIProvider.findUnique.mockResolvedValue({
+      id: 'uap-pending',
+      userId: 'user-1',
+      provider: 'openai',
+      encryptedCredential,
+      status: 'inactive',
+    });
+
+    const {
+      resolveProviderApiKey,
+      resolveProviderApiKeyForValidation,
+    } = await import('@/lib/ai/user-ai-provider-service');
+
+    await expect(resolveProviderApiKeyForValidation('user-1', 'openai')).resolves.toEqual({
+      apiKey: userKey,
+      source: 'user',
+      credentialVersion: createHash('sha256').update(encryptedCredential).digest('hex'),
+    });
+    await expect(resolveProviderApiKey('user-1', 'openai')).rejects.toThrow(/credential is inactive/i);
+    delete process.env.OPENAI_API_KEY;
+  });
+
+  it('treats an invalid saved BYOK credential as unavailable even when a platform key exists', async () => {
+    process.env.OPENAI_API_KEY = 'sk-platform-key-12345';
+    mockDb.userAIProvider.findUnique.mockResolvedValueOnce({
+      id: 'uap-invalid',
+      userId: 'user-1',
+      provider: 'openai',
+      encryptedCredential: 'not-a-valid-encrypted-payload',
+      status: 'invalid',
+    });
+
+    const { isProviderAvailable } = await import('@/lib/ai/user-ai-provider-service');
+    await expect(isProviderAvailable('user-1', 'openai')).resolves.toEqual({
+      available: false,
+      source: 'none',
+    });
+    delete process.env.OPENAI_API_KEY;
   });
 
   it('fails closed for an active corrupt credential even when a platform key exists', async () => {
@@ -284,5 +635,146 @@ describe('Agent Service', () => {
     expect(isToolAllowed(agent, 'lead.update')).toBe(false);
     expect(isToolAllowed(agent, 'not.configured.tool')).toBe(false);
     expect(getToolPermission(agent, 'email.send')).toBe('send_with_approval');
+  });
+});
+
+
+describe('Agent runtime account-level provider inheritance', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.resetModules();
+    vi.doMock('@/lib/ai/user-ai-provider-service', () => ({
+      resolveDefaultAIProvider: mockResolveDefaultAIProvider,
+      resolveProviderApiKey: vi.fn(),
+      markProviderInvalid: vi.fn(),
+    }));
+    mockResolveDefaultAIProvider.mockReset();
+
+    mockDb.userSettings.findUnique.mockResolvedValue({
+      aiExecutionMode: 'managed',
+      aiByokDefaultProvider: null,
+      aiByokDefaultModel: null,
+    });
+    mockDb.userAIProvider.findUnique.mockResolvedValue(null);
+    mockDb.agent.findFirst.mockResolvedValue(null);
+    mockDb.agentRun.create.mockResolvedValue({ id: 'agent-run-1' });
+    mockDb.agentRun.update.mockResolvedValue({});
+    mockDb.agent.update.mockResolvedValue({});
+    mockDb.agentMemory.findMany.mockResolvedValue([]);
+    mockDb.agentMemory.create.mockImplementation(async ({ data }) => ({
+      id: 'agent-memory-1',
+      ...data,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    }));
+    mockExecuteAICompletion.mockResolvedValue({
+      success: true,
+      content: 'FINAL_ANSWER: execution complete',
+      provider: 'openai',
+      model: 'gpt-4o-mini',
+      tokensUsed: 12,
+      latencyMs: 5,
+      retries: 0,
+    });
+  });
+
+  function systemAgent(overrides: Record<string, unknown> = {}) {
+    return {
+      id: 'system-agent-1',
+      userId: 'user-1',
+      orgId: null,
+      name: 'Research Agent',
+      description: 'Researches an assigned lead',
+      objective: 'Research thoroughly',
+      classification: 'system',
+      systemKey: 'RESEARCH',
+      provider: 'z-ai',
+      model: 'glm-4.6',
+      modelStrategy: JSON.stringify({ strategy: 'single' }),
+      memoryScopes: JSON.stringify(['agent']),
+      executionState: 'idle',
+      toolPermissions: '{}',
+      memoryConfig: JSON.stringify({ windowSize: 20, maxTokens: 4000 }),
+      retryPolicy: JSON.stringify({ maxRetries: 0, backoffMs: 1000 }),
+      maxIterations: 1,
+      timeoutMs: 30000,
+      status: 'active',
+      ...overrides,
+    };
+  }
+
+  it('routes a seeded single-brain system agent through the user BYOK default', async () => {
+    const { encryptCredential } = await import('@/lib/crypto/encryption');
+    const personalKey = 'personal-openai-key-for-agent-runtime-test';
+
+    mockDb.agent.findFirst.mockResolvedValueOnce(systemAgent());
+    mockDb.userSettings.findUnique.mockResolvedValue({
+      aiExecutionMode: 'byok',
+      aiByokDefaultProvider: 'openai',
+      aiByokDefaultModel: 'gpt-4o-mini',
+    });
+    mockResolveDefaultAIProvider.mockResolvedValue({
+      provider: 'openai',
+      model: 'gpt-4o-mini',
+      credential: personalKey,
+      credentialVersion: 'test-credential-version',
+      source: 'user',
+    });
+
+    const { runAgent } = await import('@/lib/ai/agent-runtime');
+    const result = await runAgent({
+      agentId: 'system-agent-1',
+      userId: 'user-1',
+      triggerSource: 'manual',
+    });
+
+    expect(mockResolveDefaultAIProvider).toHaveBeenCalledWith('user-1');
+    expect(result.status, result.error || 'Agent runtime failed without an error message').toBe('completed');
+    expect(result.finalAnswer).toBe('execution complete');
+    expect(mockExecuteAICompletion).toHaveBeenCalledWith(
+      expect.objectContaining({
+        config: expect.objectContaining({
+          provider: 'openai',
+          model: 'gpt-4o-mini',
+        }),
+      }),
+      'user-1',
+      expect.stringContaining('agent:system-agent-1:run:agent-run-1'),
+      { credential: personalKey, credentialSource: 'byok' },
+    );
+  });
+
+  it('preserves an explicit custom-agent Z-AI choice instead of overriding it with the account default', async () => {
+    mockDb.agent.findFirst.mockResolvedValueOnce(systemAgent({
+      id: 'custom-agent-1',
+      classification: 'custom',
+      systemKey: null,
+    }));
+    mockDb.userSettings.findUnique.mockResolvedValue({
+      aiExecutionMode: 'byok',
+      aiByokDefaultProvider: 'openai',
+      aiByokDefaultModel: 'gpt-4o-mini',
+    });
+
+    const { runAgent } = await import('@/lib/ai/agent-runtime');
+    const result = await runAgent({
+      agentId: 'custom-agent-1',
+      userId: 'user-1',
+      triggerSource: 'manual',
+    });
+
+    expect(result.status).toBe('completed');
+    expect(mockResolveDefaultAIProvider).not.toHaveBeenCalled();
+    expect(mockExecuteAICompletion).toHaveBeenCalledWith(
+      expect.objectContaining({
+        config: expect.objectContaining({
+          provider: 'z-ai',
+          model: 'glm-4.6',
+        }),
+      }),
+      'user-1',
+      expect.stringContaining('agent:custom-agent-1:run:agent-run-1'),
+      { credentialSource: 'unknown' },
+    );
   });
 });

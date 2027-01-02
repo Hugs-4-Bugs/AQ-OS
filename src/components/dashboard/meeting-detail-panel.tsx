@@ -60,6 +60,7 @@ import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
+import MeetingIntelligencePanel from '@/components/meetings/meeting-intelligence-panel';
 
 /* ===== Types ===== */
 type MeetingType = 'video' | 'phone' | 'in-person';
@@ -719,6 +720,9 @@ export default function MeetingDetailPanel({
                   <p className="text-xs text-muted-foreground whitespace-pre-wrap">{meeting.notes}</p>
                 </div>
               )}
+
+              {/* Meeting Intelligence (NEW-04) */}
+              <MeetingIntelligencePanel meetingId={meeting.id} />
 
               {/* Activity History */}
               {meeting.activityLog && meeting.activityLog.length > 0 && (

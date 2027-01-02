@@ -1,0 +1,19 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "incremental": false
+  },
+  "include": [
+    "next-env.d.ts",
+    "src/lib/rag-service.ts",
+    "src/lib/rag-enhanced-service.ts",
+    "src/lib/privacy/account-deletion.ts",
+    "src/app/api/cron/gdpr-deletion-processing/route.ts",
+    "src/lib/workflow-triggers.ts",
+    "tests/unit/account-deletion-propagation.test.ts",
+    "tests/unit/rag-enhanced-tenant-isolation.test.ts",
+    "tests/unit/rag-prompt-injection.test.ts",
+    "tests/unit/workflow-schedule-dst.test.ts"
+  ]
+}

@@ -31,6 +31,7 @@ import {
 } from '@/components/ui/collapsible';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
+import { handleAiConsentError } from '@/lib/ai-consent-toast';
 
 // ─── Types ────────────────────────────────────────────────
 
@@ -190,6 +191,9 @@ export default function AIAnalysisCard({ leadId, leadName, compact }: AIAnalysis
       });
     },
     onError: (error: Error) => {
+      // Consent blocks are actionable — offer a one-click grant + retry
+      // instead of a dead-end error message.
+      if (handleAiConsentError(error, () => analyzeMutation.mutate(!!analysis))) return;
       toast.error('Analysis failed', { description: error.message });
     },
   });

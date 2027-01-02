@@ -13,6 +13,8 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
+import { canUserAccessLead } from '@/lib/lead-resolution';
+import { getActiveWorkspaceIdForUser } from '@/lib/workspace-context';
 import { getValidCalendarAccessToken } from '@/lib/google-oauth';
 import { sendEmail } from '@/lib/email';
 import { getAppUrl } from '@/lib/app-url';
@@ -29,6 +31,10 @@ import {
   type CRMAction,
 } from '@/lib/meeting/crm-sync';
 import { createMeetingReminders, cancelMeetingReminders, rescheduleMeetingReminders } from '@/lib/meeting/meeting-reminders';
+import {
+  assertRecordingReferenceAllowed,
+  RecordingGovernanceError,
+} from '@/lib/meetings/recording-governance';
 
 // Generate a unique request ID for Google Meet conference creation
 function generateRequestId(): string {
@@ -83,6 +89,50 @@ export interface UpdateMeetingParams {
   notes?: string;
   followUpActions?: string[];
   recordingUrl?: string;
+}
+
+/**
+ * Enforce parent-resource ownership for meeting links. Meetings are user-owned,
+ * but a lead/deal ID supplied by the caller must independently be accessible
+ * to that user or their current active workspace.
+ */
+export async function assertMeetingLinkedResourcesAccessible(
+  userId: string,
+  linked: { leadId?: string | null; dealId?: string | null }
+): Promise<void> {
+  const orgId = await getActiveWorkspaceIdForUser(userId);
+
+  if (linked.leadId) {
+    const lead = await db.lead.findFirst({
+      where: { id: linked.leadId, isActive: true, deletedAt: null },
+      select: { id: true, userId: true, orgId: true },
+    });
+    if (!lead || !canUserAccessLead(lead, { id: userId, orgId })) {
+      throw new Error('LEAD_ACCESS_DENIED');
+    }
+  }
+
+  if (linked.dealId) {
+    const deal = await db.deal.findFirst({
+      where: { id: linked.dealId },
+      select: {
+        id: true,
+        leadId: true,
+        lead: { select: { userId: true, orgId: true, isActive: true } },
+      },
+    });
+    if (
+      !deal ||
+      !deal.lead ||
+      !deal.lead.isActive ||
+      !canUserAccessLead(deal.lead, { id: userId, orgId })
+    ) {
+      throw new Error('DEAL_ACCESS_DENIED');
+    }
+    if (linked.leadId && deal.leadId !== linked.leadId) {
+      throw new Error('DEAL_LEAD_MISMATCH');
+    }
+  }
 }
 
 // ── Meeting Intent Detection ──────────────────────────────────────
@@ -636,6 +686,10 @@ export async function createGoogleMeetMeeting(
     throw new Error('Cannot schedule meetings in the past.');
   }
 
+  // A meeting may reference CRM resources only when the caller can access
+  // the parent lead in their own account or current active workspace.
+  await assertMeetingLinkedResourcesAccessible(userId, { leadId, dealId });
+
   // FIX (2026-09-09): Real-time availability check against the user's
   // Google Calendar before scheduling. If the requested time conflicts
   // with an existing event, refuse to schedule and surface a clear
@@ -905,6 +959,11 @@ export async function updateMeeting(
     throw new Error('Meeting not found or you do not have access.');
   }
 
+  await assertMeetingLinkedResourcesAccessible(userId, {
+    leadId: existing.leadId,
+    dealId: existing.dealId,
+  });
+
   const { startDateTime, endDateTime, attendees, followUpActions, ...otherParams } = params;
 
   // Update Google Calendar event if we have a calendarEventId
@@ -975,7 +1034,17 @@ export async function updateMeeting(
   if (otherParams.status) updateData.status = otherParams.status;
   if (otherParams.notes !== undefined) updateData.notes = otherParams.notes;
   if (followUpActions) updateData.followUpActions = JSON.stringify(followUpActions);
-  if (otherParams.recordingUrl) updateData.recordingUrl = otherParams.recordingUrl;
+  if (otherParams.recordingUrl) {
+    // RECORDING GOVERNANCE GATE (Mandate §10): a recording reference may
+    // only be stored when the full consent lifecycle is recorded and an
+    // active authorization exists. The product itself never records
+    // calls — this gates the STORAGE of an external reference only.
+    const gate = await assertRecordingReferenceAllowed(meetingId, userId, otherParams.recordingUrl);
+    if (!gate.ok) {
+      throw new RecordingGovernanceError(gate.error);
+    }
+    updateData.recordingUrl = otherParams.recordingUrl;
+  }
 
   const meeting = await db.meeting.update({
     where: { id: meetingId },
@@ -1094,6 +1163,11 @@ export async function cancelMeeting(
   if (!existing) {
     throw new Error('Meeting not found or you do not have access.');
   }
+
+  await assertMeetingLinkedResourcesAccessible(userId, {
+    leadId: existing.leadId,
+    dealId: existing.dealId,
+  });
 
   if (existing.status === 'cancelled') {
     throw new Error('Meeting is already cancelled.');
@@ -1260,6 +1334,11 @@ export async function completeMeeting(
   if (!existing) {
     throw new Error('Meeting not found or you do not have access.');
   }
+
+  await assertMeetingLinkedResourcesAccessible(userId, {
+    leadId: existing.leadId,
+    dealId: existing.dealId,
+  });
 
   if (existing.status === 'completed') {
     throw new Error('Meeting is already marked as completed.');
@@ -1446,7 +1525,21 @@ export async function getUserMeetings(
     },
   });
 
-  return meetings.map((m) => ({
+  const visibleMeetings = await Promise.all(meetings.map(async (meeting) => {
+    try {
+      await assertMeetingLinkedResourcesAccessible(userId, {
+        leadId: meeting.leadId,
+        dealId: meeting.dealId,
+      });
+      return meeting;
+    } catch {
+      // Keep the caller-owned meeting visible, but never return linked
+      // lead/deal details when the parent resource is outside their scope.
+      return { ...meeting, lead: null, deal: null };
+    }
+  }));
+
+  return visibleMeetings.map((m) => ({
     id: m.id,
     title: m.title,
     description: m.description,
@@ -1576,6 +1669,11 @@ export async function rescheduleMeeting(
   if (!existing) {
     throw new Error('Meeting not found or you do not have access.');
   }
+
+  await assertMeetingLinkedResourcesAccessible(userId, {
+    leadId: existing.leadId,
+    dealId: existing.dealId,
+  });
 
   if (existing.status === 'cancelled') {
     throw new Error('Cannot reschedule a cancelled meeting.');

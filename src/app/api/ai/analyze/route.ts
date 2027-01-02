@@ -6,6 +6,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@/lib/auth-middleware';
 import { analyzeLead } from '@/lib/ai/lead-analysis-engine';
+import {
+  AI_CONSENT_REQUIRED_CODE,
+  isAiConsentErrorMessage,
+} from '@/lib/ai/consent-gate';
 
 export async function POST(request: NextRequest) {
   return withAuth(request, async (user) => {
@@ -27,6 +31,15 @@ export async function POST(request: NextRequest) {
       });
 
       if (!result.success) {
+        // Consent-blocked analysis is a client-actionable permission
+        // state — return 403 with a machine-readable code so the UI can
+        // offer a one-click consent grant + retry.
+        if (isAiConsentErrorMessage(result.error)) {
+          return NextResponse.json(
+            { error: result.error, code: AI_CONSENT_REQUIRED_CODE },
+            { status: 403 }
+          );
+        }
         const statusCode = result.error?.includes('Insufficient credits') ? 402 : 500;
         return NextResponse.json(
           { error: result.error },

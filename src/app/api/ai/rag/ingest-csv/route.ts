@@ -34,6 +34,9 @@ export async function POST(request: NextRequest) {
         chunksCount: result.chunksCount,
       });
     } catch (error) {
+      if (error instanceof Error && error.message === 'LEAD_ACCESS_DENIED') {
+        return NextResponse.json({ error: 'Lead not found or you do not have access.' }, { status: 404 });
+      }
       console.error('[RAG Ingest CSV] Error:', error);
       return NextResponse.json(
         { error: error instanceof Error ? error.message : 'CSV ingestion failed' },

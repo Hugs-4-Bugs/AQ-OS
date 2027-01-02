@@ -104,6 +104,17 @@ export const POST = withApiLogging(async (request: NextRequest) => {
         );
       }
 
+      if (
+        errorMessage === 'LEAD_ACCESS_DENIED' ||
+        errorMessage === 'DEAL_ACCESS_DENIED' ||
+        errorMessage === 'DEAL_LEAD_MISMATCH'
+      ) {
+        return NextResponse.json(
+          { error: 'Linked lead or deal not found or you do not have access.' },
+          { status: 404 }
+        );
+      }
+
       if (errorMessage.includes('Invalid date format')) {
         return NextResponse.json(
           { error: errorMessage },

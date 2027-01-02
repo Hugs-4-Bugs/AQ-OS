@@ -258,6 +258,21 @@ This repository contains proprietary software. Use, copying, modification, and d
 
 Copyright © 2026 **Paragonel Technologies Pvt. Ltd.** All rights reserved.
 
+> Note: no production deployment is currently live; the PostgreSQL production schema variant covers a subset of the full model set (see Architecture).
+
+---
+
+## Status & Roadmap
+
+### Current Product (implemented)
+Lead discovery pipeline · lead intelligence & scoring · persistent lead database · pipeline & deal management · email outreach (SMTP/Gmail, sequences, tracking) · workflows engine with executions & logs · My Context / Business Profile / My Offer · authentication suite (password, Google, OTP, magic link) · organizations & RBAC · plans, entitlements, credits, billing (Stripe/Razorpay) · analytics & insights · notifications & realtime · RAG foundation · admin foundation · i18n & theming
+
+### In Progress
+Workflow step-execution reliability hardening · multi-lead selection and advanced workflow targeting · Autopilot completion (targeting breadth, dynamic workflow selection, schedule granularity) · per-lead personalization depth · admin operations expansion · full production database migration
+
+### Planned
+Additional outreach channels (LinkedIn, Instagram) · CRM sync (HubSpot, Salesforce) · A/B testing for outreach · advanced opportunity analysis
+
 ---
 
 <div align="center">

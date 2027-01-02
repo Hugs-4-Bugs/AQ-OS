@@ -22,8 +22,9 @@ const mocks = vi.hoisted(() => ({
     user: { id: 'user_1', email: 't@t.test', name: 'T', role: 'owner', plan: 'pro', orgId: null },
   },
   db: {
-    workflowDefinition: { findFirst: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), count: vi.fn() },
+    workflowDefinition: { findFirst: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn(), count: vi.fn() },
     workflowStep: { createMany: vi.fn(), deleteMany: vi.fn() },
+    $transaction: vi.fn(),
     workflowExecution: { create: vi.fn(), findFirst: vi.fn(), findMany: vi.fn() },
     workflowTemplate: { findFirst: vi.fn(), findUnique: vi.fn(), update: vi.fn(), count: vi.fn(), create: vi.fn() },
     lead: { findFirst: vi.fn(), findMany: vi.fn() },
@@ -208,6 +209,11 @@ describe('workflow-service gates', () => {
     mocks.db.workflowDefinition.findFirst.mockReset();
     mocks.db.workflowDefinition.findUnique.mockResolvedValue({ id: 'wf_1', workflowSteps: [] });
     mocks.db.workflowStep.createMany.mockResolvedValue({ count: 1 });
+    mocks.db.workflowStep.deleteMany.mockResolvedValue({ count: 0 });
+    mocks.db.workflowDefinition.updateMany.mockResolvedValue({ count: 1 });
+    mocks.db.$transaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) =>
+      callback(mocks.db)
+    );
   });
 
   it('createWorkflow rejects invalid step configuration with the field named', async () => {

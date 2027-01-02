@@ -4,6 +4,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
+import { getActiveWorkspaceIdForUser } from '@/lib/workspace-context';
 import { logWorkflowEvent } from '@/lib/workflow-audit';
 import { checkWorkflowLimit } from '@/lib/workflow-credits';
 import {
@@ -162,6 +163,16 @@ export async function createWorkflow(
   data: CreateWorkflowInput
 ): Promise<{ success: boolean; workflow?: Record<string, unknown>; error?: string }> {
   try {
+    // A caller-supplied orgId is never authoritative. Workflows remain
+    // personally owned; an optional workspace annotation is accepted only
+    // when the creator has a current persisted active membership.
+    if (data.orgId) {
+      const activeOrgId = await getActiveWorkspaceIdForUser(userId);
+      if (activeOrgId !== data.orgId) {
+        return { success: false, error: 'Active workspace membership required' };
+      }
+    }
+
     // Validate
     const validationError = validateCreateInput(data);
     if (validationError) {
@@ -409,34 +420,49 @@ export async function updateWorkflow(
       updateData.version = existing.version + 1;
     }
 
-    // Update workflow
-    await db.workflowDefinition.update({
-      where: { id: workflowId },
-      data: updateData,
-    });
+    // Commit the parent mutation and step replacement atomically. The
+    // owner + version predicate closes the read/modify/write race: if the
+    // workflow changed or ownership no longer matches, no child rows change.
+    updateData.updatedAt = new Date();
+    const updated = await db.$transaction(async (tx) => {
+      const changed = await tx.workflowDefinition.updateMany({
+        where: {
+          id: workflowId,
+          userId,
+          version: existing.version,
+          status: { not: 'archived' },
+          updatedAt: existing.updatedAt,
+        },
+        data: updateData,
+      });
+      if (changed.count !== 1) return null;
 
-    // Replace steps if provided
-    if (data.steps) {
-      await db.workflowStep.deleteMany({ where: { workflowId } });
-      if (data.steps.length > 0) {
-        await db.workflowStep.createMany({
-          data: data.steps.map((step, index) => ({
-            workflowId,
-            type: step.type,
-            name: step.name,
-            config: JSON.stringify(step.config),
-            order: step.order || index,
-            nextStepId: step.nextStepId || null,
-          })),
+      if (data.steps) {
+        await tx.workflowStep.deleteMany({
+          where: { workflowId, workflow: { userId } },
         });
+        if (data.steps.length > 0) {
+          await tx.workflowStep.createMany({
+            data: data.steps.map((step, index) => ({
+              workflowId,
+              type: step.type,
+              name: step.name,
+              config: JSON.stringify(step.config),
+              order: step.order || index,
+              nextStepId: step.nextStepId || null,
+            })),
+          });
+        }
       }
-    }
 
-    // Fetch updated
-    const updated = await db.workflowDefinition.findUnique({
-      where: { id: workflowId },
-      include: { workflowSteps: { orderBy: { order: 'asc' } } },
+      return tx.workflowDefinition.findFirst({
+        where: { id: workflowId, userId },
+        include: { workflowSteps: { orderBy: { order: 'asc' } } },
+      });
     });
+    if (!updated) {
+      return { success: false, error: 'Workflow not found or changed; reload and retry' };
+    }
 
     // Audit log
     await logWorkflowEvent(userId, 'workflow_updated', {
@@ -470,11 +496,16 @@ export async function deleteWorkflow(
       return { success: false, error: 'Workflow not found' };
     }
 
-    // Soft delete: set status to archived
-    await db.workflowDefinition.update({
-      where: { id: workflowId },
+    // The owner predicate belongs in the mutation itself, not only the
+    // preceding read. This prevents a stale authorization read from
+    // archiving another user's workflow.
+    const archived = await db.workflowDefinition.updateMany({
+      where: { id: workflowId, userId, status: existing.status },
       data: { status: 'archived' },
     });
+    if (archived.count !== 1) {
+      return { success: false, error: 'Workflow not found or changed; reload and retry' };
+    }
 
     // Audit log
     await logWorkflowEvent(userId, 'workflow_deleted', {
@@ -618,10 +649,18 @@ export async function activateWorkflow(
       return { success: false, error: activationError };
     }
 
-    await db.workflowDefinition.update({
-      where: { id: workflowId },
+    const activated = await db.workflowDefinition.updateMany({
+      where: {
+        id: workflowId,
+        userId,
+        status: existing.status,
+        disabledBySubscription: false,
+      },
       data: { status: 'active' },
     });
+    if (activated.count !== 1) {
+      return { success: false, error: 'Workflow not found or changed; reload and retry' };
+    }
 
     // Audit log
     await logWorkflowEvent(userId, 'workflow_activated', {
@@ -658,10 +697,13 @@ export async function deactivateWorkflow(
       return { success: false, error: 'Only active workflows can be deactivated' };
     }
 
-    await db.workflowDefinition.update({
-      where: { id: workflowId },
+    const deactivated = await db.workflowDefinition.updateMany({
+      where: { id: workflowId, userId, status: 'active' },
       data: { status: 'paused' },
     });
+    if (deactivated.count !== 1) {
+      return { success: false, error: 'Workflow not found or changed; reload and retry' };
+    }
 
     // Audit log
     await logWorkflowEvent(userId, 'workflow_deactivated', {

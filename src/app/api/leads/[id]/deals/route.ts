@@ -2,7 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
 import { canUserAccessLead } from '@/lib/lead-resolution';
-import ZAI from 'z-ai-web-dev-sdk';
+import { executeAICompletion } from '@/lib/ai/ai-provider';
+import {
+  CANONICAL_PRE_PROPOSAL_STAGES,
+  toCanonicalStage,
+  type CanonicalLeadStage,
+} from '@/lib/lead-stage-vocabulary';
 
 // GET /api/leads/[id]/deals - Get deals for a lead
 export async function GET(
@@ -84,8 +89,32 @@ export async function POST(
       return NextResponse.json({ error: 'Not authorized' }, { status: 403 });
     }
 
+    // DUPLICATE PREVENTION (NEW-01 #222 / EXP-01 cross-stage invariant:
+    // retries must not duplicate proposals): refuse creation when an OPEN
+    // deal already exists for this lead. A retried/double-submitted create
+    // returns 409 with the existing deal id instead of a second proposal.
+    // Terminal statuses (accepted/rejected) may always be followed up
+    // with a new proposal. Statuses follow VALID_STATUSES in
+    // src/app/api/deals/[id]/route.ts.
+    const OPEN_DEAL_STATUSES = ['draft', 'sent', 'viewed', 'negotiating'] as const;
+    const existingOpenDeal = await db.deal.findFirst({
+      where: { leadId: id, status: { in: [...OPEN_DEAL_STATUSES] } },
+      select: { id: true, status: true, createdAt: true },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (existingOpenDeal) {
+      return NextResponse.json(
+        {
+          error: 'An open deal already exists for this lead — a duplicate proposal was not created.',
+          existingDealId: existingOpenDeal.id,
+          existingDealStatus: existingOpenDeal.status,
+        },
+        { status: 409 }
+      );
+    }
+
     // Use LLM to generate professional proposal content
-    const zai = await ZAI.create();
+    // Resolve the authenticated user's provider and credential for this proposal.
 
     const leadContext = `
 Business Name: ${lead.businessName}
@@ -103,10 +132,10 @@ Recent Communications: ${lead.communications.length > 0 ? lead.communications.ma
     const implementationTimeline = body.implementationTimeline || '4-8 weeks';
     const maintenancePlan = body.maintenancePlan || 'Monthly maintenance package';
 
-    const completion = await zai.chat.completions.create({
+    const completion = await executeAICompletion({
       messages: [
         {
-          role: 'assistant',
+          role: 'system',
           content: `You are a professional business proposal writer. Generate a compelling, detailed proposal for a digital transformation project. The proposal should:
 - Be specific to the client's business and industry
 - Reference their identified digital weaknesses
@@ -131,10 +160,9 @@ Lead Details:
 ${leadContext}`,
         },
       ],
-      thinking: { type: 'disabled' },
-    });
-
-    const proposalContent = completion.choices?.[0]?.message?.content || '';
+    }, user.id, 'lead_proposal_generation');
+    if (!completion.success) throw new Error(completion.error || 'AI proposal generation failed');
+    const proposalContent = completion.content || '';
 
     // Create the deal
     const deal = await db.deal.create({
@@ -151,12 +179,17 @@ ${leadContext}`,
       },
     });
 
-    // Update lead stage to proposal if appropriate
-    const updatableStages = ['interested', 'discussion', 'replied', 'contacted'];
-    if (updatableStages.includes(lead.stage)) {
+    // Update lead stage to proposal_sent if appropriate (NEW-01 / EXP-01).
+    // Canonical vocabulary: persist `proposal_sent` (the seeded pipeline
+    // stage), not the UI-only `proposal` — previously this write stored a
+    // value the pipeline view could not bucket, and it skipped leads in
+    // the real post-meeting stages (`meeting_scheduled`/`meeting_completed`)
+    // even though a proposal clearly exists for them.
+    const resolvedStage = toCanonicalStage(lead.stage) ?? lead.stage;
+    if (CANONICAL_PRE_PROPOSAL_STAGES.includes(resolvedStage as CanonicalLeadStage)) {
       await db.lead.update({
         where: { id },
-        data: { stage: 'proposal' },
+        data: { stage: 'proposal_sent' },
       });
     }
 

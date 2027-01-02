@@ -52,13 +52,21 @@ export async function withAuth(
     if (!user) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
     }
-    return handler(user);
+    return await handler(user);
   } catch (error) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.statusCode });
     }
-    console.error('Auth middleware error:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    // A handler exception (e.g. a Prisma schema/drift error) previously
+    // escaped here as an empty-body 500, which every frontend `res.json()`
+    // turned into "Unexpected end of JSON input". Fail with a VALID JSON
+    // error envelope instead — never a silent empty body. The safe message
+    // never leaks query details or credentials.
+    console.error('[api] Unhandled route error:', error);
+    return NextResponse.json(
+      { error: 'Internal server error', code: 'UNHANDLED_ROUTE_ERROR' },
+      { status: 500 }
+    );
   }
 }
 
@@ -74,7 +82,7 @@ export async function withPermission(
       await logAuthorizationDenial(user, permission, request);
       return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 });
     }
-    return handler(user);
+    return await handler(user);
   });
 }
 
@@ -158,9 +166,16 @@ async function logAuthorizationDenial(
         userAgent: request.headers.get('user-agent') || undefined,
         outcome: 'denied',
       });
-    } catch {
-      // Audit write failure is non-fatal — the console.warn above
-      // already recorded the denial. Never block the 403 response.
+    } catch (auditError) {
+      // Keep the authorization denial fail-closed (403) even if audit
+      // persistence fails, but emit an explicit operational error. The
+      // preceding console.warn is not proof that a durable audit row exists.
+      console.error('[AUTHZ_DENIED_AUDIT_PERSISTENCE_FAILED]', {
+        userId,
+        permission: perm,
+        path,
+        error: auditError instanceof Error ? auditError.message : String(auditError),
+      });
     }
   } catch {
     // Logging failures must NEVER authorize a denied operation.

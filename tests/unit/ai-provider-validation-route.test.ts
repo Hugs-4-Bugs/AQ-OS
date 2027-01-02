@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
 const mockFindUnique = vi.hoisted(() => vi.fn());
-const mockUpdateMany = vi.hoisted(() => vi.fn());
-const mockResolveProviderApiKey = vi.hoisted(() => vi.fn());
+const mockMarkProviderValidated = vi.hoisted(() => vi.fn());
+const mockResolveProviderApiKeyForValidation = vi.hoisted(() => vi.fn());
 const mockMarkProviderInvalid = vi.hoisted(() => vi.fn());
 const mockDiscoverModels = vi.hoisted(() => vi.fn());
 const mockExecuteAICompletion = vi.hoisted(() => vi.fn());
@@ -18,13 +18,13 @@ vi.mock('@/lib/db', () => ({
   db: {
     userAIProvider: {
       findUnique: mockFindUnique,
-      updateMany: mockUpdateMany,
     },
   },
 }));
 
 vi.mock('@/lib/ai/user-ai-provider-service', () => ({
-  resolveProviderApiKey: mockResolveProviderApiKey,
+  resolveProviderApiKeyForValidation: mockResolveProviderApiKeyForValidation,
+  markProviderValidated: mockMarkProviderValidated,
   markProviderInvalid: mockMarkProviderInvalid,
 }));
 
@@ -75,8 +75,8 @@ describe('POST /api/integrations/ai-providers/validate', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockFindUnique.mockResolvedValue({ modelPreferences: JSON.stringify({ defaultModel: 'claude-sonnet-4-20250514' }) });
-    mockUpdateMany.mockResolvedValue({ count: 1 });
-    mockResolveProviderApiKey.mockResolvedValue({ apiKey: 'user-provider-secret', source: 'user' });
+    mockMarkProviderValidated.mockResolvedValue(undefined);
+    mockResolveProviderApiKeyForValidation.mockResolvedValue({ apiKey: 'user-provider-secret', source: 'user', credentialVersion: 'byok-version-1' });
     mockMarkProviderInvalid.mockResolvedValue(undefined);
     mockDiscoverModels.mockResolvedValue({
       provider: 'anthropic',
@@ -111,7 +111,53 @@ describe('POST /api/integrations/ai-providers/validate', () => {
       'provider_validation',
       { credential: 'user-provider-secret' },
     );
-    expect(mockUpdateMany).toHaveBeenCalled();
+    expect(mockMarkProviderValidated).toHaveBeenCalledWith({ userId: 'user-1', provider: 'anthropic', credentialVersion: 'byok-version-1' });
+  });
+
+  it('can explicitly validate a newly connected inactive BYOK credential', async () => {
+    const response = await POST(request('anthropic'));
+    const data = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(data.valid).toBe(true);
+    expect(data.source).toBe('user');
+    expect(mockResolveProviderApiKeyForValidation).toHaveBeenCalledWith('user-1', 'anthropic');
+    expect(mockDiscoverModels).toHaveBeenCalledWith({
+      userId: 'user-1',
+      provider: 'anthropic',
+      validateSavedCredential: true,
+    });
+    expect(mockMarkProviderValidated).toHaveBeenCalledWith({
+      userId: 'user-1',
+      provider: 'anthropic',
+      credentialVersion: 'byok-version-1',
+    });
+  });
+
+  it('redacts credentials echoed by model discovery errors in the validation response', async () => {
+    const leaked = `sk-proj-${'f'.repeat(30)}`;
+    mockDiscoverModels.mockResolvedValueOnce({
+      provider: 'openai',
+      source: 'live',
+      models: [],
+      message: 'Live discovery failed',
+      error: `HTTP 401 invalid API key token=${leaked}`,
+      exercisedCredential: true,
+    });
+
+    const response = await POST(request('openai'));
+    const data = await response.json();
+
+    expect(data.valid).toBe(false);
+    expect(data.failureCategory).toBe('credential_rejected');
+    expect(data.error).not.toContain(leaked);
+    expect(data.error).toContain('[REDACTED]');
+    expect(mockMarkProviderInvalid).toHaveBeenCalledWith({
+      userId: 'user-1',
+      provider: 'openai',
+      error: `HTTP 401 invalid API key token=${leaked}`,
+      credentialVersion: 'byok-version-1',
+    });
   });
 
   it('uses the configured Z-AI SDK gateway instead of requiring ZAI_API_KEY', async () => {
@@ -125,7 +171,7 @@ describe('POST /api/integrations/ai-providers/validate', () => {
 
     expect(data.valid).toBe(true);
     expect(data.source).toBe('platform');
-    expect(mockResolveProviderApiKey).not.toHaveBeenCalled();
+    expect(mockResolveProviderApiKeyForValidation).not.toHaveBeenCalled();
     expect(mockExecuteAICompletion).toHaveBeenCalledWith(
       expect.objectContaining({ config: expect.objectContaining({ provider: 'z-ai', model: 'glm-4.6' }) }),
       'user-1',
@@ -154,7 +200,7 @@ describe('POST /api/integrations/ai-providers/validate', () => {
   it.each(['openai', 'anthropic', 'gemini', 'deepseek', 'openrouter', 'local'])(
     'fails closed at the validation API when %s has no user or platform credential',
     async (provider) => {
-      mockResolveProviderApiKey.mockRejectedValueOnce(
+      mockResolveProviderApiKeyForValidation.mockRejectedValueOnce(
         new Error(`${provider.toUpperCase()} credential is not configured`)
       );
 
@@ -170,7 +216,7 @@ describe('POST /api/integrations/ai-providers/validate', () => {
       });
       expect(mockDiscoverModels).not.toHaveBeenCalled();
       expect(mockExecuteAICompletion).not.toHaveBeenCalled();
-      expect(mockUpdateMany).not.toHaveBeenCalled();
+      expect(mockMarkProviderValidated).not.toHaveBeenCalled();
       expect(mockMarkProviderInvalid).not.toHaveBeenCalled();
     }
   );
@@ -194,11 +240,11 @@ describe('POST /api/integrations/ai-providers/validate', () => {
     });
     expect(mockDiscoverModels).not.toHaveBeenCalled();
     expect(mockExecuteAICompletion).not.toHaveBeenCalled();
-    expect(mockUpdateMany).not.toHaveBeenCalled();
+    expect(mockMarkProviderValidated).not.toHaveBeenCalled();
   });
 
   it('fails closed when no credential is configured', async () => {
-    mockResolveProviderApiKey.mockRejectedValue(new Error('OPENAI_API_KEY is not set'));
+    mockResolveProviderApiKeyForValidation.mockRejectedValue(new Error('OPENAI_API_KEY is not set'));
     const response = await POST(request('openai'));
     const data = await response.json();
 

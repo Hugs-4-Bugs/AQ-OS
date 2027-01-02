@@ -123,6 +123,22 @@ function primeExecutionDoubles(opts?: {
     workflowId: 'wf_1',
     triggerData: null,
   }));
+  mocks.db.workflowExecution.findFirst.mockImplementation(async ({ where }: { where?: { id?: string; idempotencyKey?: string } }) => {
+    if (where?.idempotencyKey) return null;
+    if (where?.id) {
+      return {
+        id: where.id,
+        status: statusById.get(where.id) ?? opts?.liveStatus ?? 'running',
+        retryCount: opts?.retryCount ?? 0,
+        maxRetries: opts?.maxRetries ?? 3,
+        workflowId: 'wf_1',
+        currentStep: 0,
+        triggerData: null,
+        workflow: { userId: 'user_1', id: 'wf_1' },
+      };
+    }
+    return null;
+  });
   mocks.db.workflowLog.create.mockResolvedValue({});
 }
 
@@ -178,14 +194,14 @@ describe('Part 1 — retry classification in the engine', () => {
     expect(mocks.executeAction).toHaveBeenCalledTimes(1);
 
     // Honest terminal state...
-    const failedUpdate = mocks.db.workflowExecution.update.mock.calls.find(
+    const failedUpdate = mocks.db.workflowExecution.updateMany.mock.calls.find(
       (c: unknown[]) => (c[0] as { data: { status?: string } }).data?.status === 'failed'
     );
     expect(failedUpdate).toBeDefined();
     // ...with NO dead-letter (nothing to retry)...
     expect(mocks.sendToDeadLetter).not.toHaveBeenCalled();
     // ...and NO retryCount increment (permanent failures burn no budget).
-    const incrementCalls = mocks.db.workflowExecution.update.mock.calls.filter(
+    const incrementCalls = mocks.db.workflowExecution.updateMany.mock.calls.filter(
       (c: unknown[]) => (c[0] as { data: { retryCount?: unknown } }).data?.retryCount
     );
     expect(incrementCalls).toHaveLength(0);
@@ -219,13 +235,13 @@ describe('Part 1 — exhausted retry state', () => {
 
     await executeWorkflow('wf_1', 'user_1', {});
 
-    const exhaustedUpdate = mocks.db.workflowExecution.update.mock.calls.find(
+    const exhaustedUpdate = mocks.db.workflowExecution.updateMany.mock.calls.find(
       (c: unknown[]) => (c[0] as { data: { status?: string } }).data?.status === 'exhausted'
     );
     expect(exhaustedUpdate).toBeDefined();
     expect(mocks.sendToDeadLetter).toHaveBeenCalledTimes(1);
     // Exhausted is a DISTINCT terminal state — not a plain 'failed' row.
-    const failedUpdate = mocks.db.workflowExecution.update.mock.calls.find(
+    const failedUpdate = mocks.db.workflowExecution.updateMany.mock.calls.find(
       (c: unknown[]) => (c[0] as { data: { status?: string } }).data?.status === 'failed'
     );
     expect(failedUpdate).toBeUndefined();
@@ -237,9 +253,10 @@ describe('Part 1 — exhausted retry state', () => {
       retryCount: 3, maxRetries: 3, timeoutMs: 300000, triggerData: null,
       workflow: { userId: 'user_1', id: 'wf_1' },
     });
-    mocks.db.workflowDefinition.findUnique.mockResolvedValue(makeWorkflow([
-      makeStep('s1', 'One', 'add_note', { content: 'a' }),
-    ]));
+    mocks.db.workflowDefinition.findFirst.mockResolvedValue({
+      ...makeWorkflow([makeStep('s1', 'One', 'add_note', { content: 'a' })]),
+      userId: 'user_1',
+    });
 
     const result = await retryExecution('exec_x', 'user_1');
 
@@ -275,7 +292,7 @@ describe('Part 1 — notification dedup across failure and retry re-failure', ()
       retryCount: 1, maxRetries: 3, timeoutMs: 300000, triggerData: null,
       workflow: { userId: 'user_1', id: 'wf_1' },
     });
-    mocks.db.workflowDefinition.findUnique.mockResolvedValue(makeWorkflow([
+    mocks.db.workflowDefinition.findFirst.mockResolvedValue(makeWorkflow([
       makeStep('s1', 'One', 'add_note', { content: 'a' }),
     ]));
 
@@ -318,7 +335,7 @@ describe('Part 1 — per-lead failure isolation', () => {
     // leak into B's run (no global abort, no skipped work).
     expect(mocks.executeAction).toHaveBeenCalledTimes(3); // 1 (A) + 2 (B)
 
-    const statuses = mocks.db.workflowExecution.update.mock.calls
+    const statuses = mocks.db.workflowExecution.updateMany.mock.calls
       .map((c: unknown[]) => (c[0] as { data: { status?: string } }).data?.status);
     expect(statuses).toContain('failed');
     expect(statuses).toContain('completed');

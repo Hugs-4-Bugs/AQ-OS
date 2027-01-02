@@ -26,6 +26,7 @@ export async function GET(request: NextRequest) {
         emailEnabled: prefs.emailEnabled,
         telegramEnabled: prefs.telegramEnabled,
         whatsappEnabled: prefs.whatsappEnabled,
+        pushEnabled: prefs.pushEnabled,
         dndStartTime: prefs.dndStartTime,
         dndEndTime: prefs.dndEndTime,
         dndTimezone: prefs.dndTimezone,
@@ -56,6 +57,7 @@ export async function PUT(request: NextRequest) {
       emailEnabled,
       telegramEnabled,
       whatsappEnabled,
+      pushEnabled,
       dndStartTime,
       dndEndTime,
       dndTimezone,
@@ -69,6 +71,8 @@ export async function PUT(request: NextRequest) {
       updateData.telegramEnabled = telegramEnabled;
     if (whatsappEnabled !== undefined)
       updateData.whatsappEnabled = whatsappEnabled;
+    // [W4-A] Web Push privacy control — the global push opt-out.
+    if (pushEnabled !== undefined) updateData.pushEnabled = pushEnabled;
     if (dndStartTime !== undefined) updateData.dndStartTime = dndStartTime;
     if (dndEndTime !== undefined) updateData.dndEndTime = dndEndTime;
     if (dndTimezone !== undefined) updateData.dndTimezone = dndTimezone;
@@ -94,6 +98,7 @@ export async function PUT(request: NextRequest) {
         emailEnabled: prefs.emailEnabled,
         telegramEnabled: prefs.telegramEnabled,
         whatsappEnabled: prefs.whatsappEnabled,
+        pushEnabled: prefs.pushEnabled,
         dndStartTime: prefs.dndStartTime,
         dndEndTime: prefs.dndEndTime,
         dndTimezone: prefs.dndTimezone,

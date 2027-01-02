@@ -32,8 +32,11 @@ import {
   disconnectUserAIProvider,
   listUserAIProviders,
   updateUserAIProviderModelPreferences,
+  getUserAIRoutingPreferences,
+  updateUserAIRoutingPreferences,
 } from '@/lib/ai/user-ai-provider-service';
 import { readZaiGatewayConfigStatus } from '@/lib/ai/zai-gateway-config';
+import { isProviderAvailable } from '@/lib/ai/user-ai-provider-service';
 
 export const dynamic = 'force-dynamic';
 
@@ -55,6 +58,26 @@ export async function POST(request: NextRequest) {
 
     const action = (body.action as string) || 'connect';
     const provider = body.provider as string | undefined;
+
+    if (action === 'update-routing-preferences') {
+      const mode = body.mode;
+      if (mode !== 'managed' && mode !== 'byok') {
+        return NextResponse.json({ error: 'mode must be managed or byok' }, { status: 400 });
+      }
+      try {
+        const routingPreferences = await updateUserAIRoutingPreferences({
+          userId: user.id,
+          mode,
+          defaultProvider: typeof body.defaultProvider === 'string' ? body.defaultProvider : null,
+          defaultModel: typeof body.defaultModel === 'string' ? body.defaultModel : null,
+        });
+        return NextResponse.json({ updated: true, routingPreferences });
+      } catch (err) {
+        return NextResponse.json({
+          error: err instanceof Error ? err.message : 'AI routing preference update failed',
+        }, { status: 400 });
+      }
+    }
 
     if (!provider || typeof provider !== 'string') {
       return NextResponse.json({ error: 'provider is required' }, { status: 400 });
@@ -231,7 +254,7 @@ export async function GET(request: NextRequest) {
       const userProviders = await listUserAIProviders(user.id);
       const userProviderMap = new Map(userProviders.map(p => [p.provider, p]));
 
-      const providers = PROVIDERS.map(p => {
+      const providers = await Promise.all(PROVIDERS.map(async (p) => {
         const userRow = userProviderMap.get(p.id);
         const platformConfigured = p.id === 'z-ai'
           ? (() => {
@@ -239,6 +262,12 @@ export async function GET(request: NextRequest) {
               return status.resolved && status.hasToken;
             })()
           : !!process.env[p.envVar] && process.env[p.envVar]!.trim().length > 0;
+
+        // Use the same resolver availability policy as execution. An existing
+        // inactive, invalid, or undecryptable BYOK row is authoritative and
+        // must not be presented as available via a platform fallback.
+        const availability = await isProviderAvailable(user.id, p.id);
+
         return {
           id: p.id,
           label: p.label,
@@ -259,15 +288,20 @@ export async function GET(request: NextRequest) {
           userLastValidatedAt: userRow?.lastValidatedAt || null,
           userLastError: userRow?.lastValidationError || null,
           userModelPreferences: userRow?.modelPreferences || null,
-          // Overall availability (user OR platform)
-          available: userRow?.status === 'active' || platformConfigured,
-          source: userRow?.status === 'active' ? 'user' : (platformConfigured ? 'platform' : 'none'),
+          // Overall availability is resolved by the same policy used at execution.
+          available: availability.available,
+          source: availability.source,
         };
-      });
+      }));
 
+      const routingPreferences = await getUserAIRoutingPreferences(user.id);
       return NextResponse.json({
         providers,
-        defaultProvider: 'z-ai',
+        // Preserve the legacy managed default field for existing consumers.
+        defaultProvider: routingPreferences.mode === 'managed'
+          ? 'z-ai'
+          : routingPreferences.defaultProvider,
+        routingPreferences,
       });
     } catch (error) {
       console.error('[AI Providers GET] failed:', error);

@@ -1,0 +1,23 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "incremental": false
+  },
+  "include": [
+    "next-env.d.ts",
+    "src/lib/ai/consent-gate.ts",
+    "src/lib/ai-consent-toast.ts",
+    "src/lib/ai/ai-provider.ts",
+    "src/lib/lead-enrichment-service.ts",
+    "src/app/api/leads/[id]/enrich/route.ts",
+    "src/app/api/leads/[id]/analyze/route.ts",
+    "src/app/api/leads/[id]/analyze-website/route.ts",
+    "src/app/api/ai/analyze/route.ts",
+    "src/components/dashboard/lead-detail-panel.tsx",
+    "src/components/dashboard/ai-analysis-card.tsx",
+    "src/components/dashboard/prospect-pipeline-tab.tsx",
+    "src/__tests__/lib/ai-consent-gate.test.ts"
+  ],
+  "exclude": ["node_modules", ".next"]
+}

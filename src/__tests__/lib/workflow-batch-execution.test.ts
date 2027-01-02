@@ -314,7 +314,13 @@ function primeStores() {
       let count = 0;
       for (const row of sim.state.leadItems.values()) {
         if (matchesWhere(row, where)) {
-          Object.assign(row, data);
+          for (const [key, value] of Object.entries(data)) {
+            if (value && typeof value === 'object' && 'increment' in (value as Record<string, unknown>)) {
+              row[key] = Number(row[key] ?? 0) + (value as { increment: number }).increment;
+            } else {
+              row[key] = value;
+            }
+          }
           count++;
         }
       }
@@ -381,12 +387,22 @@ function primeStores() {
 function matchesWhere(row: Record<string, unknown>, where: Record<string, unknown>): boolean {
   for (const [key, cond] of Object.entries(where)) {
     if (key === 'workflow') {
-      // relation filter on workflow: { userId }
+      // Relation filter on workflow: { userId }.
       const rel = cond as Record<string, unknown>;
       if (rel.userId !== undefined && (row.workflow as Record<string, unknown> | undefined)?.userId !== rel.userId) {
-        // executions carry their own userId; treat as match when equal
         if (row.userId !== rel.userId) return false;
       }
+      continue;
+    }
+    if (key === 'execution') {
+      // Child WorkflowExecutionLead rows inherit authorization from their
+      // parent execution. Prisma filters on execution.workflow.userId.
+      const execution = sim.state.executions.get(String(row.executionId));
+      if (!execution) return false;
+      const rel = cond as Record<string, unknown>;
+      const workflow = rel.workflow as Record<string, unknown> | undefined;
+      if (rel.userId !== undefined && execution.userId !== rel.userId) return false;
+      if (workflow?.userId !== undefined && execution.userId !== workflow.userId) return false;
       continue;
     }
     if (key === 'OR') {
@@ -523,6 +539,10 @@ beforeEach(() => {
   sim.deductCredits.mockClear();
   sim.refundCredits.mockClear();
   primeStores();
+  // createLeadItems uses the transaction-scoped workflow delegates.
+  mocks.db.$transaction.mockImplementation(
+    async (callback: (tx: unknown) => Promise<unknown>) => callback(mocks.db)
+  );
 });
 
 // ═══════════════════════════════════════════════════════════════════

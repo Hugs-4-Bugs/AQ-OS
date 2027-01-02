@@ -3,7 +3,7 @@
 // Phase 7: Centralized audit logging for lead operations
 // ═══════════════════════════════════════════════════════════════════
 
-import { db } from '@/lib/db';
+import { recordAuditEvent } from '@/lib/security/audit-chain';
 
 export type LeadAuditAction =
   | 'lead_discovered'
@@ -31,17 +31,13 @@ export async function logAuditEvent(
   metadata?: Record<string, unknown>,
   resourceId?: string
 ): Promise<void> {
-  try {
-    await db.auditLog.create({
-      data: {
-        userId,
-        action,
-        details: metadata ? JSON.stringify(metadata) : null,
-        resource: 'lead',
-        resourceId: resourceId || null,
-      },
-    });
-  } catch (error) {
-    console.error('[LeadAudit] Failed to log audit event:', error);
-  }
+  // Route all lead events through the same tamper-evident sequence and
+  // hash-chain writer used by security and workspace lifecycle events.
+  await recordAuditEvent({
+    actorId: userId,
+    action,
+    details: metadata,
+    resource: 'lead',
+    resourceId: resourceId || undefined,
+  });
 }

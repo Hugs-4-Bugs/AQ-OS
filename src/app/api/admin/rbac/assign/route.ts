@@ -11,6 +11,7 @@ import { withPermissionAndMfa } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
 import { canAssignRole, ADMIN_ROLES, type AdminRole } from '@/lib/rbac';
 import { confirmAction, recordAuditEvent, type SensitiveAction } from '@/lib/security/audit-chain';
+import { withAtomicAudit } from '@/lib/security/atomic-audit';
 import { getRequestId } from '@/lib/security/request-id';
 import { getClientIp, getUserAgent } from '@/lib/auth';
 
@@ -114,25 +115,30 @@ export async function POST(request: NextRequest) {
       const newRole = action === 'assign' ? role : 'owner';
       const previousRole = targetUser.role;
 
-      await db.user.update({ where: { id: userId }, data: { role: newRole } });
-
-      // Audit the successful mutation through the tamper-evident chain writer
-      await recordAuditEvent({
-        actorId: adminUser.id,
-        action: `rbac_${action}_role`,
-        resource: 'user',
-        resourceId: userId,
-        details: { targetEmail: targetUser.email, targetRole: role, confirmationId },
-        ipAddress,
-        userAgent,
-        requestId,
-        severity: action === 'assign' && role === 'super_admin' ? 'CRITICAL' : 'HIGH',
-        outcome: 'success',
-        securityEventType: 'authz_role_change',
-        confirmed: true,
-        beforeState: { role: previousRole },
-        afterState: { role: newRole },
-      }).catch(() => {});
+      // W1-C (Mandate 4.3): the role change and its MANDATORY audit
+      // event commit atomically. If the audit write fails, the role
+      // change rolls back; if the update fails, no success audit row
+      // is written. The fire-and-forget chain writer above remains for
+      // denied attempts (no mutation happened there).
+      await withAtomicAudit(
+        (tx) => tx.user.update({ where: { id: userId }, data: { role: newRole } }),
+        () => ({
+          actorId: adminUser.id,
+          action: `rbac_${action}_role`,
+          resource: 'user',
+          resourceId: userId,
+          details: { targetEmail: targetUser.email, targetRole: role, confirmationId },
+          ipAddress,
+          userAgent,
+          requestId,
+          severity: action === 'assign' && role === 'super_admin' ? 'CRITICAL' : 'HIGH',
+          outcome: 'success' as const,
+          beforeState: { role: previousRole },
+          afterState: { role: newRole },
+          confirmed: true,
+          metadata: { securityEventType: 'authz_role_change' },
+        })
+      );
 
       // Also record a security event for super_admin escalation
       if (action === 'assign' && role === 'super_admin') {

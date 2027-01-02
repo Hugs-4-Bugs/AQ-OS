@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser } from '@/lib/auth';
+import { db } from '@/lib/db';
+import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
 import { getOrgBranding, updateOrgBranding, validateCustomDomain, type OrgBrandingUpdate } from '@/lib/org-branding-service';
 
 // ═══════════════════════════════════════════════════════════════════
@@ -18,6 +20,8 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'No organization found' }, { status: 404 });
     }
 
+    const membership = await db.orgMember.findFirst({ where: { orgId: authUser.orgId, userId: authUser.id, status: 'active' }, select: { id: true } });
+    if (!membership) return NextResponse.json({ error: 'Active workspace membership required' }, { status: 403 });
     const branding = await getOrgBranding(authUser.orgId);
 
     return NextResponse.json({ branding });
@@ -39,19 +43,6 @@ export async function PUT(request: NextRequest) {
 
     if (!authUser.orgId) {
       return NextResponse.json({ error: 'No organization found' }, { status: 404 });
-    }
-
-    // Only owner/admin can update branding
-    const { db } = await import('@/lib/db');
-    const membership = await db.orgMember.findFirst({
-      where: { orgId: authUser.orgId, userId: authUser.id },
-    });
-
-    if (!membership || !['owner', 'admin'].includes(membership.role)) {
-      return NextResponse.json(
-        { error: 'Only organization owners and admins can update branding' },
-        { status: 403 }
-      );
     }
 
     const body = await request.json();
@@ -80,10 +71,15 @@ export async function PUT(request: NextRequest) {
       }
     }
 
-    const branding = await updateOrgBranding(authUser.orgId, updates);
+    const orgId = authUser.orgId;
+    const branding = await db.$transaction(async (tx) => {
+      await assertActiveWorkspaceAdmin(tx, orgId, authUser.id);
+      return updateOrgBranding(orgId, updates, tx);
+    });
 
     return NextResponse.json({ branding });
   } catch (error) {
+    if (error instanceof Error && error.message === 'WORKSPACE_ADMIN_REQUIRED') return NextResponse.json({ error: 'Only active workspace owners and admins can update branding' }, { status: 403 });
     if (error instanceof Error) {
       if (error.message.includes('Invalid')) {
         return NextResponse.json({ error: error.message }, { status: 400 });

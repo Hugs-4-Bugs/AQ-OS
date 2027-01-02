@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
 import { canUserAccessLead } from '@/lib/lead-resolution';
-import ZAI from 'z-ai-web-dev-sdk';
+import { executeAICompletion } from '@/lib/ai/ai-provider';
 import {
   buildSenderSignatureBlock,
   applySenderSignatureToFields,
@@ -46,7 +46,7 @@ export async function POST(
       return NextResponse.json({ error: 'Not authorized' }, { status: 403 });
     }
 
-    const zai = await ZAI.create();
+    // Both outputs use the authenticated user's provider policy.
 
     // SENDER IDENTITY: the authenticated user's own profile (never the
     // lead's, never sample data). Injected into the prompt so the model
@@ -85,10 +85,10 @@ Previous Communications: ${lead.communications.length > 0 ? lead.communications.
       instagram: `Write an Instagram DM. Keep it very short, casual, and visual-focused. Instagram messages should feel personal and authentic. Format as: {"message": "..."}`,
     };
 
-    const completion = await zai.chat.completions.create({
+    const completion = await executeAICompletion({
       messages: [
         {
-          role: 'assistant',
+          role: 'system',
           content: `You are a world-class business development strategist who writes outreach messages that actually get responses. Your messages are:
 - Highly personalized and reference SPECIFIC observations about the target business
 - Mention actual business problems you've identified (not generic pain points)
@@ -111,10 +111,9 @@ Return ONLY valid JSON.`,
           content: `Generate a ${channel} outreach message for this lead:\n\n${leadContext}`,
         },
       ],
-      thinking: { type: 'disabled' },
-    });
-
-    const responseText = completion.choices?.[0]?.message?.content || '';
+    }, user.id, 'lead_outreach_primary');
+    if (!completion.success) throw new Error(completion.error || 'AI outreach generation failed');
+    const responseText = completion.content || '';
 
     let messages: Record<string, string>;
     try {
@@ -139,10 +138,10 @@ Return ONLY valid JSON.`,
     messages = applySenderSignatureToFields(messages, senderProfile);
 
     // Also generate alternative versions
-    const altCompletion = await zai.chat.completions.create({
+    const altCompletion = await executeAICompletion({
       messages: [
         {
-          role: 'assistant',
+          role: 'system',
           content: `You are a business outreach specialist. Generate 2 alternative outreach messages for the same lead but with different approaches:
 1. A more casual/friendly approach
 2. A more data-driven/ROI-focused approach
@@ -158,10 +157,9 @@ Return ONLY valid JSON.`,
           content: `Generate alternative ${channel} outreach messages for this lead:\n\n${leadContext}\n\nOriginal message was: ${JSON.stringify(messages)}`,
         },
       ],
-      thinking: { type: 'disabled' },
-    });
-
-    const altText = altCompletion.choices?.[0]?.message?.content || '';
+    }, user.id, 'lead_outreach_alternatives');
+    if (!altCompletion.success) throw new Error(altCompletion.error || 'AI outreach alternatives failed');
+    const altText = altCompletion.content || '';
     let alternatives: Record<string, Record<string, string>> = {};
     try {
       const jsonMatch = altText.match(/\{[\s\S]*\}/);

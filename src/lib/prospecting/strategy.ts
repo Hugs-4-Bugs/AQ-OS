@@ -21,6 +21,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { parseAIJson, aiJson, type LeadContext } from './pipeline-steps';
+import { buildOpportunityReportQuality } from './report-quality';
 import type {
   DecisionMakerGuidance,
   LeadOpportunity,
@@ -103,7 +104,10 @@ function buildQualification(
 
 // ===== Deterministic fallback strategy (used when the AI pass fails) =====
 
-function fallbackStrategy(
+// Exported for the pipeline's belt-and-braces guard: STEP 3b must never
+// fail a pipeline run (same pattern as the other steps' rule-based
+// fallbacks).
+export function fallbackStrategy(
   lead: LeadContext,
   research: PipelineResearch,
   gaps: PipelineGaps,
@@ -189,7 +193,7 @@ function fallbackStrategy(
   const primaryEvidence = primary?.observed.join('; ') || 'measured website findings';
   const impact = primary?.expectedImpact.join('; ') || 'improved online performance';
 
-  return {
+  const fallbackResult: PipelineStrategy = {
     howWeCanHelpSummary: primary
       ? `Based on the company's public website and available business signals, the strongest identified opportunity is: ${primary.title}. The evidence is: ${primaryEvidence}. The relevant service is: ${primary.relevantService}. The likely business benefit is: ${impact}. Confidence: ${primary.confidence}.`
       : `Insufficient evidence to propose a specific opportunity for ${lead.businessName}.`,
@@ -201,6 +205,19 @@ function fallbackStrategy(
     qualification: buildQualification(lead, research, gaps, match),
     strategyVersion: 2,
   };
+  // Mandate §12: attach the deterministic evidence-quality assessment
+  // so the fallback report carries the same traceability structure.
+  fallbackResult.reportQuality = buildOpportunityReportQuality({
+    research,
+    gaps,
+    strategy: fallbackResult,
+    offerLabels: new Set(match && !match.skipped ? match.matches.map((m) => m.offerLabel) : []),
+    contactHints: {
+      ownerName: lead.ownerName || null,
+      bestContactPersonHint: lead.bestContactPersonHint || null,
+    },
+  });
+  return fallbackResult;
 }
 
 // ===== STEP 3b — How We Can Help (AI synthesis + deterministic guardrails) =====
@@ -216,7 +233,7 @@ export async function runStepStrategy(
 
   // §23: no public data at all → honest insufficient-data result, no invented opportunities
   if (qualification.insufficientData) {
-    return {
+    const insufficientStrategy: PipelineStrategy = {
       howWeCanHelpSummary:
         'Insufficient Research Data: neither the website nor public web search returned usable information, ' +
         'so no evidence-based opportunity can be proposed. Enrich the lead (website, phone, or niche) and re-run research.',
@@ -234,6 +251,16 @@ export async function runStepStrategy(
       qualification,
       strategyVersion: 2,
     };
+    insufficientStrategy.reportQuality = buildOpportunityReportQuality({
+      research,
+      gaps,
+      strategy: insufficientStrategy,
+      contactHints: {
+        ownerName: lead.ownerName || null,
+        bestContactPersonHint: lead.bestContactPersonHint || null,
+      },
+    });
+    return insufficientStrategy;
   }
 
   const offerList =
@@ -421,7 +448,7 @@ export async function runStepStrategy(
       `The likely business benefit is: ${primaryOpp.expectedImpact.join('; ') || 'improved online performance'}. ` +
       `Confidence: ${primaryOpp.confidence}.`;
 
-    return {
+    const aiStrategy: PipelineStrategy = {
       howWeCanHelpSummary,
       opportunities,
       serviceMapping,
@@ -431,6 +458,20 @@ export async function runStepStrategy(
       qualification,
       strategyVersion: 2,
     };
+    // Mandate §12: attach the deterministic evidence-quality assessment
+    // (five sections, unsupported-claim flags, freshness) so it persists
+    // with the strategy report and survives regeneration.
+    aiStrategy.reportQuality = buildOpportunityReportQuality({
+      research,
+      gaps,
+      strategy: aiStrategy,
+      offerLabels,
+      contactHints: {
+        ownerName: lead.ownerName || null,
+        bestContactPersonHint: lead.bestContactPersonHint || null,
+      },
+    });
+    return aiStrategy;
   } catch (err) {
     console.error('[ProspectPipeline] Strategy AI pass failed, using deterministic fallback:', err);
     return fallbackStrategy(lead, research, gaps, match);

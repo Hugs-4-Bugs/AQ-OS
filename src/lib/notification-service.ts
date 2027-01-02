@@ -75,7 +75,28 @@ export type NotificationType =
   // General notifications
   | 'payment'
   | 'team_invite'
-  | 'system';
+  | 'system'
+  // Workflow, discovery & campaign notifications
+  // (emitted by workflow-engine/-executor/-triggers/-batch,
+  // lead-discovery-service and autonomous-outreach-engine)
+  | 'workflow_completed'
+  | 'workflow_failed'
+  | 'discovery_completed'
+  | 'discovery_failed'
+  | 'campaign_completed'
+  | 'campaign_failed'
+  // Platform operations notifications
+  // (api-key-service, credit-service, prospecting pipeline)
+  | 'api_key_created'
+  | 'api_key_revoked'
+  | 'credit_critical'
+  | 'system_failure'
+  // AI completion notifications
+  // (prospecting/pipeline, autonomous-sdr-pipeline, gap-analysis-service —
+  // established product type, also recognized by notification-engine.ts
+  // and use-live-ai.ts; previously missing here, so every pipeline
+  // completion logged an unknown-type warning)
+  | 'ai_analysis_complete';
 
 export interface CreateNotificationParams {
   userId: string;
@@ -113,6 +134,20 @@ const VALID_NOTIFICATION_TYPES = new Set<NotificationType>([
   'payment',
   'team_invite',
   'system',
+  // Workflow, discovery & campaign
+  'workflow_completed',
+  'workflow_failed',
+  'discovery_completed',
+  'discovery_failed',
+  'campaign_completed',
+  'campaign_failed',
+  // Platform operations
+  'api_key_created',
+  'api_key_revoked',
+  'credit_critical',
+  'system_failure',
+  // AI completion (prospecting pipeline, autonomous SDR, gap analysis)
+  'ai_analysis_complete',
 ]);
 
 // ---------------------------------------------------------------------------
@@ -199,6 +234,13 @@ export async function createNotification(params: CreateNotificationParams) {
  *
  * Returns the existing row when a duplicate is detected (`duplicate: true`),
  * or `{ duplicate: false, id }` for a freshly created notification.
+ *
+ * Idempotency contract: "at most once" per dedupe key. When the dedupe
+ * lookup itself fails, the notification is NOT created (fail-closed) —
+ * creating while unable to prove absence could produce a duplicate on the
+ * caller's next retry, silently weakening the at-most-once guarantee. The
+ * caller receives `{ id: null, duplicate: false }` and may retry the whole
+ * operation.
  */
 export async function createNotificationOnce(
   params: CreateNotificationParams & {
@@ -209,8 +251,9 @@ export async function createNotificationOnce(
   const { dedupeKey, dedupeWindowMinutes, ...rest } = params;
 
   if (dedupeKey) {
+    let existing: { id: string } | null = null;
     try {
-      const existing = await db.notification.findFirst({
+      existing = await db.notification.findFirst({
         where: {
           userId: rest.userId,
           metadata: { contains: `"dedupeKey":"${dedupeKey}"` },
@@ -221,12 +264,19 @@ export async function createNotificationOnce(
         select: { id: true },
         orderBy: { createdAt: 'desc' },
       });
-      if (existing) {
-        return { id: existing.id, duplicate: true };
-      }
     } catch (error) {
-      // Lookup failure must never block notification creation.
-      console.error('[notification-service] dedupe lookup failed:', error);
+      // Fail-closed: the contract is "at most once" per dedupe key. If the
+      // lookup fails we cannot prove the notification is absent; creating
+      // anyway could yield a duplicate on the next successful retry. Skip the
+      // create and let the caller retry the whole operation.
+      console.error(
+        '[notification-service] dedupe lookup failed; skipping create to preserve at-most-once:',
+        error,
+      );
+      return { id: null, duplicate: false };
+    }
+    if (existing) {
+      return { id: existing.id, duplicate: true };
     }
   }
 

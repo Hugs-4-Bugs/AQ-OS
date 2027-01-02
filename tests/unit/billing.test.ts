@@ -179,9 +179,12 @@ describe('Credit Deduction', () => {
   });
 
   it('should reject deduction when insufficient credits', async () => {
+    // Atomic implementation: the decrement lands first (2 - 5 = -3), the
+    // post-update negative check throws inside the transaction, and the
+    // decrement rolls back — balance is never left negative.
     mockDb.$transaction.mockImplementation(async (fn: (tx: any) => Promise<any>) => {
       const tx = {
-        user: { findUnique: vi.fn().mockResolvedValue({ credits: 2, plan: 'free' }), update: vi.fn() },
+        user: { findUnique: vi.fn().mockResolvedValue({ credits: 2, plan: 'free' }), update: vi.fn().mockResolvedValue({ credits: -3, plan: 'free' }) },
         creditsLedger: { create: vi.fn() },
       };
       try {

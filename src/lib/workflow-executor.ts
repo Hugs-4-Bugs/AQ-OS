@@ -5,6 +5,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
+import { executeAICompletion } from '@/lib/ai/ai-provider';
 import { recordSystemEvent } from '@/lib/system-event-service';
 import { resolveLeadForExecution } from '@/lib/lead-resolution';
 import { executeAction } from '@/lib/workflow-actions';
@@ -13,6 +14,7 @@ import { createNotificationOnce } from '@/lib/notification-service';
 import { classifyStepError, computeBackoffDelayMs } from '@/lib/workflow-retry';
 import { refundNeverStartedWorkflowExecutionFee } from '@/lib/workflow-credits';
 import { reserveDailyOutreachSend, DAILY_OUTREACH_LIMIT_EXCEEDED } from '@/lib/daily-outreach-quota';
+import { toCanonicalStage } from '@/lib/lead-stage-vocabulary';
 import {
   validateWebhookUrl,
   describeWebhookFetchError,
@@ -481,7 +483,10 @@ export async function processExecution(
 }
 
 /** Execute a single step action based on its type and config */
-async function executeStepAction(
+// Exported for focused tests (same precedent as the NEW-01 slice's
+// `determineNextStage` export) — the stage-validation contract of the
+// workflow move step is regression-tested directly.
+export async function executeStepAction(
   step: WorkflowNode,
   context: Record<string, unknown>,
   userId?: string
@@ -625,21 +630,33 @@ async function executeStepAction(
 
       const lead = await requireOwnedLead(userId, leadId);
 
+      // NEW-01 / EXP-01: the canonical stage vocabulary applies to every
+      // stage write. Unknown or ambiguous values fail the step with a
+      // clear error instead of silently persisting a value that vanishes
+      // from pipeline buckets — the same contract as POST move-stage and
+      // workflow-actions (validated moveLeadToStage).
+      const canonicalStage = toCanonicalStage(targetStage);
+      if (!canonicalStage) {
+        throw new Error(
+          `Invalid target stage "${targetStage}" — use a canonical stage or documented alias from src/lib/lead-stage-vocabulary.ts`
+        );
+      }
+
       await db.lead.update({
         where: { id: leadId },
-        data: { stage: targetStage },
+        data: { stage: canonicalStage },
       });
 
       await db.leadActivity.create({
         data: {
           leadId,
           type: 'stage_change',
-          description: `Moved to ${targetStage} via workflow`,
-          metadata: JSON.stringify({ fromStage: lead.stage, toStage: targetStage }),
+          description: `Moved to ${canonicalStage} via workflow`,
+          metadata: JSON.stringify({ fromStage: lead.stage, toStage: canonicalStage }),
         },
       });
 
-      return { leadId, previousStage: lead.stage, newStage: targetStage };
+      return { leadId, previousStage: lead.stage, newStage: canonicalStage };
     }
 
     case 'add_note': {
@@ -693,9 +710,8 @@ async function executeStepAction(
       const contextStr = (config.context as string) || '';
 
       try {
-        const ZAI = (await import('z-ai-web-dev-sdk')).default;
-        const zai = await ZAI.create();
-        const response = await zai.chat.completions.create({
+        if (!userId) throw new Error('Authenticated user context is required for AI workflow message generation');
+        const response = await executeAICompletion({
           messages: [
             {
               role: 'system',
@@ -703,10 +719,12 @@ async function executeStepAction(
             },
             { role: 'user', content: `${prompt}\n\nContext: ${contextStr}` },
           ],
-          thinking: { type: 'disabled' },
-        });
+        }, userId, 'workflow_ai_message_generation');
 
-        const generatedMessage = response.choices?.[0]?.message?.content || 'Generated message';
+        if (!response.success) {
+          throw new Error(response.error || 'AI workflow message generation failed');
+        }
+        const generatedMessage = response.content || 'Generated message';
 
         return { generatedMessage, prompt };
       } catch (error) {
@@ -856,9 +874,8 @@ async function executeStepAction(
       const lead = await requireOwnedLead(userId, leadId);
 
       try {
-        const ZAI = (await import('z-ai-web-dev-sdk')).default;
-        const zai = await ZAI.create();
-        const response = await zai.chat.completions.create({
+        if (!userId) throw new Error('Authenticated user context is required for workflow lead analysis');
+        const response = await executeAICompletion({
           messages: [
             {
               role: 'system',
@@ -876,10 +893,10 @@ async function executeStepAction(
               })}`,
             },
           ],
-          thinking: { type: 'disabled' },
-        });
+        }, userId, 'workflow_ai_lead_analysis');
 
-        const content = response.choices?.[0]?.message?.content || '{}';
+        if (!response.success) throw new Error(response.error || 'AI workflow lead analysis failed');
+        const content = response.content || '{}';
         let scores: Record<string, number> = {};
         try {
           const parsed = JSON.parse(content);
