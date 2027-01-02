@@ -1,0 +1,19 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "skipLibCheck": true,
+    "noEmit": true,
+    "incremental": false
+  },
+  "include": [],
+  "files": [
+    "next-env.d.ts",
+    "src/lib/deals/proposal-governance.ts",
+    "src/lib/refund-service.ts",
+    "tests/unit/accessibility-foundation.test.tsx",
+    "tests/unit/api-v1-idempotency.test.ts",
+    "tests/unit/atomic-audit.test.ts",
+    "tests/unit/invite-accept-page.test.tsx",
+    "tests/unit/meeting-recording-governance.test.ts"
+  ]
+}

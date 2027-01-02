@@ -106,12 +106,12 @@ describe('InviteAcceptPage (/invite/accept)', () => {
 
   it('shows clear guidance when the token is missing from the link', async () => {
     // Override the token-bearing search params for this case only.
-    vi.mocked(useSearchParams).mockReturnValue(new URLSearchParams(''));
+    vi.mocked(useSearchParams).mockReturnValue(new URLSearchParams('') as never);
     try {
       const rendered = await renderPage();
       expect(rendered.container.textContent).toContain('Invitation link incomplete');
     } finally {
-      vi.mocked(useSearchParams).mockReturnValue(new URLSearchParams(`token=${SEARCH_TOKEN}`));
+      vi.mocked(useSearchParams).mockReturnValue(new URLSearchParams(`token=${SEARCH_TOKEN}`) as never);
     }
   });
 

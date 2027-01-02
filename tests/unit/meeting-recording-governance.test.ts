@@ -294,7 +294,7 @@ describe('recordRecordingConsent — consent records + withdrawal', () => {
     if (!result.ok) return;
     // The authorization is void through the status read.
     expect(result.status.authorization.authorized).toBe(false);
-    expect(result.status.authorization.reason).toContain('consent withdrawn');
+    expect((result.status.authorization as { reason?: string }).reason).toContain('consent withdrawn');
     expect(state.auditLogCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ action: 'meeting_recording_consent_withdrawn' }),
@@ -629,9 +629,10 @@ describe('updateMeeting gates recordingUrl writes through governance', () => {
 
     const thrown = await updateMeeting(USER, 'meeting-1', {
       recordingUrl: 'https://recordings.example.com/call.mp4',
-    }).catch((e: Error) => e);
-    expect(thrown.message.startsWith(RECORDING_GOVERNANCE_REFUSAL_PREFIX)).toBe(true);
-    expect(thrown.message).toContain('no recording consent has been recorded');
+    }).catch((e: unknown) => e);
+    const thrownMessage = thrown instanceof Error ? thrown.message : String(thrown);
+    expect(thrownMessage.startsWith(RECORDING_GOVERNANCE_REFUSAL_PREFIX)).toBe(true);
+    expect(thrownMessage).toContain('no recording consent has been recorded');
     expect(state.meetingUpdate).not.toHaveBeenCalled();
   });
 

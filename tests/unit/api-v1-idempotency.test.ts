@@ -61,7 +61,14 @@ vi.mock('@/lib/db', () => ({
           error.code = 'P2002';
           throw error;
         }
-        durableDb.rows.set(key, { ...data, createdAt: new Date() });
+        durableDb.rows.set(key, {
+          requestHash: null,
+          endpoint: '',
+          statusCode: 200,
+          responseBody: '',
+          ...data,
+          createdAt: new Date(),
+        });
         return { id: `row-${key}`, ...data };
       }),
       deleteMany: vi.fn(async () => ({ count: 0 })),

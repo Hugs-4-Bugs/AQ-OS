@@ -173,10 +173,10 @@ describe('trapFocus', () => {
       rootRef.current.render(createElement(Probe, { isOpen: false }));
     });
     act(() => {
-      rootRef.current.render(createElement(Probe, { isOpen: true }));
+      rootRef.current?.render(createElement(Probe, { isOpen: true }));
     });
     act(() => {
-      rootRef.current.render(createElement(Probe, { isOpen: false }));
+      rootRef.current?.render(createElement(Probe, { isOpen: false }));
     });
     // No crash, and the keydown listener was attached/detached.
     expect(true).toBe(true);

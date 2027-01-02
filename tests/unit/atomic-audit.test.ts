@@ -146,7 +146,7 @@ describe('withAtomicAudit — transactional audit integrity', () => {
     dbMocks.db.user.update.mockResolvedValue({ role: 'admin' });
     const { result, auditLogId } = await withAtomicAudit(
       (tx) =>
-        (tx as typeof dbMocks.db).user.update({
+        (tx as unknown as typeof dbMocks.db).user.update({
           where: { id: 'user-1' },
           data: { role: 'admin' },
         }),
@@ -173,7 +173,7 @@ describe('withAtomicAudit — transactional audit integrity', () => {
     await expect(
       withAtomicAudit(
         (tx) =>
-          (tx as typeof dbMocks.db).user.update({
+          (tx as unknown as typeof dbMocks.db).user.update({
             where: { id: 'user-1' },
             data: { role: 'super_admin' },
           }),
@@ -192,7 +192,7 @@ describe('withAtomicAudit — transactional audit integrity', () => {
     await expect(
       withAtomicAudit(
         (tx) =>
-          (tx as typeof dbMocks.db).user.update({
+          (tx as unknown as typeof dbMocks.db).user.update({
             where: { id: 'user-1' },
             data: { role: 'admin' },
           }),
@@ -208,7 +208,7 @@ describe('withAtomicAudit — transactional audit integrity', () => {
     dbMocks.db.apiKey.update.mockResolvedValue({ id: 'key-9' });
     await withAtomicAudit(
       (tx) =>
-        (tx as typeof dbMocks.db).apiKey.update({
+        (tx as unknown as typeof dbMocks.db).apiKey.update({
           where: { id: 'key-1' },
           data: { status: 'revoked' },
         }),

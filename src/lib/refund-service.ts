@@ -9,7 +9,7 @@
 import { db } from '@/lib/db';
 import { logPaymentEvent, logBillingEvent } from '@/lib/billing-audit';
 import { refundCredits } from '@/lib/credit-service';
-import { withAtomicAudit, recordAtomicAudit } from '@/lib/security/atomic-audit';
+import { withAtomicAudit } from '@/lib/security/atomic-audit';
 
 // ===== TYPES =====
 
@@ -37,7 +37,7 @@ export interface RefundResult {
 export interface RefundWebhookData {
   refundId: string;
   paymentId: string;
-  status: 'succeeded' | 'failed' | 'pending' | 'cancelled';
+  status: 'succeeded' | 'processed' | 'failed' | 'pending' | 'cancelled';
   amount: number;
   currency: string;
   provider: 'stripe' | 'razorpay';
@@ -64,12 +64,12 @@ export async function initiateRefund(params: InitiateRefundParams): Promise<Refu
       return { success: false, error: 'Payment order does not belong to this user' };
     }
 
-    if (order.status !== 'completed') {
-      return { success: false, error: 'Only completed payments can be refunded' };
-    }
-
     if (order.status === 'refunded') {
       return { success: false, error: 'Payment has already been fully refunded' };
+    }
+
+    if (order.status !== 'completed') {
+      return { success: false, error: 'Only completed payments can be refunded' };
     }
 
     // Calculate refund amount
@@ -90,26 +90,8 @@ export async function initiateRefund(params: InitiateRefundParams): Promise<Refu
     // ═══════════════════════════════════════════════════════════
     let refundOutcome: { success: true; providerRefundId: string | null; creditsReversed: number };
     try {
-      refundOutcome = await withAtomicAudit(
-        {
-          actorId: initiatedBy,
-          action: 'payment.refund.initiate',
-          resource: 'PaymentOrder',
-          resourceId: paymentOrderId,
-          details: {
-            provider: order.provider,
-            refundType,
-            refundAmount,
-            reason: reason || 'requested_by_customer',
-            userId,
-          },
-          beforeState: {
-            status: order.status,
-            plan: order.plan,
-            amount: order.amount,
-            currency: order.currency,
-          },
-        },
+      refundOutcome = (
+        await withAtomicAudit(
         async () => {
           // Create refund record via payment provider
           let providerRefundId: string | null = null;
@@ -170,8 +152,28 @@ export async function initiateRefund(params: InitiateRefundParams): Promise<Refu
           }
 
           return { success: true as const, providerRefundId, creditsReversed };
-        }
-      );
+        },
+        {
+          actorId: initiatedBy,
+          action: 'payment.refund.initiate',
+          resource: 'PaymentOrder',
+          resourceId: paymentOrderId,
+          details: {
+            provider: order.provider,
+            refundType,
+            refundAmount,
+            reason: reason || 'requested_by_customer',
+            userId,
+          },
+          beforeState: {
+            status: order.status,
+            plan: order.plan,
+            amount: order.amount,
+            currency: order.currency,
+          },
+        },
+        )
+      ).result;
     } catch (mutationError) {
       // The audit chain already recorded outcome 'failed' (with the error
       // message) — surface the provider-specific message to the caller.
@@ -358,6 +360,7 @@ export async function handleRefundWebhook(data: RefundWebhookData): Promise<Refu
           // SENSITIVE MUTATION (refund-driven credit reversal + downgrade)
           // — executed under the tamper-evident atomic audit trail.
           await withAtomicAudit(
+            () => reverseCreditsOnRefund(userId, order.plan, paymentOrderId),
             {
               actorId: 'system',
               action: 'payment.refund.webhook_reversal',
@@ -365,8 +368,7 @@ export async function handleRefundWebhook(data: RefundWebhookData): Promise<Refu
               resourceId: paymentOrderId,
               details: { provider, refundId, amount, currency, userId },
               beforeState: { status: order.status, plan: order.plan },
-            },
-            () => reverseCreditsOnRefund(userId, order.plan, paymentOrderId)
+            }
           ).catch(() => {
             // The reversal result is still reflected in the caller's
             // return value; a reversal failure is logged by the inner

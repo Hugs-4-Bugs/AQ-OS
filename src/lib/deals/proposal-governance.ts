@@ -501,7 +501,7 @@ export async function getProposalHistory(
       version: r.envelope.version,
       state: r.envelope.state,
       structured: r.envelope.structured,
-      createdAt: (r.createdAt ?? new Date()).toISOString(),
+      createdAt: new Date(r.createdAt ?? Date.now()).toISOString(),
       decidedBy: r.envelope.decidedBy,
       decidedAt: r.envelope.decidedAt,
       decisionNote: r.envelope.decisionNote,
