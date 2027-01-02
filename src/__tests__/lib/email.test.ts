@@ -5,6 +5,11 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+const { mockSendMail } = vi.hoisted(() => ({ mockSendMail: vi.fn() }));
+vi.mock('nodemailer', () => ({
+  createTransport: vi.fn(() => ({ sendMail: mockSendMail })),
+}));
+
 describe('email-service', () => {
   const originalEnv = { ...process.env };
 
@@ -149,33 +154,24 @@ describe('email-service', () => {
 
   describe('HTML escaping', () => {
     it('should escape script tags in name field', async () => {
-      // Set up SMTP so sendVerificationEmail doesn't fail with CRITICAL
-      process.env.SMTP_HOST = 'smtp.test.com';
+      // Configure fake SMTP credentials; Nodemailer is mocked above so this
+      // test can never open a network connection.
+      process.env.SMTP_HOST = 'smtp.invalid';
       process.env.SMTP_PORT = '587';
-      process.env.SMTP_USER = 'test@test.com';
-      process.env.SMTP_PASSWORD = 'testpass';
+      process.env.SMTP_USER = 'test@test.invalid';
+      process.env.SMTP_PASSWORD = 'not-a-real-password';
       delete process.env.RESEND_API_KEY;
+      mockSendMail.mockResolvedValue({ messageId: 'test-message-id', response: '250 OK' });
 
       vi.resetModules();
-      const { sendVerificationEmail, sendEmail } = await import('@/lib/email');
+      const { sendVerificationEmail } = await import('@/lib/email');
 
-      // Mock sendEmail to capture the generated HTML
-      const capturedHtml: string[] = [];
-      const originalSend = sendEmail;
+      await sendVerificationEmail('test@test.invalid', '<script>alert(1)</script>', '123456');
 
-      // Call sendVerificationEmail which uses the escapeHtml internally
-      // We'll check the text content contains the escaped name
-      // Since sendEmail will try SMTP, we just check it doesn't crash
-      // and the template generation works
-      try {
-        await sendVerificationEmail('test@test.com', '<script>alert(1)</script>', '123456');
-      } catch {
-        // Expected - SMTP will fail in test env
-      }
-
-      // The important thing is that the template was generated with escaping
-      // We can verify by checking the escapeHtml function directly
-      // via a separate test below
+      expect(mockSendMail).toHaveBeenCalledTimes(1);
+      const mailOptions = mockSendMail.mock.calls[0][0] as { html: string };
+      expect(mailOptions.html).not.toContain('<script>alert(1)</script>');
+      expect(mailOptions.html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
     });
   });
 
@@ -239,4 +235,130 @@ describe('email-service', () => {
       expect(result.error).toContain('No preview/test inbox fallback');
     });
   });
+
+  // ── DEVELOPMENT/TEST TRANSPORT (dev-capture) ─────────────────
+  // These tests exercise the file-capture transport ONLY — they never
+  // send real mail and never touch a real provider. This is a
+  // development-transport test, not a provider-operational test.
+
+  describe('dev-capture transport (development/test email transport)', () => {
+    it('captures the email to a JSON file and reports provider dev-capture', async () => {
+      const os = await import('os');
+      const pathMod = await import('path');
+      const fs = await import('fs/promises');
+      const dir = await fs.mkdtemp(pathMod.join(os.tmpdir(), 'dev-capture-test-'));
+      process.env.EMAIL_DEV_CAPTURE = 'true';
+      process.env.EMAIL_DEV_CAPTURE_DIR = dir;
+      delete process.env.RESEND_API_KEY;
+      delete process.env.SMTP_HOST;
+      delete process.env.SMTP_PORT;
+      delete process.env.SMTP_USER;
+      delete process.env.SMTP_PASSWORD;
+      delete process.env.SMTP_PASS;
+      (process.env as { NODE_ENV?: string }).NODE_ENV = 'development';
+
+      vi.resetModules();
+      const { sendEmail, isDevCaptureEnabled, isEmailServiceConfigured, activeEmailProvider } = await import('@/lib/email');
+
+      expect(isDevCaptureEnabled()).toBe(true);
+      expect(isEmailServiceConfigured()).toBe(true);
+      expect(activeEmailProvider()).toBe('dev-capture');
+
+      const result = await sendEmail({
+        to: 'devtest@example.com',
+        subject: 'Dev capture OTP test',
+        html: '<p>Your code is 123456</p>',
+        text: 'Your code is 123456',
+      });
+
+      expect(result.sent).toBe(true);
+      expect(result.provider).toBe('dev-capture');
+      expect(result.devMode).toBe(true);
+      expect(result.messageId).toMatch(/^dev-/);
+
+      const files = (await fs.readdir(dir)).filter((f) => f.endsWith('.json'));
+      expect(files.length).toBe(1);
+      const record = JSON.parse(await fs.readFile(pathMod.join(dir, files[0]), 'utf8')) as Record<string, unknown>;
+      expect(record.transport).toBe('dev-capture');
+      expect(record.to).toBe('devtest@example.com');
+      expect(record.subject).toBe('Dev capture OTP test');
+      expect(String(record.text)).toContain('123456');
+      await fs.rm(dir, { recursive: true, force: true });
+    });
+
+    it('is NEVER active when NODE_ENV is production, even with the flag set', async () => {
+      process.env.EMAIL_DEV_CAPTURE = 'true';
+      delete process.env.RESEND_API_KEY;
+      delete process.env.SMTP_HOST;
+      delete process.env.SMTP_PORT;
+      delete process.env.SMTP_USER;
+      delete process.env.SMTP_PASSWORD;
+      delete process.env.SMTP_PASS;
+      (process.env as { NODE_ENV?: string }).NODE_ENV = 'production';
+
+      vi.resetModules();
+      const { isDevCaptureEnabled, activeEmailProvider, sendEmail } = await import('@/lib/email');
+
+      expect(isDevCaptureEnabled()).toBe(false);
+      expect(activeEmailProvider()).toBe('none');
+      const result = await sendEmail({
+        to: 'prod@example.com',
+        subject: 'Must not be captured',
+        html: '<p>x</p>',
+        text: 'x',
+      });
+      expect(result.sent).toBe(false);
+      expect(result.provider ?? 'none').toBe('none');
+    });
+
+    it('is inactive when the flag is unset', async () => {
+      delete process.env.EMAIL_DEV_CAPTURE;
+      delete process.env.RESEND_API_KEY;
+      delete process.env.SMTP_HOST;
+      delete process.env.SMTP_PORT;
+      delete process.env.SMTP_USER;
+      delete process.env.SMTP_PASSWORD;
+      delete process.env.SMTP_PASS;
+      (process.env as { NODE_ENV?: string }).NODE_ENV = 'development';
+
+      vi.resetModules();
+      const { isDevCaptureEnabled } = await import('@/lib/email');
+      expect(isDevCaptureEnabled()).toBe(false);
+    });
+  });
+
+    it('AUTH E2E via dev transport: OTP login email and magic-link email are both captured with their tokens', async () => {
+      const os = await import('os');
+      const pathMod = await import('path');
+      const fs = await import('fs/promises');
+      const dir = await fs.mkdtemp(pathMod.join(os.tmpdir(), 'dev-capture-auth-'));
+      process.env.EMAIL_DEV_CAPTURE = 'true';
+      process.env.EMAIL_DEV_CAPTURE_DIR = dir;
+      delete process.env.RESEND_API_KEY;
+      delete process.env.SMTP_HOST;
+      delete process.env.SMTP_PORT;
+      delete process.env.SMTP_USER;
+      delete process.env.SMTP_PASSWORD;
+      delete process.env.SMTP_PASS;
+      (process.env as { NODE_ENV?: string }).NODE_ENV = 'development';
+
+      vi.resetModules();
+      const { sendOtpLoginEmail, sendMagicLinkEmail } = await import('@/lib/email');
+
+      const otp = await sendOtpLoginEmail('auth-e2e@example.com', 'Dev User', '654321');
+      expect(otp.sent).toBe(true);
+      expect(otp.provider).toBe('dev-capture');
+
+      const magic = await sendMagicLinkEmail('auth-e2e@example.com', 'Dev User', 'https://app.example.com/auth/magic?token=devtoken123');
+      expect(magic.sent).toBe(true);
+      expect(magic.provider).toBe('dev-capture');
+
+      const files = (await fs.readdir(dir)).filter((f) => f.endsWith('.json')).sort();
+      expect(files.length).toBe(2);
+      const otpRecord = JSON.parse(await fs.readFile(pathMod.join(dir, files[0]), 'utf8')) as Record<string, unknown>;
+      const magicRecord = JSON.parse(await fs.readFile(pathMod.join(dir, files[1]), 'utf8')) as Record<string, unknown>;
+      expect(String(otpRecord.text)).toContain('654321');
+      expect(String(magicRecord.html)).toContain('https://app.example.com/auth/magic?token=devtoken123');
+      await fs.rm(dir, { recursive: true, force: true });
+    });
 });

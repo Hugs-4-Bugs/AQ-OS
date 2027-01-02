@@ -526,9 +526,10 @@ export default function PricingPage({ currentPlan, onSelectPlan }: PricingPagePr
         },
       };
       const rzp = new RazorpayConstructor(options);
-      rzp.on('payment.failed', function (response: { error: { description: string } }) {
+      rzp.on('payment.failed', (...args: unknown[]) => {
+        const response = args[0] as { error?: { description?: string } } | undefined;
         setPaymentState('failed');
-        setPaymentError(response.error.description || 'Payment failed');
+        setPaymentError(response?.error?.description || 'Payment failed');
         toast.error('Payment failed');
         setProcessingPlan(null);
       });

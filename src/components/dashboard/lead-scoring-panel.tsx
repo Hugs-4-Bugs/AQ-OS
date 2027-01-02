@@ -156,7 +156,7 @@ export default function LeadScoringPanel({ open, onOpenChange, leadName = '', le
               icon: CATEGORY_ICON_MAP[c.name as string] || Target,
               color: CATEGORY_COLOR_MAP[c.name as string]?.color || 'text-muted-foreground',
               bgColor: CATEGORY_COLOR_MAP[c.name as string]?.bgColor || 'bg-muted/15',
-              factors: (c.factors || []).map((f: Record<string, unknown>) => ({
+              factors: (Array.isArray(c.factors) ? c.factors : []).map((f: Record<string, unknown>) => ({
                 name: f.name || '',
                 impact: (f.impact as 'positive' | 'negative' | 'neutral') || 'neutral',
                 value: String(f.value || ''),

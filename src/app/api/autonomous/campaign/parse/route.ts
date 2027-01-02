@@ -5,10 +5,10 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@/lib/auth-middleware';
-import ZAI from 'z-ai-web-dev-sdk';
+import { executeAICompletion } from '@/lib/ai/ai-provider';
 
 export async function POST(request: NextRequest) {
-  return withAuth(request, async () => {
+  return withAuth(request, async (user) => {
     try {
       const body = await request.json();
       const { instruction } = body;
@@ -17,16 +17,6 @@ export async function POST(request: NextRequest) {
         return NextResponse.json(
           { error: 'Instruction is required' },
           { status: 400 }
-        );
-      }
-
-      let zai: Awaited<ReturnType<typeof ZAI.create>>;
-      try {
-        zai = await ZAI.create();
-      } catch {
-        return NextResponse.json(
-          { error: 'AI SDK initialization failed' },
-          { status: 500 }
         );
       }
 
@@ -45,15 +35,17 @@ Extract the following fields:
 Return ONLY a JSON object with these fields. No markdown, no explanation.
 Example: {"niche": "dentists", "country": "India", "city": "Mumbai", "maxLeads": 20, "tone": "professional", "channel": "email"}`;
 
-      const response = await zai.chat.completions.create({
+      const response = await executeAICompletion({
         messages: [
           { role: 'system', content: 'You are a precise data extraction assistant. Return only valid JSON. No markdown formatting.' },
           { role: 'user', content: parsePrompt },
         ],
-        model: 'auto',
-      });
+      }, user.id, 'autonomous_campaign_instruction_parse');
 
-      const content = response.choices?.[0]?.message?.content || '{}';
+      if (!response.success) {
+        throw new Error(response.error || 'AI campaign instruction parsing failed');
+      }
+      const content = response.content || '{}';
 
       let cleaned = content.trim();
       if (cleaned.startsWith('```')) {

@@ -109,7 +109,7 @@ export default function PaymentSuccessModal({
   billingCycle,
 }: PaymentSuccessModalProps) {
   const planDetails = PLAN_DETAILS[plan];
-  const confirmPaymentSuccess = usePayment((s) => s.confirmPaymentSuccess);
+  const { confirmPaymentSuccess } = usePayment();
 
   // Auto-confirm and refresh subscription data when modal opens
   useEffect(() => {

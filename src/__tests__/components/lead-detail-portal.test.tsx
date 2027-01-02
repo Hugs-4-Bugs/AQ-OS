@@ -15,9 +15,11 @@
 // React Query + network are mocked (fetch stub) — no real backend.
 // ═══════════════════════════════════════════════════════════════════
 
-import React from 'react';
+import React, { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+// Lightweight DOM helpers avoid relying on an undeclared optional
+// @testing-library/dom peer dependency in the root package.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import LeadDetailPanel from '@/components/dashboard/lead-detail-panel';
 import type { Lead } from '@/lib/types';
@@ -68,6 +70,48 @@ function makeQueryClient() {
       mutations: { retry: false },
     },
   });
+}
+
+const mountedRoots = new Map<Root, HTMLElement>();
+
+function render(ui: React.ReactElement) {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  act(() => {
+    root.render(ui);
+  });
+  mountedRoots.set(root, container);
+  return { container };
+}
+
+async function findByRole(role: string, options: { name: RegExp }): Promise<HTMLElement> {
+  const deadline = Date.now() + 3000;
+  while (Date.now() < deadline) {
+    const match = Array.from(document.querySelectorAll<HTMLElement>(`[role="${role}"]`)).find((node) => {
+      const labelledBy = node.getAttribute('aria-labelledby');
+      const labelledText = labelledBy
+        ? labelledBy.split(/\\s+/).map((id) => document.getElementById(id)?.textContent ?? '').join(' ')
+        : '';
+      const accessibleName = node.getAttribute('aria-label') || labelledText || node.textContent || '';
+      return options.name.test(accessibleName);
+    });
+    if (match) return match;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error(`Unable to find role="${role}" with accessible name ${options.name}`);
+}
+
+const screen = { findByRole };
+
+function cleanup() {
+  for (const [root, container] of mountedRoots) {
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+  }
+  mountedRoots.clear();
 }
 
 function renderPanel(ui: React.ReactElement) {

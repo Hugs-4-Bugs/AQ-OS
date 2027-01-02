@@ -72,9 +72,20 @@ export async function DELETE(
         );
       }
 
-      await db.report.delete({
-        where: { id },
+      // Re-apply ownership in the mutation predicate. The earlier read is
+      // not an authorization lock: ownership can change between the read and
+      // delete. A conditional delete prevents deleting a report after it has
+      // been transferred to another account.
+      const deleted = await db.report.deleteMany({
+        where: { id, userId: user.id },
       });
+
+      if (deleted.count !== 1) {
+        return NextResponse.json(
+          { error: 'Report not found' },
+          { status: 404 }
+        );
+      }
 
       return NextResponse.json({ success: true });
     } catch (error) {

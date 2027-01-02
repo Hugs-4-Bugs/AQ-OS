@@ -28,7 +28,15 @@ export async function processInboundEmail(msg: InboundEmailMessage): Promise<Inb
 
 async function processInboundEmailInner(msg: InboundEmailMessage): Promise<InboundProcessingResult> {
   let lead: { id: string; company: string | null; name: string | null } | null = null;
-  try { lead = await db.lead.findFirst({ where: { userId: msg.userId, email: msg.fromEmail.toLowerCase(), deletedAt: null }, select: { id: true, company: true, name: true } }); } catch { /* non-fatal */ }
+  try {
+    const leadRecord = await db.lead.findFirst({
+      where: { userId: msg.userId, email: msg.fromEmail.toLowerCase(), deletedAt: null },
+      select: { id: true, businessName: true, ownerName: true },
+    });
+    lead = leadRecord
+      ? { id: leadRecord.id, company: leadRecord.businessName, name: leadRecord.ownerName }
+      : null;
+  } catch { /* non-fatal */ }
   let thread: { id: string; leadId: string | null; messageCount: number } | null = null;
   if (msg.providerThreadId) { try { thread = await db.emailThread.findFirst({ where: { gmailThreadId: msg.providerThreadId, emailAccount: { userId: msg.userId } } }); } catch { /* non-fatal */ } }
   if (!thread && lead) { try { thread = await db.emailThread.findFirst({ where: { leadId: lead.id, emailAccount: { userId: msg.userId } }, orderBy: { lastMessageAt: 'desc' } }); } catch { /* non-fatal */ } }

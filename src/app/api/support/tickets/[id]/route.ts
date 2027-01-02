@@ -49,7 +49,7 @@ export async function GET(request: NextRequest) {
       }
 
       // Owner display name for staff views.
-      let owner: { id: string; name: string; email: string } | null = null;
+      let owner: { id: string; name: string | null; email: string } | null = null;
       if (isStaff) {
         const u = await db.user.findUnique({
           where: { id: ticket.userId },

@@ -14,7 +14,7 @@ interface GmailSyncStatusIndicatorProps {
   compact?: boolean;
 }
 
-function getRelativeTime(dateStr?: string): string {
+function getRelativeTime(dateStr?: string | null): string {
   if (!dateStr) return 'Never';
   const date = new Date(dateStr);
   const now = new Date();
@@ -53,7 +53,7 @@ export default function GmailSyncStatusIndicator({
   const statusText = (() => {
     if (syncStatus === 'syncing') return 'Syncing...';
     if (syncStatus === 'error') return 'Sync error';
-    return `Synced ${getRelativeTime(lastSyncAt)}`;
+    return `Synced ${getRelativeTime(lastSyncAt ?? undefined)}`;
   })();
 
   if (compact) {

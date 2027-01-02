@@ -790,7 +790,7 @@ function computeWordSimilarity(a: string, b: string): number {
 /**
  * Count active buying signals from a classification result.
  */
-function countBuyingSignals(signals: { [key: string]: boolean }): number {
+function countBuyingSignals(signals: ClassifyReplyResult['buyingSignals']): number {
   return Object.values(signals).filter(Boolean).length;
 }
 

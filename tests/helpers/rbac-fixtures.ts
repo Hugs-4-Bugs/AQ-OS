@@ -117,8 +117,7 @@ export const ALL_ROLE_FIXTURES: RoleFixture[] = [
  * expected vs actual authorization outcomes.
  */
 export function roleHasPermission(role: UserRole, permission: Permission): boolean {
-  const perms = ROLE_PERMISSIONS[role];
-  return perms ? perms.has(permission) : false;
+  return getRolePermissions(role).includes(permission);
 }
 
 /**

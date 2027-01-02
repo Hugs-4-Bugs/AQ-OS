@@ -22,7 +22,7 @@
 // same contract billing-never-started.test.ts asserts on.
 // ═══════════════════════════════════════════════════════════════════
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 
 // ── Simulated ledger + balances (the credit-service contract) ──────
 const sim = vi.hoisted(() => {
@@ -104,6 +104,7 @@ const mocks = vi.hoisted(() => ({
   db: {
     $transaction: vi.fn((fn: (tx?: unknown) => Promise<unknown>) => fn()),
     workflowDefinition: { findFirst: vi.fn(), findUnique: vi.fn() },
+    lead: { findFirst: vi.fn(), findMany: vi.fn() },
     workflowExecution: {
       findFirst: vi.fn(),
       findUnique: vi.fn(),
@@ -313,7 +314,13 @@ function primeStores() {
       let count = 0;
       for (const row of sim.state.leadItems.values()) {
         if (matchesWhere(row, where)) {
-          Object.assign(row, data);
+          for (const [key, value] of Object.entries(data)) {
+            if (value && typeof value === 'object' && 'increment' in (value as Record<string, unknown>)) {
+              row[key] = Number(row[key] ?? 0) + (value as { increment: number }).increment;
+            } else {
+              row[key] = value;
+            }
+          }
           count++;
         }
       }
@@ -380,12 +387,22 @@ function primeStores() {
 function matchesWhere(row: Record<string, unknown>, where: Record<string, unknown>): boolean {
   for (const [key, cond] of Object.entries(where)) {
     if (key === 'workflow') {
-      // relation filter on workflow: { userId }
+      // Relation filter on workflow: { userId }.
       const rel = cond as Record<string, unknown>;
       if (rel.userId !== undefined && (row.workflow as Record<string, unknown> | undefined)?.userId !== rel.userId) {
-        // executions carry their own userId; treat as match when equal
         if (row.userId !== rel.userId) return false;
       }
+      continue;
+    }
+    if (key === 'execution') {
+      // Child WorkflowExecutionLead rows inherit authorization from their
+      // parent execution. Prisma filters on execution.workflow.userId.
+      const execution = sim.state.executions.get(String(row.executionId));
+      if (!execution) return false;
+      const rel = cond as Record<string, unknown>;
+      const workflow = rel.workflow as Record<string, unknown> | undefined;
+      if (rel.userId !== undefined && execution.userId !== rel.userId) return false;
+      if (workflow?.userId !== undefined && execution.userId !== workflow.userId) return false;
       continue;
     }
     if (key === 'OR') {
@@ -522,6 +539,10 @@ beforeEach(() => {
   sim.deductCredits.mockClear();
   sim.refundCredits.mockClear();
   primeStores();
+  // createLeadItems uses the transaction-scoped workflow delegates.
+  mocks.db.$transaction.mockImplementation(
+    async (callback: (tx: unknown) => Promise<unknown>) => callback(mocks.db)
+  );
 });
 
 // ═══════════════════════════════════════════════════════════════════
@@ -798,7 +819,7 @@ describe('missing-niche discovery bridge', () => {
     // The niche resolver (db.lead.findMany) yields the two persisted leads.
     mocks.db.lead = { findMany: vi.fn(async () => []) } as unknown as typeof mocks.db.lead;
     // Payload matching (db.lead.findFirst) resolves each website.
-    (mocks.db as unknown as { lead: { findFirst: vi.fn; findMany: vi.fn } }).lead = {
+    (mocks.db as unknown as { lead: { findFirst: Mock; findMany: Mock } }).lead = {
       findMany: vi.fn(async () => [
         { id: 'disc_1', businessName: 'Smile Care', niche: 'dental', city: null, stage: 'discovered' },
         { id: 'disc_2', businessName: 'Bright Teeth', niche: 'dental', city: null, stage: 'discovered' },
@@ -847,7 +868,7 @@ describe('missing-niche discovery bridge', () => {
       id: 'job_2', status: 'completed', totalFound: 0, imported: 0, duplicates: 0,
       errorMessage: null, resultData: null,
     }));
-    (mocks.db as unknown as { lead: { findFirst: vi.fn; findMany: vi.fn } }).lead = {
+    (mocks.db as unknown as { lead: { findFirst: Mock; findMany: Mock } }).lead = {
       findMany: vi.fn(async () => []),
       findFirst: vi.fn(async () => null),
     };

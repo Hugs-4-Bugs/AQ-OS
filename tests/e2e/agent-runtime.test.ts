@@ -41,11 +41,19 @@ const state = vi.hoisted(() => ({
   // Idempotency fingerprints (fingerprint → result)
   idempotencyResults: new Map<string, unknown>(),
   // Telegram send tracking
-  telegramSent: [] as Array<{ chatId: string; text: string; buttons?: unknown[] }>,
+  telegramSent: [] as Array<{ userId?: string; chatId: string; text: string; buttons?: unknown[] }>,
   // Email send tracking
   emailsSent: [] as Array<{ to: string; subject: string; messageId: string }>,
   // Model invocation results (for disagreement testing)
   modelResponses: new Map<string, string>(),
+}));
+
+// Provider credentials are deterministic test fixtures; never use shared process.env keys.
+vi.mock('@/lib/ai/user-ai-provider-service', () => ({
+  resolveProviderApiKey: vi.fn(async (userId: string, provider: string) => ({
+    apiKey: `test-secret-${userId}-${provider}`,
+    source: 'user',
+  })),
 }));
 
 // ── Mock the DB with all tables ──
@@ -72,7 +80,7 @@ vi.mock('@/lib/db', () => ({
       }),
       findMany: vi.fn(async () => Array.from(state.agents.values())),
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
-        const id = data.id || `agent-${state.agents.size + 1}`;
+        const id = typeof data.id === 'string' ? data.id : `agent-${state.agents.size + 1}`;
         const row = { id, ...data };
         state.agents.set(id, row);
         return row;
@@ -97,7 +105,7 @@ vi.mock('@/lib/db', () => ({
         }) ?? null;
       }),
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
-        const id = data.id || `run-${state.agentRuns.size + 1}`;
+        const id = typeof data.id === 'string' ? data.id : `run-${state.agentRuns.size + 1}`;
         const row = { id, ...data };
         state.agentRuns.set(id, row);
         return row;
@@ -170,7 +178,7 @@ vi.mock('@/lib/db', () => ({
         }) ?? null;
       }),
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
-        const id = data.id || `appr-${state.agentApprovals.size + 1}`;
+        const id = typeof data.id === 'string' ? data.id : `appr-${state.agentApprovals.size + 1}`;
         const row = { id, ...data };
         state.agentApprovals.set(id, row);
         return row;
@@ -203,7 +211,7 @@ vi.mock('@/lib/db', () => ({
           : null;
       }),
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
-        const id = data.id || `op-${String(data.fingerprint).slice(0, 8)}`;
+        const id = typeof data.id === 'string' ? data.id : `op-${String(data.fingerprint).slice(0, 8)}`;
         const row = { id, ...data };
         state.agentOperations.set(id, row);
         state.idempotencyResults.set(data.fingerprint as string, null); // mark as executed
@@ -301,7 +309,7 @@ vi.mock('@/lib/db', () => ({
       }),
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => state.workflowExecutions.get(where.id) ?? null),
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
-        const id = data.id || `wf-${state.workflowExecutions.size + 1}`;
+        const id = typeof data.id === 'string' ? data.id : `wf-${state.workflowExecutions.size + 1}`;
         const row = { id, ...data };
         state.workflowExecutions.set(id, row);
         return row;

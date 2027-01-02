@@ -13,7 +13,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Loader2, Send, CheckCircle2, AlertCircle, LifeBuoy } from 'lucide-react';
+import { Loader2, Send, CheckCircle2, AlertCircle, LifeBuoy, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -82,6 +82,69 @@ export default function SupportTicketForm({
     ticketNumber: string;
     subject: string;
   } | null>(null);
+
+  // ── Redacted diagnostics (NEW-09 #250 closure gap-fill) ───────────
+  // The bundle is previewed BEFORE any attach decision — the user
+  // sees exactly what would be shared and opts in explicitly. Nothing
+  // is ever attached automatically.
+  const [diagPreview, setDiagPreview] = useState<{
+    bundle: Record<string, unknown>;
+    redactionPolicy: string;
+  } | null>(null);
+  const [diagLoading, setDiagLoading] = useState(false);
+  const [diagError, setDiagError] = useState('');
+  const [attachDiagnostics, setAttachDiagnostics] = useState(false);
+  const [diagAttachState, setDiagAttachState] = useState<
+    'idle' | 'attaching' | 'attached' | 'failed'
+  >('idle');
+
+  const loadDiagnosticsPreview = async () => {
+    if (diagPreview || diagLoading) return;
+    setDiagLoading(true);
+    setDiagError('');
+    try {
+      const res = await fetch('/api/support/diagnostics', {
+        credentials: 'include',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setDiagError(data.error || 'Failed to load the diagnostics bundle.');
+        return;
+      }
+      setDiagPreview({
+        bundle: data.bundle as Record<string, unknown>,
+        redactionPolicy: String(data.redactionPolicy || ''),
+      });
+    } catch {
+      setDiagError('Network error while loading the diagnostics bundle.');
+    } finally {
+      setDiagLoading(false);
+    }
+  };
+
+  // Attach (only after explicit opt-in) once the ticket exists.
+  useEffect(() => {
+    if (!created || !attachDiagnostics) return;
+    let cancelled = false;
+    (async () => {
+      setDiagAttachState('attaching');
+      try {
+        const res = await fetch('/api/support/diagnostics', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ ticketId: created.id }),
+        });
+        if (cancelled) return;
+        setDiagAttachState(res.ok ? 'attached' : 'failed');
+      } catch {
+        if (!cancelled) setDiagAttachState('failed');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [created, attachDiagnostics]);
 
   const categoryInfo = useMemo(() => findCategory(category), [category]);
 
@@ -164,6 +227,36 @@ export default function SupportTicketForm({
           <p className="text-xs text-muted-foreground">Your reference number</p>
           <p className="font-mono text-base font-bold text-foreground select-all">{created.ticketNumber}</p>
         </div>
+        {attachDiagnostics && (
+          <div
+            className="mt-2 flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs"
+            role="status"
+            aria-label="Diagnostics attachment status"
+          >
+            {diagAttachState === 'attached' && (
+              <>
+                <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-500" />
+                <span className="text-muted-foreground">
+                  The redacted diagnostics bundle was attached to this ticket.
+                </span>
+              </>
+            )}
+            {diagAttachState === 'attaching' && (
+              <>
+                <Loader2 className="h-4 w-4 shrink-0 animate-spin text-muted-foreground" />
+                <span className="text-muted-foreground">Attaching the redacted diagnostics bundle…</span>
+              </>
+            )}
+            {diagAttachState === 'failed' && (
+              <>
+                <AlertCircle className="h-4 w-4 shrink-0 text-red-500" />
+                <span className="text-muted-foreground">
+                  Attaching the diagnostics bundle failed — you can attach it later from the ticket view.
+                </span>
+              </>
+            )}
+          </div>
+        )}
         <div className="mt-2 flex flex-col sm:flex-row gap-2 w-full max-w-xs">
           <Button asChild className="flex-1">
             <a href={`/support/tickets/${created.id}`}>View your ticket</a>
@@ -305,6 +398,69 @@ export default function SupportTicketForm({
             ))}
           </SelectContent>
         </Select>
+      </div>
+
+      {/* Redacted diagnostics (optional, explicit opt-in) */}
+      <div className="rounded-lg border border-border bg-muted/20 p-3 space-y-2.5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-2">
+            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+            <div>
+              <p className="text-sm font-medium text-foreground">Redacted diagnostics (optional)</p>
+              <p className="text-xs text-muted-foreground">
+                Help us debug faster by attaching a privacy-safe bundle — counts, flags and error
+                categories only. Never lead or message contents, emails or credentials.
+              </p>
+            </div>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={loadDiagnosticsPreview}
+            disabled={diagLoading || Boolean(diagPreview)}
+            aria-label="Preview the redacted diagnostics bundle"
+          >
+            {diagLoading ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              'Preview bundle'
+            )}
+          </Button>
+        </div>
+        {diagError && (
+          <p className="text-xs text-red-500 flex items-center gap-1.5" role="alert">
+            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+            {diagError}
+          </p>
+        )}
+        {diagPreview && (
+          <>
+            <pre
+              className="max-h-40 overflow-auto rounded-md border border-border bg-background p-2.5 text-[11px] leading-relaxed text-muted-foreground whitespace-pre-wrap break-words"
+              aria-label="Redacted diagnostics bundle preview"
+            >
+              {JSON.stringify(diagPreview.bundle, null, 2)}
+            </pre>
+            <p className="text-[11px] text-muted-foreground">{diagPreview.redactionPolicy}</p>
+            <label className="flex items-start gap-2 text-sm text-foreground cursor-pointer">
+              <input
+                type="checkbox"
+                checked={attachDiagnostics}
+                onChange={(e) => setAttachDiagnostics(e.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-[hsl(var(--primary))]"
+                aria-label="Attach the redacted diagnostics bundle to this ticket"
+              />
+              <span className="text-sm">
+                Attach the redacted diagnostics bundle to this ticket
+                <span className="block text-[11px] text-muted-foreground">
+                  Only the previewed contents above are attached. Nothing is attached without this
+                  explicit opt-in.
+                </span>
+              </span>
+            </label>
+          </>
+        )}
       </div>
 
       {/* Error */}

@@ -56,7 +56,7 @@ export async function POST(request: NextRequest) {
       let orgId: string | undefined;
       if (rawOrgId) {
         const membership = await db.orgMember.findFirst({
-          where: { orgId: rawOrgId, userId: user.id },
+          where: { orgId: rawOrgId, userId: user.id, status: 'active' },
           select: { id: true },
         });
         if (membership) {

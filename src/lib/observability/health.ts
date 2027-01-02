@@ -19,6 +19,7 @@
 import { db } from '@/lib/db';
 import { isEmailServiceConfigured } from '@/lib/email';
 import logger from '@/lib/logger';
+import { getHeapStatistics } from 'node:v8';
 import { accessSync, statSync, constants } from 'fs';
 import { join, dirname } from 'path';
 
@@ -149,35 +150,32 @@ export async function checkRedis(): Promise<ComponentHealth> {
 }
 
 /**
- * Check memory health based on heap usage ratio.
- * - < 85%: healthy
- * - 85% - 95%: degraded
- * - > 95%: unhealthy
+ * Check memory health against the V8 heap limit and an RSS ceiling.
+ * - < 80% heap limit and < 85% RSS ceiling: healthy
+ * - 80–90% heap limit or 85–100% RSS ceiling: degraded
+ * - > 90% heap limit or > 100% RSS ceiling: unhealthy
  */
 export function checkMemory(): ComponentHealth {
   const mem = process.memoryUsage();
+  const heapLimitBytes = getHeapStatistics().heap_size_limit;
   const heapUsedMB = mem.heapUsed / (1024 * 1024);
-  const heapTotalMB = mem.heapTotal / (1024 * 1024);
+  const heapLimitMB = heapLimitBytes / (1024 * 1024);
   const rssMB = mem.rss / (1024 * 1024);
-  const heapUsageRatio = mem.heapUsed / mem.heapTotal;
+  const heapRatio = heapLimitBytes > 0 ? mem.heapUsed / heapLimitBytes : 0;
+  const configuredRssLimit = Number.parseInt(process.env.HEALTH_MAX_RSS_MB || '4096', 10);
+  const rssLimitMB = Number.isFinite(configuredRssLimit) && configuredRssLimit > 0 ? configuredRssLimit : 4096;
 
-  let status: ComponentStatus = 'healthy';
-  let details: string;
-
-  if (heapUsageRatio > 0.95) {
-    status = 'unhealthy';
-    details = `Heap usage critical: ${(heapUsageRatio * 100).toFixed(1)}% (${heapUsedMB.toFixed(0)}MB / ${heapTotalMB.toFixed(0)}MB)`;
-  } else if (heapUsageRatio > 0.85) {
-    status = 'degraded';
-    details = `Heap usage elevated: ${(heapUsageRatio * 100).toFixed(1)}% (${heapUsedMB.toFixed(0)}MB / ${heapTotalMB.toFixed(0)}MB)`;
-  } else {
-    details = `Heap usage normal: ${(heapUsageRatio * 100).toFixed(1)}% (${heapUsedMB.toFixed(0)}MB / ${heapTotalMB.toFixed(0)}MB)`;
-  }
+  const status: ComponentStatus = heapRatio > 0.90 || rssMB > rssLimitMB
+    ? 'unhealthy'
+    : heapRatio > 0.80 || rssMB > rssLimitMB * 0.85
+      ? 'degraded'
+      : 'healthy';
 
   return {
     status,
-    details,
-    latencyMs: Math.round(rssMB * 100) / 100,
+    details: 'Heap ' + heapUsedMB.toFixed(0) + 'MB / ' + heapLimitMB.toFixed(0) +
+      'MB V8 limit (' + (heapRatio * 100).toFixed(1) + '%); RSS ' +
+      rssMB.toFixed(0) + 'MB / ' + rssLimitMB.toFixed(0) + 'MB limit',
   };
 }
 

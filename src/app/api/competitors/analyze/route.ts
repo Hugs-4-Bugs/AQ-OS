@@ -76,11 +76,11 @@ export async function POST(request: NextRequest) {
           techStack: analysis.techStack ? JSON.stringify(analysis.techStack) : null,
           strengths: analysis.strengths ? JSON.stringify(analysis.strengths) : null,
           weaknesses: analysis.weaknesses ? JSON.stringify(analysis.weaknesses) : null,
-          estimatedTraffic: analysis.estimatedTrafficTier,
           rawData: JSON.stringify({
             opportunityScore: analysis.opportunityScore,
             threatLevel: analysis.threatLevel,
             analysisType: type,
+            estimatedTrafficTier: analysis.estimatedTrafficTier,
           }),
         },
       });

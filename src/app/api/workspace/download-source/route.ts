@@ -125,7 +125,7 @@ export async function GET(_request: NextRequest) {
     },
   });
 
-  return new Response(stream, {
+  return new NextResponse(stream, {
     status: 200,
     headers: {
       'Content-Type': 'application/gzip',

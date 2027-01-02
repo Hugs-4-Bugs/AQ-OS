@@ -12,9 +12,17 @@ const LOG_PREFIX = '[Encryption]';
 
 // AES-256-GCM requires a 32-byte (256-bit) key
 // ENCRYPTION_KEY should be a 64-character hex string (32 bytes)
-const FALLBACK_KEY = 'acquisitionos-dev-encryption-key-32b!'; // 32 chars for dev
+const FALLBACK_KEY = 'acquisitionos-dev-key-32-bytes!!'; // Exactly 32 UTF-8 bytes; development/test only
+
+export function assertEncryptionKeyConfigured(): void {
+  const keyEnv = process.env.ENCRYPTION_KEY;
+  if (process.env.NODE_ENV === 'production' && (!keyEnv || keyEnv.trim().length === 0)) {
+    throw new Error('ENCRYPTION_KEY must be configured before the application starts in production');
+  }
+}
 
 function getEncryptionKey(): Buffer {
+  assertEncryptionKeyConfigured();
   const keyEnv = process.env.ENCRYPTION_KEY;
   if (keyEnv) {
     // If it's a hex string, decode it
@@ -29,9 +37,15 @@ function getEncryptionKey(): Buffer {
     return crypto.createHash('sha256').update(keyEnv).digest();
   }
 
-  // Dev fallback
-  console.warn(`${LOG_PREFIX} WARNING: Using fallback encryption key. Set ENCRYPTION_KEY env var for production.`);
-  return Buffer.from(FALLBACK_KEY, 'utf-8');
+  // Predictable fallback is strictly limited to non-production environments.
+  const fallbackKey = Buffer.from(FALLBACK_KEY, 'utf-8');
+  if (fallbackKey.byteLength !== 32) {
+    throw new Error('Development encryption fallback must be exactly 32 bytes');
+  }
+  if (process.env.NODE_ENV !== 'test') {
+    console.warn(`${LOG_PREFIX} WARNING: Using development-only fallback encryption key.`);
+  }
+  return fallbackKey;
 }
 
 // Lazy-initialize the key so it's only computed once

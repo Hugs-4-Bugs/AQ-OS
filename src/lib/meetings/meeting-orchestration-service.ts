@@ -10,6 +10,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
+import { resolveLeadForExecution } from '@/lib/lead-resolution';
 import { findAvailableSlots, type AvailableSlot } from './calendar-intelligence';
 import {
   getUserAutonomyMode,
@@ -120,10 +121,10 @@ export interface ReplyAnalysis {
   meetingRecommended: boolean;
   intent: string;
   sentiment: string;
-  confidence: number;
-  urgency: string;
+  confidence?: number;
+  urgency?: string;
   suggestedReply?: string;
-  buyingSignals?: Record<string, boolean>;
+  buyingSignals?: ClassifyReplyResult['buyingSignals'];
   fromEmail?: string;
   emailContent?: string;
   classification?: ClassifyReplyResult;
@@ -183,11 +184,20 @@ export async function orchestrateMeetingFromReply(
       };
     }
 
+    // Reply-driven meeting orchestration is an execution path, not a shared-lead
+    // viewing path. Resolve the lead against the authenticated owner before
+    // reading lead details, checking calendar slots, or creating a meeting.
+    const leadResolution = await resolveLeadForExecution(userId, leadId);
+    if (!leadResolution.ok) {
+      throw new Error(leadResolution.userMessage);
+    }
+    const lead = leadResolution.lead;
+
     context.status = 'in_progress';
     context.intentResult = {
       hasMeetingIntent: true,
       intentType: replyAnalysis.intent === 'meeting_request' ? 'meeting_request' : 'schedule_call',
-      confidence: replyAnalysis.confidence,
+      confidence: replyAnalysis.confidence ?? 0.5,
       originalText: replyAnalysis.emailContent,
       leadId,
       sourceType: 'email',
@@ -231,14 +241,9 @@ export async function orchestrateMeetingFromReply(
 
     context.slotRecommendations = slotRecommendations;
 
-    // Get lead info for the proposal
-    const lead = await db.lead.findUnique({
-      where: { id: leadId },
-      select: { businessName: true, ownerName: true, email: true },
-    });
-
-    const leadName = lead?.businessName || lead?.ownerName || 'Unknown Lead';
-    const leadEmail = lead?.email || replyAnalysis.fromEmail || undefined;
+    // Use the already owner-resolved lead for the meeting proposal.
+    const leadName = lead.businessName || lead.ownerName || 'Unknown Lead';
+    const leadEmail = lead.email || replyAnalysis.fromEmail || undefined;
 
     // Build the meeting proposal
     const proposal: MeetingProposal = {
@@ -718,8 +723,7 @@ export async function processLeadReply(
     confidence: meetingRecommended ? 0.85 : 0.3,
     urgency: meetingRecommended ? 'high' : 'low',
     emailContent: replyText,
-    sourceType,
-    sourceId,
+    
   });
 }
 
@@ -757,7 +761,7 @@ export async function processMeetingIntent(
       sentiment: 'positive',
       confidence: intent.confidence,
       urgency: 'high',
-      originalText: intent.originalText,
+      emailContent: intent.originalText,
     }
   );
 }

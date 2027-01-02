@@ -220,9 +220,9 @@ describe('schedule persistence', () => {
 
   it('delegates computeNextRun for legacy strings EXACTLY as before (compat)', () => {
     const from = at('2026-10-14T00:00:00.000Z');
-    expect(computeNextRun('daily', from).toISOString()).toBe('2026-10-15T00:00:00.000Z');
-    expect(computeNextRun('hourly', from).toISOString()).toBe('2026-10-14T01:00:00.000Z');
-    expect(computeNextRun('weekly', from).toISOString()).toBe('2026-10-21T00:00:00.000Z');
+    expect(computeNextRun('daily', from)!.toISOString()).toBe('2026-10-15T00:00:00.000Z');
+    expect(computeNextRun('hourly', from)!.toISOString()).toBe('2026-10-14T01:00:00.000Z');
+    expect(computeNextRun('weekly', from)!.toISOString()).toBe('2026-10-21T00:00:00.000Z');
     expect(computeNextRun('bogus')).toBeNull();
     expect(computeNextRun('')).toBeNull();
   });
@@ -230,7 +230,7 @@ describe('schedule persistence', () => {
   it('routes canonical JSON strings through the timezone-aware engine', () => {
     const from = at('2026-10-14T00:00:00.000Z');
     const json = serializeSchedule({ every: 2, unit: 'HOURS', timezone: 'UTC', startAt: null, anchorDate: null, enabled: true });
-    expect(computeNextRun(json, from).toISOString()).toBe('2026-10-14T02:00:00.000Z');
+    expect(computeNextRun(json, from)!.toISOString()).toBe('2026-10-14T02:00:00.000Z');
   });
 });
 

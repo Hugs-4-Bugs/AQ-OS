@@ -74,11 +74,11 @@ const STATUS_CONFIG: Record<DocStatus, { color: string; bg: string; border: stri
   'Archived': { color: 'text-muted-foreground', bg: 'bg-muted/50', border: 'border-border/50' },
 };
 
-const TYPE_CONFIG: Record<DocType, { icon: React.ElementType; color: string; bg: string; label: string }> = {
-  pdf: { icon: FileType2, color: 'text-red-500', bg: 'bg-red-500/10', label: 'PDF' },
-  xlsx: { icon: FileSpreadsheet, color: 'text-emerald-500', bg: 'bg-emerald-500/10', label: 'XLSX' },
-  pptx: { icon: Presentation, color: 'text-orange-500', bg: 'bg-orange-500/10', label: 'PPTX' },
-  docx: { icon: FileText, color: 'text-blue-500', bg: 'bg-blue-500/10', label: 'DOCX' },
+const TYPE_CONFIG: Record<DocType, { icon: React.ElementType; color: string; bg: string; border: string; label: string }> = {
+  pdf: { icon: FileType2, color: 'text-red-500', bg: 'bg-red-500/10', border: 'border-red-500/30', label: 'PDF' },
+  xlsx: { icon: FileSpreadsheet, color: 'text-emerald-500', bg: 'bg-emerald-500/10', border: 'border-emerald-500/30', label: 'XLSX' },
+  pptx: { icon: Presentation, color: 'text-orange-500', bg: 'bg-orange-500/10', border: 'border-orange-500/30', label: 'PPTX' },
+  docx: { icon: FileText, color: 'text-blue-500', bg: 'bg-blue-500/10', border: 'border-blue-500/30', label: 'DOCX' },
 };
 
 const ROLE_CONFIG: Record<CollaboratorRole, { color: string; bg: string; border: string }> = {

@@ -33,8 +33,10 @@ registerTool({
     const execution = await db.workflowExecution.findFirst({
       where: { id: input.executionId, userId: ctx.userId },
       select: {
-        id: true, status: true, startedAt: true, finishedAt: true,
-        leadId: true, autopilotRunId: true, creditsUsed: true,
+        id: true, status: true, startedAt: true, completedAt: true,
+        workflowId: true, currentStep: true, totalSteps: true,
+        error: true, retryCount: true, maxRetries: true, timeoutMs: true,
+        createdAt: true, durationMs: true, deadLettered: true, deadLetterReason: true,
       },
     });
     if (!execution) {

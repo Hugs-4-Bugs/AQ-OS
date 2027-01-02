@@ -4,6 +4,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
+import { getActiveWorkspaceIdForUser } from '@/lib/workspace-context';
 import { getDashboardMetrics } from '@/lib/analytics-engine';
 
 // ═══════════════════════════════════════════════════════════════════
@@ -118,11 +119,8 @@ export async function createReport(
     throw new Error('Invalid cron expression');
   }
 
-  // Get user's orgId for org-scoped reports
-  const user = await db.user.findUnique({
-    where: { id: userId },
-    select: { orgId: true },
-  });
+  // Workspace-scoped reports require current active membership.
+  const orgId = await getActiveWorkspaceIdForUser(userId);
 
   const report = await db.report.create({
     data: {
@@ -136,7 +134,7 @@ export async function createReport(
       scheduleCron: data.scheduleCron || null,
       exportFormat: data.exportFormat || 'json',
       isPublic: data.isPublic || false,
-      orgId: user?.orgId || null,
+      orgId,
     },
   });
 
@@ -450,18 +448,15 @@ export async function executeReport(
   }
 
   // Get user's orgId
-  const user = report.userId
-    ? await db.user.findUnique({
-        where: { id: report.userId },
-        select: { orgId: true },
-      })
+  const orgId = report.userId
+    ? await getActiveWorkspaceIdForUser(report.userId)
     : null;
 
   // Fetch dashboard metrics using the analytics engine
   const dashboard = (report.dashboard || 'executive') as ReportDashboard;
   const metrics = await getDashboardMetrics(
     report.userId ?? '',
-    user?.orgId || undefined,
+    orgId || undefined,
     dashboard,
     dateRange
   );
@@ -482,10 +477,13 @@ export async function executeReport(
     data: updateData,
   });
 
-  // Audit log
-  await db.auditLog.create({
+  // Audit log rows require an authenticated user owner. System-owned reports
+  // still execute, but cannot be attributed to a user.
+  const auditUserId = report.userId;
+  if (auditUserId) {
+    await db.auditLog.create({
     data: {
-      userId: report.userId ?? undefined,
+      userId: auditUserId,
       action: 'report_executed',
       details: JSON.stringify({
         reportId,
@@ -499,7 +497,8 @@ export async function executeReport(
       resource: 'report',
       resourceId: reportId,
     },
-  }).catch(() => {});
+    }).catch(() => {});
+  }
 
   return {
     reportId,

@@ -11,7 +11,8 @@ export async function GET(request: NextRequest) {
 
       // Get user's org
       const orgMember = await db.orgMember.findFirst({
-        where: { userId: user.id },
+        where: { userId: user.id, status: 'active' },
+        select: { orgId: true },
       });
 
       if (!orgMember) {
@@ -21,7 +22,7 @@ export async function GET(request: NextRequest) {
 
       // Get all org members
       const orgMembers = await db.orgMember.findMany({
-        where: { orgId: orgMember.orgId },
+        where: { orgId: orgMember.orgId, status: 'active' },
         include: {
           user: {
             select: { id: true, name: true, email: true },
@@ -36,6 +37,7 @@ export async function GET(request: NextRequest) {
         by: ['userId'],
         where: {
           userId: { in: memberIds },
+          orgId: orgMember.orgId,
           isActive: true,
           stage: { in: ['contacted', 'qualified', 'proposal', 'negotiation'] },
         },
@@ -83,7 +85,7 @@ export async function GET(request: NextRequest) {
 
       // Get task categories from outreach sequences
       const sequences = await db.outreachSequence.findMany({
-        where: { userId: { in: memberIds } },
+        where: { userId: { in: memberIds }, orgId: orgMember.orgId },
         select: { channel: true, status: true },
       });
 

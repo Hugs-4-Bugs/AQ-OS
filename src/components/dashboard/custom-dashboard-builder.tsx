@@ -121,13 +121,9 @@ export default function CustomDashboardBuilder() {
   const [selectedSize, setSelectedSize] = useState<WidgetSize>('small');
   const [activeTemplate, setActiveTemplate] = useState<string | null>(null);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'info' } | null>(null);
-  const [mounted, setMounted] = useState(false);
+  const mounted = true;
   const [previewMode, setPreviewMode] = useState(false);
   const [dashboards, setDashboards] = useState<string[]>(['My Dashboard', 'Team Sales View']);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   const showToast = useCallback((message: string, type: 'success' | 'info' = 'success') => {
     setToast({ message, type });

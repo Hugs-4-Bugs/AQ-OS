@@ -260,7 +260,7 @@ function normalizeStartAt(raw: unknown): string | null | { error: string } {
  */
 export function parseScheduleInput(
   raw: unknown
-): { ok: true; config: ScheduleConfig } | { ok: false; error: string } {
+): { ok: true; config: ScheduleConfig; error?: never } | { ok: false; error: string; config?: never } {
   // ── Legacy whitelist string → canonical config (UTC, interval mode) ──
   if (typeof raw === 'string') {
     if (isAutopilotSchedule(raw)) {

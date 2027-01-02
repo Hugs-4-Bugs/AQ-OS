@@ -104,8 +104,9 @@ describe('[Part 1] Worker lease — atomic claim', () => {
     expect(claimA.claimed || claimB.claimed).toBe(true);
     expect(claimA.claimed && claimB.claimed).toBe(false); // not both
     const winner = claimA.claimed ? claimA : claimB;
+    const winningWorker = claimA.claimed ? workerA : workerB;
     const loser = claimA.claimed ? claimB : claimA;
-    expect(winner.leaseOwner).toBe(winner.workerId ?? workerA.workerId);
+    expect(winner.leaseOwner).toBe(winningWorker.workerId);
     expect(loser.claimed).toBe(false);
     expect(loser.conflictReason).toBe('lease_held');
   });

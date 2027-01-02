@@ -18,6 +18,10 @@ export function daysFromNow(days: number): Date {
   return d;
 }
 
+export function daysAgo(days: number): Date {
+  return daysFromNow(-days);
+}
+
 export function createMockPrisma() {
   return {
     user: {

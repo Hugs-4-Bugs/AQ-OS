@@ -68,6 +68,7 @@ import {
   type Lead,
   type LeadStage,
 } from '@/lib/types';
+import { groupLeadsByBoardColumn, derivedBoardColumns } from '@/lib/pipeline-board-grouping';
 import { toast } from 'sonner';
 
 // ─── Revenue Value Mapping ───────────────────────────────
@@ -105,6 +106,14 @@ const STAGE_HEADER_COLORS: Record<string, string> = {
   lost: 'bg-red-500',
 };
 
+// NEW-01 / EXP-01: the canonical→column mapping and the derived-column
+// display-safety rule live in src/lib/pipeline-board-grouping.ts
+// (unit-tested there). Unambiguous synonyms fold onto existing columns;
+// every other stage value (meeting stages, `interested`, legacy values)
+// renders as a DERIVED column so no lead disappears from the board
+// (owner requirement NEW-01 §2.1). Whether the board gains a dedicated
+// persistent meeting column remains a separate owner product decision.
+
 // ─── Helper Functions ────────────────────────────────────
 function getDaysInStage(lead: Lead): number {
   const updated = new Date(lead.updatedAt);
@@ -131,7 +140,7 @@ function PipelineSummaryStats({ leads }: { leads: Lead[] }) {
     { icon: Users, label: 'Total Leads', value: totalLeads, color: 'text-emerald-500', bg: 'bg-emerald-500/10' },
     { icon: BarChart3, label: 'Avg Score', value: `${avgConversion}%`, color: 'text-sky-500', bg: 'bg-sky-500/10' },
     { icon: DollarSign, label: 'Pipeline Value', value: `$${pipelineValue.toLocaleString()}`, color: 'text-amber-500', bg: 'bg-amber-500/10' },
-    { icon: Clock, label: 'Won', value: leads.filter(l => l.stage === 'won').length, color: 'text-violet-500', bg: 'bg-violet-500/10' },
+    { icon: Clock, label: 'Won', value: leads.filter(l => l.stage === 'won' || l.stage === 'closed_won').length, color: 'text-violet-500', bg: 'bg-violet-500/10' },
   ];
 
   return (
@@ -272,7 +281,7 @@ function StageColumn({
   leads,
   onCardClick,
 }: {
-  stage: LeadStage;
+  stage: string;
   leads: Lead[];
   onCardClick: (lead: Lead) => void;
 }) {
@@ -288,8 +297,8 @@ function StageColumn({
       {/* Column Header */}
       <div className="sticky top-0 bg-background/80 backdrop-blur-sm py-2 z-10 rounded-lg">
         <div className="flex items-center gap-2">
-          <div className={cn('h-3 w-3 rounded-full shrink-0', STAGE_HEADER_COLORS[stage])} />
-          <h3 className="text-sm font-semibold">{STAGE_LABELS[stage]}</h3>
+          <div className={cn('h-3 w-3 rounded-full shrink-0', STAGE_HEADER_COLORS[stage] ?? STAGE_COLORS[stage as LeadStage] ?? 'bg-slate-400')} />
+          <h3 className="text-sm font-semibold">{STAGE_LABELS[stage as LeadStage] ?? stage}</h3>
           <Badge className="text-[11px] px-2 py-0.5 ml-auto border-0 bg-primary/10 text-primary font-bold">
             {leads.length}
           </Badge>
@@ -352,13 +361,13 @@ function StageColumn({
 }
 
 // ─── Empty Column State ──────────────────────────────────
-function EmptyColumnState({ stage }: { stage: LeadStage }) {
+function EmptyColumnState({ stage }: { stage: string }) {
   const { setActiveTab } = useAppStore();
   return (
     <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }}>
       <div className="border border-dashed rounded-lg p-4 text-center space-y-2 group hover:border-primary/20 transition-colors">
         <Inbox className="h-5 w-5 text-muted-foreground/30 mx-auto" />
-        <p className="text-xs text-muted-foreground">No leads in {STAGE_LABELS[stage]}</p>
+        <p className="text-xs text-muted-foreground">No leads in {STAGE_LABELS[stage as LeadStage] ?? stage}</p>
         <Button
           variant="ghost"
           size="sm"
@@ -409,7 +418,7 @@ function DragOverlayCard({ lead }: { lead: Lead }) {
         </div>
         <div className="flex items-center justify-between">
           <span className="text-xs font-mono text-primary">{lead.conversionScore}%</span>
-          <Badge variant="outline" className="text-[9px]">{STAGE_LABELS[lead.stage]}</Badge>
+          <Badge variant="outline" className="text-[9px]">{STAGE_LABELS[lead.stage as LeadStage] ?? lead.stage}</Badge>
         </div>
       </CardContent>
     </Card>
@@ -429,20 +438,28 @@ export default function PipelineTab() {
   const leads = leadsResult?.leads ?? [];
 
   // Group leads by stage (declared before use)
+  //
+  // NEW-01 / EXP-01: canonical values fold onto the existing board
+  // columns through the unambiguous aliases (see
+  // src/lib/pipeline-board-grouping.ts); every other value becomes a
+  // derived column below so nothing disappears. STAGE_ORDER (which base
+  // columns the board shows) is unchanged — an owner product decision.
   const leadsByStage = React.useMemo(() => {
-    const grouped: Record<string, Lead[]> = {};
-    for (const stage of STAGE_ORDER) {
-      grouped[stage] = [];
-    }
-    for (const lead of leads) {
-      if (!grouped[lead.stage]) grouped[lead.stage] = [];
-      grouped[lead.stage].push(lead);
-    }
+    const grouped = groupLeadsByBoardColumn(leads, STAGE_ORDER);
     for (const stage of Object.keys(grouped)) {
       grouped[stage].sort((a, b) => b.conversionScore - a.conversionScore);
     }
     return grouped;
   }, [leads]);
+
+  // Display-safety (NEW-01 §2.1): stage values without a base column
+  // (meeting stages, `interested`, any legacy value still persisted by
+  // pre-canonical writers) render as derived columns so no lead
+  // disappears from the board because of the column mapping.
+  const derivedColumns = React.useMemo(
+    () => derivedBoardColumns(leadsByStage, STAGE_ORDER),
+    [leadsByStage]
+  );
 
   // Move stage mutation using the dedicated endpoint
   const moveStageMutation = useMutation({
@@ -460,7 +477,7 @@ export default function PipelineTab() {
     },
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: ['leads'] });
-      toast.success(`Moved to ${STAGE_LABELS[variables.stage as LeadStage]}`);
+      toast.success(`Moved to ${STAGE_LABELS[variables.stage as LeadStage] ?? variables.stage}`);
     },
     onError: (error: Error) => {
       toast.error('Failed to move lead', { description: error.message });
@@ -488,8 +505,8 @@ export default function PipelineTab() {
 
     let targetStage: string | null = null;
 
-    // Check if overId is a stage name
-    if (STAGE_ORDER.includes(overId as LeadStage)) {
+    // Check if overId is a stage name (base column or derived column)
+    if (STAGE_ORDER.includes(overId as LeadStage) || derivedColumns.includes(overId)) {
       targetStage = overId;
     } else {
       // Find the stage of the lead we dropped on
@@ -507,7 +524,7 @@ export default function PipelineTab() {
         moveStageMutation.mutate({ leadId, stage: targetStage });
       }
     }
-  }, [leads, leadsByStage, moveStageMutation]);
+  }, [leads, leadsByStage, derivedColumns, moveStageMutation]);
 
   const handleCardClick = useCallback((lead: Lead) => {
     setSelectedLeadId(lead.id);
@@ -569,7 +586,7 @@ export default function PipelineTab() {
           onDragEnd={handleDragEnd}
         >
           <div className="flex items-start gap-3 overflow-x-auto pb-4 pr-1 sm:pr-2 [-webkit-overflow-scrolling:touch] custom-scrollbar">
-            {STAGE_ORDER.map((stage) => (
+            {[...STAGE_ORDER, ...derivedColumns].map((stage) => (
               <StageColumn
                 key={stage}
                 stage={stage}

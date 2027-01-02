@@ -169,17 +169,18 @@ function EngagementDonut({ categories }: { categories: EngagementCategory[] }) {
   const radius = 36;
   const circumference = 2 * Math.PI * radius;
 
-  let cumulative = 0;
+  const segments = categories.map((cat, index) => ({
+    cat,
+    rotation: (categories.slice(0, index).reduce((sum, item) => sum + item.value, 0) / total) * 360 - 90,
+  }));
 
   return (
     <div className="flex items-center gap-4">
       <svg width="96" height="96" viewBox="0 0 96 96" className="shrink-0">
-        {categories.map((cat, i) => {
-          const pct = cat.value / total;
+        {segments.map(({ cat, rotation }, i) => {
+          const pct = total > 0 ? cat.value / total : 0;
           const dash = pct * circumference;
           const gap = circumference - dash;
-          const rotation = (cumulative / total) * 360 - 90;
-          cumulative += cat.value;
           return (
             <circle
               key={cat.label}
@@ -266,18 +267,13 @@ function ActivityHeatmap({ data }: { data: number[][] }) {
 /* ===== Main Component ===== */
 export default function EngagementScoreCenter() {
   const [period, setPeriod] = useState<Period>('7d');
-  const [mounted, setMounted] = useState(false);
+  const mounted = true;
   const [expandedRec, setExpandedRec] = useState<string | null>(null);
   const [data, setData] = useState<EngagementData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  useEffect(() => {
-    setLoading(true);
     fetch(`/api/dashboard/engagement-scores?period=${period}`)
       .then((r) => {
         if (!r.ok) throw new Error('Failed to load');

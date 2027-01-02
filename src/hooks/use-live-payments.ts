@@ -231,7 +231,7 @@ export function useLivePayments(options: UseLivePaymentsOptions = {}): UseLivePa
     return unsub
   }, [handlePaymentEvent])
 
-  return {}
+  return
 }
 
 export type {

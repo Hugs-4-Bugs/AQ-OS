@@ -11,6 +11,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
+import { assertMeetingLinkedResourcesAccessible } from '@/lib/meeting-orchestration-service';
 import { moveLeadToStage } from '@/lib/pipeline-service';
 import { sendNotification } from '@/lib/notification-engine';
 
@@ -47,10 +48,17 @@ export const MEETING_STAGE_TRANSITIONS: Record<string, Record<string, string>> =
     contacted: 'meeting_scheduled',
     replied: 'meeting_scheduled',
   },
-  // When a meeting is completed → move lead to negotiation stage
+  // When a meeting is completed → persist the canonical meeting_completed
+  // stage (NEW-01 unification: the root orchestration path — POST
+  // /api/meetings/[id]/complete and the 12-stage E2E — already persists
+  // meeting_completed; this map previously jumped straight to negotiation,
+  // so the SAME business event produced two different lead stages
+  // depending on which route completed the meeting. Completion now
+  // consistently records meeting_completed; the lead advances to
+  // negotiation afterwards via the proposal/deal/user-driven moves.)
   completed: {
-    meeting_scheduled: 'negotiation',
-    interested: 'negotiation',
+    meeting_scheduled: 'meeting_completed',
+    interested: 'meeting_completed',
   },
   // When a meeting is cancelled → revert to previous stage
   cancelled: {
@@ -95,6 +103,12 @@ export async function syncMeetingToLead(meetingId: string): Promise<CRMSyncResul
         auditLogged: false,
         errors: ['Meeting not found'],
       };
+    }
+
+    if (meeting.leadId) {
+      await assertMeetingLinkedResourcesAccessible(meeting.userId, {
+        leadId: meeting.leadId,
+      });
     }
 
     if (!meeting.leadId || !meeting.lead) {
@@ -254,6 +268,13 @@ export async function syncMeetingToDeal(meetingId: string): Promise<CRMSyncResul
       };
     }
 
+    if (meeting.dealId) {
+      await assertMeetingLinkedResourcesAccessible(meeting.userId, {
+        leadId: meeting.leadId,
+        dealId: meeting.dealId,
+      });
+    }
+
     if (!meeting.dealId || !meeting.deal) {
       return {
         success: true,
@@ -385,6 +406,13 @@ export async function onMeetingCompleted(meetingId: string): Promise<CRMSyncResu
         auditLogged: false,
         errors: ['Meeting not found'],
       };
+    }
+
+    if (meeting.leadId || meeting.dealId) {
+      await assertMeetingLinkedResourcesAccessible(meeting.userId, {
+        leadId: meeting.leadId,
+        dealId: meeting.dealId,
+      });
     }
 
     // Update meeting status to completed
@@ -552,6 +580,13 @@ export async function onMeetingCancelled(meetingId: string, reason?: string): Pr
         auditLogged: false,
         errors: ['Meeting not found'],
       };
+    }
+
+    if (meeting.leadId || meeting.dealId) {
+      await assertMeetingLinkedResourcesAccessible(meeting.userId, {
+        leadId: meeting.leadId,
+        dealId: meeting.dealId,
+      });
     }
 
     // Update meeting status to cancelled

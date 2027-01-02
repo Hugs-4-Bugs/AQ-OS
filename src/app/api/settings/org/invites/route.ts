@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAuthUser } from '@/lib/auth';
+import { getAuthUser, getClientIp, getUserAgent } from '@/lib/auth';
 import { db } from '@/lib/db';
-import { createInvitation, listOrgInvitations, sendInviteEmail, type InviteRole } from '@/lib/invite-lifecycle-service';
+import { createInvitation, listOrgInvitations, sendInviteEmail, InvitationError, type InviteRole } from '@/lib/invite-lifecycle-service';
 
 // ═══════════════════════════════════════════════════════════════════
 // GET /api/settings/org/invites — List all org invitations
@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
     // SECURITY HARDENING: listing invitations is an admin function.
     // Require owner/admin membership (mirrors POST + settings/team/invite).
     const membership = await db.orgMember.findFirst({
-      where: { orgId: authUser.orgId, userId: authUser.id },
+      where: { orgId: authUser.orgId, userId: authUser.id, status: 'active' },
     });
     if (!membership || !['owner', 'admin'].includes(membership.role)) {
       return NextResponse.json(
@@ -33,7 +33,9 @@ export async function GET(request: NextRequest) {
 
     const invitations = await listOrgInvitations(authUser.orgId);
 
-    return NextResponse.json({ invitations });
+    // SECURITY (W1-D): the stored token (hash for new rows, raw for
+    // legacy rows) is a bearer credential and never leaves the server.
+    return NextResponse.json({ invitations: invitations.map(({ token: _token, ...safe }) => safe) });
   } catch (error) {
     console.error('List org invitations error:', error);
     return NextResponse.json(
@@ -59,7 +61,7 @@ export async function POST(request: NextRequest) {
     // org admin. Enforce owner/admin membership (same as the parallel
     // route at /api/settings/team/invite).
     const membership = await db.orgMember.findFirst({
-      where: { orgId: authUser.orgId, userId: authUser.id },
+      where: { orgId: authUser.orgId, userId: authUser.id, status: 'active' },
     });
     if (!membership) {
       return NextResponse.json(
@@ -93,7 +95,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Validate role
+    // Validate role — 'owner' can never be granted via an invitation.
     const validRoles: InviteRole[] = ['admin', 'member', 'viewer'];
     if (!role || !validRoles.includes(role)) {
       return NextResponse.json(
@@ -102,25 +104,50 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Create invitation
+    // Create invitation (W1-D: hashed-token storage, seat reservation,
+    // duplicate protection, invite_created audit event).
     const invitation = await createInvitation({
       orgId: authUser.orgId,
       email,
       role,
       invitedBy: authUser.id,
+      ipAddress: getClientIp(request),
+      userAgent: getUserAgent(request),
     });
 
-    // Send invite email
-    try {
-      await sendInviteEmail(invitation.id);
-    } catch (emailError) {
-      console.warn('Failed to send invite email:', emailError);
-      // Continue even if email fails — invitation is still created
-    }
-
-    return NextResponse.json({ invitation }, { status: 201 });
+    // Deliver the invitation email. The invitation token is stored as a
+    // SHA-256 hash, so a token-less send rotates the credential and
+    // delivers the fresh magic link via the email provider.
+    const delivery = await sendInviteEmail(invitation.id);
+    // `delivery.delivery` reports the provider outcome when the service
+    // attempted real delivery; `delivery.sent` marks the handoff.
+    const emailSent = delivery.delivery ? delivery.delivery.sent : delivery.sent;
+    return NextResponse.json({
+      // Safe projection (toSafeWorkspaceInvitation shape) — the bearer
+      // token NEVER appears in API responses for this route.
+      invitation: {
+        id: invitation.id,
+        email: invitation.email,
+        role: invitation.role,
+        createdAt: invitation.createdAt,
+        expiresAt: invitation.expiresAt,
+      },
+      emailSent,
+      message: emailSent ? 'Invitation email delivered' : 'Invitation created, but email delivery failed',
+    }, { status: 201 });
   } catch (error) {
+    // Typed invitation errors carry their HTTP status (409 duplicate,
+    // 403 forbidden, 429 seat/pending limits, 400 validation …).
+    if (error instanceof InvitationError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.statusCode });
+    }
     if (error instanceof Error) {
+      if (error.message === 'WORKSPACE_ADMIN_REQUIRED') {
+        return NextResponse.json({ error: 'Only active workspace owners and admins can send invitations' }, { status: 403 });
+      }
+      if (error.message === 'WORKSPACE_SEAT_LIMIT_REACHED') {
+        return NextResponse.json({ error: 'Workspace seat limit reached', code: 'WORKSPACE_SEAT_LIMIT_REACHED' }, { status: 409 });
+      }
       if (error.message.includes('already') || error.message.includes('Invalid') || error.message.includes('Maximum') || error.message.includes('Only organization')) {
         return NextResponse.json({ error: error.message }, { status: 400 });
       }

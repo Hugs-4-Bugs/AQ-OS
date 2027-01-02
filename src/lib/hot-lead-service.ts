@@ -28,6 +28,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
+import { getActiveWorkspaceIdForUser } from '@/lib/workspace-context';
 import { sendNotification } from '@/lib/notification-engine';
 import { logAuditEvent } from '@/lib/lead-audit';
 
@@ -319,12 +320,7 @@ function calculateHeatIndex(
  * Fetch all active leads with their communications for a user.
  */
 async function fetchUserLeads(userId: string): Promise<LeadEvaluationData[]> {
-  const user = await db.user.findUnique({
-    where: { id: userId },
-    select: { orgId: true },
-  });
-
-  const orgId = user?.orgId;
+  const orgId = await getActiveWorkspaceIdForUser(userId);
 
   const where: Record<string, unknown> = {
     isActive: true,
@@ -406,12 +402,7 @@ async function getLastHeatIndex(leadId: string): Promise<number> {
  * Returns a map of leadId → heatIndex for fast lookups.
  */
 async function getAllHeatIndices(userId: string): Promise<Map<string, number>> {
-  const user = await db.user.findUnique({
-    where: { id: userId },
-    select: { orgId: true },
-  });
-
-  const orgId = user?.orgId;
+  const orgId = await getActiveWorkspaceIdForUser(userId);
 
   const where: Record<string, unknown> = {
     scoreType: 'heat_index',
@@ -786,6 +777,7 @@ export async function getLeadTemperature(leadId: string): Promise<LeadTemperatur
     const lead = await db.lead.findUnique({
       where: { id: leadId, isActive: true },
       select: {
+        id: true,
         businessName: true,
         conversionScore: true,
         replyScore: true,

@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser } from '@/lib/auth';
+import { db } from '@/lib/db';
+import { assertActiveWorkspaceAdmin } from '@/lib/workspace-access-guard';
 import { getWhiteLabelConfig, updateWhiteLabelConfig, isWhiteLabelEnabled, type WhiteLabelOverrides } from '@/lib/white-label-service';
 
 // ═══════════════════════════════════════════════════════════════════
@@ -18,6 +20,8 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'No organization found' }, { status: 404 });
     }
 
+    const membership = await db.orgMember.findFirst({ where: { orgId: authUser.orgId, userId: authUser.id, status: 'active' }, select: { id: true } });
+    if (!membership) return NextResponse.json({ error: 'Active workspace membership required' }, { status: 403 });
     const config = await getWhiteLabelConfig(authUser.orgId);
     const enabled = await isWhiteLabelEnabled(authUser.orgId);
 
@@ -46,33 +50,6 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: 'No organization found' }, { status: 404 });
     }
 
-    // Check if white-label is enabled for this org's plan
-    const enabled = await isWhiteLabelEnabled(authUser.orgId);
-    if (!enabled) {
-      return NextResponse.json(
-        {
-          error: 'White-label is only available on the Elite plan',
-          requiredPlan: 'elite',
-          currentPlan: authUser.plan,
-          upgradeUrl: '/settings?tab=subscription',
-        },
-        { status: 403 }
-      );
-    }
-
-    // Only owner/admin can update white-label
-    const { db } = await import('@/lib/db');
-    const membership = await db.orgMember.findFirst({
-      where: { orgId: authUser.orgId, userId: authUser.id },
-    });
-
-    if (!membership || !['owner', 'admin'].includes(membership.role)) {
-      return NextResponse.json(
-        { error: 'Only organization owners and admins can update white-label settings' },
-        { status: 403 }
-      );
-    }
-
     const body = await request.json();
     const updates: WhiteLabelOverrides = {};
 
@@ -88,14 +65,18 @@ export async function PUT(request: NextRequest) {
       updates.emailTemplateCustomizations = body.emailTemplateCustomizations;
     }
 
-    const config = await updateWhiteLabelConfig(authUser.orgId, updates);
+    const orgId = authUser.orgId;
+    const config = await db.$transaction(async (tx) => {
+      await assertActiveWorkspaceAdmin(tx, orgId, authUser.id);
+      return updateWhiteLabelConfig(orgId, updates, tx);
+    });
 
     return NextResponse.json({ whiteLabel: config });
   } catch (error) {
+    if (error instanceof Error && error.message === 'WORKSPACE_ADMIN_REQUIRED') return NextResponse.json({ error: 'Only active workspace owners and admins can update white-label settings' }, { status: 403 });
     if (error instanceof Error) {
-      if (error.message.includes('White-label') || error.message.includes('Invalid')) {
-        return NextResponse.json({ error: error.message }, { status: 400 });
-      }
+      if (error.message.includes('White-label')) return NextResponse.json({ error: error.message, requiredPlan: 'elite', upgradeUrl: '/settings?tab=subscription' }, { status: 403 });
+      if (error.message.includes('Invalid')) return NextResponse.json({ error: error.message }, { status: 400 });
     }
     console.error('Update white-label config error:', error);
     return NextResponse.json(

@@ -116,6 +116,32 @@
 
 ## 5. What to Do If a Secret Is Compromised
 
+### Incident record — committed session credentials removed from tracking (2026-12-31, NEW-12 remediation)
+
+**Finding (pre-existing, HIGH):** QA reproduction artifacts containing live session
+material were committed to the repository in earlier phases:
+`scripts/.repro-cookies.txt`, `scripts/.repro-cookies-elite.txt`,
+`scripts/.t-a.txt`, `scripts/.t-b.txt`, `scripts/.t-b6.txt`, `scripts/.t-e.txt`
+(session JWT cookie jars), `scripts/qa-free.cookies`, `scripts/qa-pro.cookies`
+(QA access/refresh JWTs), `scripts/phase3-token.txt` (expired JWT token) and
+`scripts/.repro-leads.json` (lead PII from a QA discovery run).
+
+**Remediation applied:** all ten artifacts were removed from git tracking
+(`git rm`); `.gitignore` now covers `scripts/.repro-cookies*`,
+`scripts/.repro-leads.json`, `scripts/.t-*.txt`, `scripts/*-token.txt` and
+`*.cookies`; the API-docs example bearer token was replaced with an explicit
+`example-do-not-use` placeholder. The reproduction scripts regenerate their
+cookie jars at runtime by authenticating against a local dev server, so no
+workflow depends on the committed files.
+
+**Required rotations (owner action — NOT claimed done):** commit history still
+contains the removed files (history is shared and must not be rewritten without
+explicit owner authorization). All sessions signed with the `JWT_SECRET` /
+`JWT_REFRESH_SECRET` in use while those cookies were valid must be treated as
+compromised: rotate both secrets and revoke outstanding sessions. The committed
+lead PII should be reviewed for deletion obligations. Rotation is verified only
+when the owner confirms it — this document records the requirement.
+
 ### Suspected compromise (e.g. secret in a git commit, a leaked log line, a third-party breach)
 1. **Rotate immediately** (use the procedure above).
 2. **Investigate** how it leaked (git history, logs, CI, a team member's machine).

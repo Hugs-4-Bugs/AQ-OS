@@ -38,6 +38,7 @@ import {
 } from 'lucide-react';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
 import { Badge } from '@/components/ui/badge';
+import { handleAiConsentError } from '@/lib/ai-consent-toast';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -366,6 +367,9 @@ export default function LeadDetailPanel({ lead, open, onClose }: LeadDetailPanel
       });
     },
     onError: (error: Error) => {
+      // Consent blocks are actionable — offer a one-click grant + retry
+      // instead of a dead-end error message.
+      if (handleAiConsentError(error, () => enrichMutation.mutate())) return;
       toast.error('Enrichment failed', { description: error.message });
     },
   });
@@ -428,8 +432,9 @@ export default function LeadDetailPanel({ lead, open, onClose }: LeadDetailPanel
   // (Hooks must run unconditionally — this sits above the early return.)
   const anchorRef = useRef<HTMLSpanElement>(null);
   const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(null);
-  useEffect(() => {
-    const region = anchorRef.current?.closest('[data-app-content-region]');
+  const setAnchorRef = useCallback((node: HTMLSpanElement | null) => {
+    anchorRef.current = node;
+    const region = node?.closest('[data-app-content-region]');
     setPortalContainer(region instanceof HTMLElement ? region : null);
   }, []);
 
@@ -444,13 +449,13 @@ export default function LeadDetailPanel({ lead, open, onClose }: LeadDetailPanel
   // branch) exactly like MetricDetailDrawer, so the portal target resolves
   // on mount and the sheet opens absolutely positioned INSIDE the app
   // shell's [data-app-content-region].
-  if (!lead) return <span ref={anchorRef} aria-hidden="true" className="hidden" />;
+  if (!lead) return <span ref={setAnchorRef} aria-hidden="true" className="hidden" />;
 
   const currentStageIndex = STAGE_ORDER.indexOf(lead.stage);
 
   return (
     <>
-      <span ref={anchorRef} aria-hidden="true" className="hidden" />
+      <span ref={setAnchorRef} aria-hidden="true" className="hidden" />
     {/* CRITICAL FIX (FIX 8): modal={false} — Radix modal dialogs apply
         `pointer-events: none` to document.body outside the dialog, which
         FROZE the entire navbar (notifications, settings, profile, theme)

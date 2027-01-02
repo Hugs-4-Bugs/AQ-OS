@@ -461,8 +461,8 @@ export async function resolveOperationalEvent(
           note: options.note || null,
           adminEmail: options.adminEmail,
         },
-        ipAddress: options.ipAddress || null,
-        userAgent: options.userAgent || null,
+        ipAddress: options.ipAddress || undefined,
+        userAgent: options.userAgent || undefined,
         severity: 'MEDIUM',
         outcome: 'success',
         securityEventType: 'event_resolved',
@@ -1017,7 +1017,7 @@ export interface WorkflowExecutionEntry {
   id: string;
   workflowId: string;
   workflowName: string;
-  userId: string;
+  userId: string | null;
   status: string;
   currentStep: number;
   totalSteps: number;

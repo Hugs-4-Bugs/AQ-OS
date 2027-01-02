@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "incremental": true,
+    "tsBuildInfoFile": "./tsconfig.scope-new12.tsbuildinfo",
+    "noEmit": true
+  },
+  "include": [],
+  "files": [
+    "src/lib/security/html-parse-guard.ts",
+    "src/lib/lead-discovery/discovery-engine.ts",
+    "src/lib/lead-discovery/website-scorer.ts",
+    "src/lib/lead-discovery/source-adapters.ts",
+    "src/lib/prospecting/website-fetch.ts",
+    "src/app/api-docs/page.tsx",
+    "tests/unit/html-parse-guard.test.ts"
+  ]
+}

@@ -3,7 +3,10 @@
 // Phase 6: Get/update org branding, apply CSS theme, validate domain
 // ═══════════════════════════════════════════════════════════════════
 
+import type { Prisma } from '@prisma/client';
 import { db } from '@/lib/db';
+
+type OrgBrandingClient = Pick<Prisma.TransactionClient, 'organization'>;
 
 // ─── Types ───────────────────────────────────────────────────────
 
@@ -55,8 +58,8 @@ const DOMAIN_REGEX = /^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA
 /**
  * Get organization branding settings
  */
-export async function getOrgBranding(orgId: string): Promise<OrgBranding> {
-  const org = await db.organization.findUnique({
+export async function getOrgBranding(orgId: string, client: OrgBrandingClient = db): Promise<OrgBranding> {
+  const org = await client.organization.findUnique({
     where: { id: orgId },
     select: { branding: true },
   });
@@ -78,7 +81,8 @@ export async function getOrgBranding(orgId: string): Promise<OrgBranding> {
  */
 export async function updateOrgBranding(
   orgId: string,
-  updates: OrgBrandingUpdate
+  updates: OrgBrandingUpdate,
+  client: OrgBrandingClient = db,
 ): Promise<OrgBranding> {
   // Validate colors
   if (updates.primaryColor && !CSS_COLOR_REGEX.test(updates.primaryColor)) {
@@ -96,14 +100,14 @@ export async function updateOrgBranding(
   }
 
   // Get current branding
-  const current = await getOrgBranding(orgId);
+  const current = await getOrgBranding(orgId, client);
   const merged: OrgBranding = {
     ...current,
     ...updates,
   };
 
   // Save to database
-  await db.organization.update({
+  await client.organization.update({
     where: { id: orgId },
     data: {
       branding: JSON.stringify(merged),

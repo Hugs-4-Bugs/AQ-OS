@@ -57,10 +57,9 @@ const prismaError = Object.assign(
 
 // The auth lib resolves JWT_SECRET at module load: JWT_SECRET env → AUTH_SECRET
 // → NEXTAUTH_SECRET → dev fallback (allowed when NODE_ENV !== 'production').
-const TEST_SECRET =
-  process.env.JWT_SECRET || process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET
-    ? (process.env.JWT_SECRET || process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET)
-    : 'acquisitionos-dev-secret-change-in-production';
+const TEST_SECRET: string =
+  process.env.JWT_SECRET ?? process.env.AUTH_SECRET ?? process.env.NEXTAUTH_SECRET ??
+  'acquisitionos-dev-secret-change-in-production';
 
 function refreshRequest(refreshToken: string): NextRequest {
   return new NextRequest('http://localhost:3000/api/auth/refresh', {
@@ -92,10 +91,14 @@ async function loadRefreshRoute() {
   return mod.POST;
 }
 
+function rejectMock(mockTarget: unknown, error: Error): void {
+  (mockTarget as { mockRejectedValue: (reason: Error) => void }).mockRejectedValue(error);
+}
+
 describe('P4: refresh converts infrastructure failure to 503 (NOT logout)', () => {
   beforeAll(() => {
     // userSession.findFirst throwing = DB unavailable at session lookup
-    (db.userSession.findFirst as ReturnType<typeof vi.fn>).mockRejectedValue(prismaError);
+    rejectMock(db.userSession.findFirst, prismaError);
   });
 
   it('returns 503 code=INFRASTRUCTURE_ERROR when the DB dies at session lookup', async () => {
@@ -126,7 +129,7 @@ describe('P4: refresh converts infrastructure failure to 503 (NOT logout)', () =
 
 describe('P11: /api/auth/me + /api/subscriptions/current on DB failure', () => {
   it('/me returns 503 (not 401) when getAuthUser hits a DB error', async () => {
-    (db.user.findUnique as ReturnType<typeof vi.fn>).mockRejectedValue(prismaError);
+    rejectMock(db.user.findUnique, prismaError);
     const { GET } = await import('@/app/api/auth/me/route');
     const req = new NextRequest('http://localhost:3000/api/auth/me', {
       headers: { cookie: 'access_token=valid-but-db-down' },

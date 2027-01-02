@@ -178,7 +178,13 @@ export async function GET(request: NextRequest) {
       // Channel counts
       const allChannelCounts = await db.conversation.groupBy({
         by: ['channel'],
-        where: { status: { not: 'archived' } },
+        // Counts are tenant data too: scope the aggregate to the same leads
+        // visible in the conversation list. An unscoped groupBy leaks other
+        // workspaces' messaging volume through the dashboard counts.
+        where: {
+          lead: conversationLeadScope,
+          status: { not: 'archived' },
+        },
         _count: true,
       });
 

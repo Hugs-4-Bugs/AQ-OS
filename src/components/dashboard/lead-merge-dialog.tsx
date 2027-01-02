@@ -314,8 +314,8 @@ export default function LeadMergeDialog({ open, onOpenChange, leadIds }: LeadMer
                     {String(leadA.businessName || 'Unknown')}
                   </span>
                 </div>
-                {leadA.ownerName && (
-                  <p className="text-xs text-muted-foreground truncate">{String(leadA.ownerName)}</p>
+                {typeof leadA.ownerName === 'string' && (
+                  <p className="text-xs text-muted-foreground truncate">{leadA.ownerName}</p>
                 )}
               </div>
               <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-4">
@@ -327,8 +327,8 @@ export default function LeadMergeDialog({ open, onOpenChange, leadIds }: LeadMer
                     {String(leadB.businessName || 'Unknown')}
                   </span>
                 </div>
-                {leadB.ownerName && (
-                  <p className="text-xs text-muted-foreground truncate">{String(leadB.ownerName)}</p>
+                {typeof leadB.ownerName === 'string' && (
+                  <p className="text-xs text-muted-foreground truncate">{leadB.ownerName}</p>
                 )}
               </div>
             </div>

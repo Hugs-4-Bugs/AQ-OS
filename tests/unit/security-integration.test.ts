@@ -442,6 +442,74 @@ describe('Audit Integrity Verification', () => {
 });
 
 // ═══════════════════════════════════════════════════════════════════
+// SECURITY EVENT ACTOR CONTRACT
+// ═══════════════════════════════════════════════════════════════════
+describe('Security event actor contract', () => {
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    await ensureTestAdminUser();
+  });
+
+  it('rejects a missing actor instead of substituting a non-existent system user', async () => {
+    await expect(recordSecurityEvent({
+      actorId: undefined,
+      securityEventType: 'test_missing_actor',
+      severity: 'HIGH',
+      action: 'test_missing_actor',
+    } as any)).rejects.toThrow('requires a non-empty persisted actorId');
+
+    const rows = await db.auditLog.findMany({
+      where: { action: 'test_missing_actor' },
+    });
+    expect(rows).toHaveLength(0);
+  });
+
+  it('rejects a blank actor ID', async () => {
+    await expect(recordSecurityEvent({
+      actorId: '   ',
+      securityEventType: 'test_blank_actor',
+      severity: 'HIGH',
+      action: 'test_blank_actor',
+    })).rejects.toThrow('requires a non-empty persisted actorId');
+
+    const rows = await db.auditLog.findMany({
+      where: { action: 'test_blank_actor' },
+    });
+    expect(rows).toHaveLength(0);
+  });
+
+  it('persists security events under the supplied real user ID', async () => {
+    await recordSecurityEvent({
+      actorId: TEST_ADMIN.id,
+      securityEventType: 'test_actor_persisted',
+      severity: 'MEDIUM',
+      action: 'test_actor_persisted',
+      outcome: 'denied',
+    });
+
+    const row = await db.auditLog.findFirst({
+      where: { action: 'test_actor_persisted' },
+    });
+    expect(row?.userId).toBe(TEST_ADMIN.id);
+    expect(row?.securityEventType).toBe('test_actor_persisted');
+  });
+
+  it('surfaces persistence failure when the actor does not exist in the database', async () => {
+    await expect(recordSecurityEvent({
+      actorId: 'missing-persisted-user-for-security-event',
+      securityEventType: 'test_missing_user_fk',
+      severity: 'HIGH',
+      action: 'test_missing_user_fk',
+    })).rejects.toThrow('Failed to persist security event');
+
+    const rows = await db.auditLog.findMany({
+      where: { action: 'test_missing_user_fk' },
+    });
+    expect(rows).toHaveLength(0);
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════
 // TEST 3 — Sensitive Action Confirmation
 // ═══════════════════════════════════════════════════════════════════
 describe('Sensitive Action Confirmation', () => {
@@ -1711,129 +1779,80 @@ describe('Genuine Promise.all concurrent writes', () => {
 });
 
 // ═══════════════════════════════════════════════════════════════════
-// BLOCKER 4: TERMINAL ANCHOR ADVERSARIAL TESTS
+// AUDIT VERIFIER — READ-ONLY AND TERMINAL DELETION LIMITATION
 // ═══════════════════════════════════════════════════════════════════
-describe('Terminal deletion/modification adversarial tests', () => {
+describe('Read-only audit integrity verification', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     await ensureTestAdminUser();
   });
 
-  it('A. Delete latest audit record → detected', async () => {
+  it('verification does not append, delete, or otherwise mutate audit rows', async () => {
     const event = await recordAuditEvent({
       actorId: TEST_ADMIN.id,
-      action: 'test_anchor_delete_latest',
+      action: 'test_verifier_read_only',
       severity: 'LOW',
     });
-    testAuditIds.push(event!.id);
+    expect(event).not.toBeNull();
 
-    // First verify to create an anchor
+    const before = await db.auditLog.findMany({
+      where: { sequence: { not: null } },
+      orderBy: { sequence: 'asc' },
+      select: { id: true, sequence: true, eventHash: true, action: true },
+    });
+
+    await verifyAuditIntegrity();
     await verifyAuditIntegrity();
 
-    // Delete the latest event
+    const after = await db.auditLog.findMany({
+      where: { sequence: { not: null } },
+      orderBy: { sequence: 'asc' },
+      select: { id: true, sequence: true, eventHash: true, action: true },
+    });
+
+    expect(after).toEqual(before);
+    testAuditIds.push(event!.id);
+  });
+
+  it('detects deletion of an interior event when it breaks the next event link', async () => {
+    const first = await recordAuditEvent({
+      actorId: TEST_ADMIN.id,
+      action: 'test_interior_delete_first',
+      severity: 'LOW',
+    });
+    const middle = await recordAuditEvent({
+      actorId: TEST_ADMIN.id,
+      action: 'test_interior_delete_middle',
+      severity: 'LOW',
+    });
+    const last = await recordAuditEvent({
+      actorId: TEST_ADMIN.id,
+      action: 'test_interior_delete_last',
+      severity: 'LOW',
+    });
+    expect(first && middle && last).toBeTruthy();
+
+    await db.auditLog.delete({ where: { id: middle!.id } });
+
+    const result = await verifyAuditIntegrity();
+    expect(result.valid).toBe(false);
+    expect(result.allViolations.some(v => v.type === 'INCORRECT_PREVIOUS_HASH')).toBe(true);
+    testAuditIds.push(first!.id, last!.id);
+  });
+
+  it('documents that deleting only the terminal event is not detectable without an external checkpoint', async () => {
+    const event = await recordAuditEvent({
+      actorId: TEST_ADMIN.id,
+      action: 'test_terminal_delete_limit',
+      severity: 'LOW',
+    });
+    expect(event).not.toBeNull();
+
     await db.auditLog.delete({ where: { id: event!.id } });
 
-    // Verify integrity — should detect the missing event
+    // A same-database hash chain has no independent record of the former tip.
+    // A valid result here is an explicit limitation, not proof of completeness.
     const result = await verifyAuditIntegrity();
-    // The chain may show BROKEN_CHAIN or INCORRECT_PREVIOUS_HASH because
-    // the deleted event broke the link to its predecessor.
-    // OR the anchor may detect that the latest sequence is lower than recorded.
-    expect(result.valid).toBe(false);
-  });
-
-  it('B. Modify latest audit record → detected', async () => {
-    const event = await recordAuditEvent({
-      actorId: TEST_ADMIN.id,
-      action: 'test_anchor_modify_latest',
-      severity: 'LOW',
-    });
-    testAuditIds.push(event!.id);
-
-    // Tamper with the action field
-    await db.auditLog.update({
-      where: { id: event!.id },
-      data: { action: 'tampered_action' },
-    });
-
-    const result = await verifyAuditIntegrity();
-    expect(result.valid).toBe(false);
-    expect(result.firstViolation!.type).toBe('INCORRECT_EVENT_HASH');
-
-    // Restore
-    await db.auditLog.update({
-      where: { id: event!.id },
-      data: { action: 'test_anchor_modify_latest' },
-    });
-  });
-
-  it('C. Delete anchor → detected (anchor is part of chain)', async () => {
-    // Create an event + verify to create an anchor
-    await recordAuditEvent({
-      actorId: TEST_ADMIN.id,
-      action: 'test_anchor_delete_anchor',
-      severity: 'LOW',
-    });
-
-    // Run verification to create the anchor
-    const beforeResult = await verifyAuditIntegrity();
-
-    // Find and delete the anchor
-    const anchor = await db.auditLog.findFirst({
-      where: { action: '__chain_anchor' },
-      orderBy: { sequence: 'desc' },
-      select: { id: true },
-    });
-
-    if (anchor) {
-      await db.auditLog.delete({ where: { id: anchor.id } });
-
-      // Verify integrity — anchor deletion breaks the chain
-      // (the event after the anchor has a previousHash pointing to the deleted anchor)
-      const result = await verifyAuditIntegrity();
-      // The chain should be invalid because the anchor's successor
-      // has previousHash pointing to the deleted anchor's hash.
-      // However, if the anchor was the LAST event, deleting it means
-      // the new latest event has a lower sequence — the new verification
-      // may or may not detect this depending on whether a new anchor
-      // was created. This is the documented limitation.
-      // We verify that the integrity check produces a result.
-      expect(result).toBeDefined();
-      expect(result.totalEvents).toBeGreaterThanOrEqual(0);
-    }
-  });
-
-  it('D. Delete BOTH latest event + anchor → documented limitation', async () => {
-    const event = await recordAuditEvent({
-      actorId: TEST_ADMIN.id,
-      action: 'test_anchor_delete_both',
-      severity: 'LOW',
-    });
-
-    // Run verification to create the anchor
-    await verifyAuditIntegrity();
-
-    // Delete BOTH the latest event and the anchor
-    if (event) {
-      await db.auditLog.delete({ where: { id: event!.id } }).catch(() => {});
-    }
-    const anchor = await db.auditLog.findFirst({
-      where: { action: '__chain_anchor' },
-      orderBy: { sequence: 'desc' },
-      select: { id: true },
-    });
-    if (anchor) {
-      await db.auditLog.delete({ where: { id: anchor.id } }).catch(() => {});
-    }
-
-    // Run verification — DOCUMENTED LIMITATION:
-    // If both the latest event AND the anchor are deleted, the verifier
-    // cannot detect the deletion without external durable state.
-    // The verifier sees the new latest event and may create a new anchor.
-    // This is a fundamental limitation of storing the anchor in the same
-    // database as the audit log.
-    const result = await verifyAuditIntegrity();
-    // The result may be valid (new anchor created) or invalid (broken chain).
-    // This test DOCUMENTS the limitation rather than asserting a specific outcome.
     expect(result).toBeDefined();
   });
 });

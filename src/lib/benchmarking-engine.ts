@@ -15,6 +15,7 @@ interface BenchmarkInput {
   metricName: string;
   yourValue: number;
   benchmarkValue: number;
+  percentile?: number;
   comparisonGroup?: string;
   periodStart: Date;
   periodEnd: Date;
@@ -70,7 +71,7 @@ function getCurrentPeriod(): { start: Date; end: Date } {
 /** Get org members for a user (from user's orgId or provided orgId) */
 async function getOrgMembers(orgId: string): Promise<string[]> {
   const members = await db.orgMember.findMany({
-    where: { orgId },
+    where: { orgId, status: 'active' },
     select: { userId: true },
   });
   return members.map(m => m.userId);
@@ -78,11 +79,14 @@ async function getOrgMembers(orgId: string): Promise<string[]> {
 
 /** Get user's orgId */
 async function getUserOrgId(userId: string): Promise<string | null> {
-  const user = await db.user.findUnique({
-    where: { id: userId },
+  // User.orgId can be stale (for example, after a suspension or legacy
+  // membership transition). Workspace benchmark scope must come from a
+  // currently active persisted membership, never the account's cached orgId.
+  const membership = await db.orgMember.findFirst({
+    where: { userId, status: 'active' },
     select: { orgId: true },
   });
-  return user?.orgId ?? null;
+  return membership?.orgId ?? null;
 }
 
 /** Compute metrics for a set of users in the given period */
@@ -183,11 +187,9 @@ async function storeBenchmark(input: BenchmarkInput) {
       metricName: input.metricName,
       yourValue: input.yourValue,
       benchmarkValue: input.benchmarkValue,
-      percentile: calculatePercentile(
+      percentile: input.percentile ?? calculatePercentile(
         input.yourValue,
-        input.category === 'internal'
-          ? [input.yourValue, input.benchmarkValue] // will be recalculated with full group
-          : [input.yourValue, input.benchmarkValue]
+        [input.yourValue, input.benchmarkValue]
       ),
       comparisonGroup: input.comparisonGroup ?? null,
       periodStart: input.periodStart,
@@ -1011,16 +1013,16 @@ export async function getBenchmarks(
 ): Promise<Array<{
   id: string;
   orgId: string | null;
-  category: string;
-  benchmarkType: string;
-  metricName: string;
-  yourValue: number;
-  benchmarkValue: number;
+  category: string | null;
+  benchmarkType: string | null;
+  metricName: string | null;
+  yourValue: number | null;
+  benchmarkValue: number | null;
   percentile: number | null;
   comparisonGroup: string | null;
-  periodStart: Date;
-  periodEnd: Date;
-  dataPoints: number;
+  periodStart: Date | null;
+  periodEnd: Date | null;
+  dataPoints: number | null;
   metadata: string | null;
   createdAt: Date;
 }>> {

@@ -7,8 +7,11 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
+import { getActiveWorkspaceIdForUser } from '@/lib/workspace-context';
 import { logAuditEvent } from '@/lib/lead-audit';
 import { recalcLeadScores } from '@/lib/lead-score-recalc';
+import { CANONICAL_LEAD_STAGES, toCanonicalStage } from '@/lib/lead-stage-vocabulary';
+import { recordStageHistory } from '@/lib/crm/crm-history-service';
 
 // ===== TYPES =====
 
@@ -121,12 +124,30 @@ export async function getPipelineStages(orgId?: string): Promise<PipelineStageWi
 /**
  * Move a lead to a different pipeline stage.
  * Creates audit log entry.
+ *
+ * Stage vocabulary (NEW-01 / EXP-01): the target stage is validated and
+ * normalized against the canonical lead-stage vocabulary. Unambiguous
+ * legacy synonyms (e.g. `proposal`, `won`, `meeting_booked`) are
+ * normalized to their canonical form before persisting, so every writer
+ * converges on one vocabulary; unknown values are rejected instead of
+ * silently storing a stage no reader can bucket.
  */
 export async function moveLeadToStage(
   leadId: string,
-  newStage: string,
+  requestedStage: string,
   userId: string
 ): Promise<MoveResult> {
+  const canonical = toCanonicalStage(requestedStage);
+  if (!canonical) {
+    return {
+      success: false,
+      leadId,
+      fromStage: '',
+      toStage: requestedStage,
+      error: `Invalid pipeline stage "${requestedStage}". Valid stages: ${CANONICAL_LEAD_STAGES.join(', ')}`,
+    };
+  }
+  const newStage: string = canonical;
   try {
     const lead = await db.lead.findFirst({
       where: { id: leadId, isActive: true },
@@ -174,6 +195,26 @@ export async function moveLeadToStage(
       },
     });
 
+    // NEW-05 (issue #236) — also journal the transition in the queryable
+    // per-lead stage history (LeadStageHistory). Best-effort only: a
+    // history failure must never break the stage move, and the
+    // LeadActivity entry above remains the fallback record. Source is
+    // 'manual' today — moveLeadToStage call sites do not pass a caller
+    // context yet (reply/meeting/workflow writers get their own source
+    // when they thread one through; the history service sanitizes it).
+    try {
+      await recordStageHistory({
+        leadId,
+        orgId: lead.orgId ?? null,
+        fromStage,
+        toStage: newStage,
+        changedBy: userId,
+        source: 'manual',
+      });
+    } catch {
+      /* best-effort */
+    }
+
     // FIX 2: Recalculate convScore + rating since the pipeline stage
     // (and therefore the base weight) changed and a new activity was
     // recorded. Fire-and-forget — never block the stage move.
@@ -188,6 +229,20 @@ export async function moveLeadToStage(
       toStage: newStage,
       businessName: lead.businessName,
     });
+
+    // NEW-07 — emit the lead.stage_changed webhook event (lazy import,
+    // never-throw: a webhook failure must never break the stage move).
+    void import('@/lib/webhooks/event-emitters')
+      .then(({ emitLeadStageChanged }) =>
+        emitLeadStageChanged({
+          userId: lead.userId ?? userId,
+          orgId: lead.orgId ?? null,
+          leadId,
+          fromStage,
+          toStage: newStage,
+        })
+      )
+      .catch(() => {});
 
     return {
       success: true,
@@ -227,14 +282,9 @@ export async function getPipelineView(
   await seedDefaultStages();
 
   // Get user's orgId if not provided
-  let orgId = options?.orgId;
-  if (!orgId) {
-    const user = await db.user.findUnique({
-      where: { id: userId },
-      select: { orgId: true },
-    });
-    orgId = user?.orgId || undefined;
-  }
+  // Never trust a cached User.orgId or caller-supplied orgId for workspace
+  // reads. Resolve the current persisted active membership.
+  const orgId = (await getActiveWorkspaceIdForUser(userId)) ?? undefined;
 
   // Get stages with counts
   const stages = await getPipelineStages(orgId);
@@ -302,14 +352,9 @@ export async function getLeadsByStage(
   const limit = Math.min(options?.limit || 50, 100);
   const offset = (page - 1) * limit;
 
-  let orgId = options?.orgId;
-  if (!orgId) {
-    const user = await db.user.findUnique({
-      where: { id: userId },
-      select: { orgId: true },
-    });
-    orgId = user?.orgId || undefined;
-  }
+  // Never trust a cached User.orgId or caller-supplied orgId for workspace
+  // reads. Resolve the current persisted active membership.
+  const orgId = (await getActiveWorkspaceIdForUser(userId)) ?? undefined;
 
   const where: Record<string, unknown> = {
     isActive: true,

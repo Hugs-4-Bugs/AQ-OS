@@ -375,7 +375,7 @@ function AgentDetail({ agent, providers, onBack }: { agent: Agent; providers: Pr
           <div className="grid grid-cols-2 gap-2 text-xs">
             {ALL_TOOLS.map(t => {
               const perm = agent.toolPermissions[t.name];
-              const enabled = perm && perm !== 'disabled';
+              const enabled = Boolean(perm && perm !== 'disabled');
               return (
                 <div key={t.name} className={`flex items-center gap-2 p-1.5 rounded border ${enabled ? 'border-cyan-200 dark:border-cyan-900 bg-cyan-50/40 dark:bg-cyan-950/20' : 'border-muted opacity-60'}`}>
                   <Checkbox checked={enabled} disabled />
@@ -419,7 +419,7 @@ function AgentDetail({ agent, providers, onBack }: { agent: Agent; providers: Pr
                   <div className="text-muted-foreground">
                     {r.iterationsUsed as number} iter · {r.toolsCalled as number} tools · {r.tokensUsed as number} tokens
                   </div>
-                  {r.error && <div className="text-red-600 dark:text-red-400 mt-0.5">{r.error as string}</div>}
+                  {typeof r.error === 'string' && <div className="text-red-600 dark:text-red-400 mt-0.5">{r.error}</div>}
                   {r.status === 'paused_awaiting_approval' && (() => {
                     const approvalId = (r.error as string)?.match(/approvalId=([a-zA-Z0-9_-]+)/)?.[1];
                     return approvalId ? (

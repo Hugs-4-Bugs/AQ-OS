@@ -171,15 +171,15 @@ function SeverityDonut({ data }: { data: { severity: string; count: number; colo
   const radius = 40;
   const innerRadius = 28;
 
-  const segments = useMemo(() => {
-    let angle = 0;
-    return data.map((segment) => {
-      const startAngle = angle;
-      const segmentAngle = (segment.count / total) * 360;
-      angle += segmentAngle;
-      return { ...segment, startAngle, segmentAngle };
-    });
-  }, [data, total]);
+  const segments = useMemo(() => data.reduce<Array<typeof data[number] & { startAngle: number; segmentAngle: number }>>(
+    (result, segment) => {
+      const previous = result[result.length - 1];
+      const startAngle = previous ? previous.startAngle + previous.segmentAngle : 0;
+      const segmentAngle = total > 0 ? (segment.count / total) * 360 : 0;
+      return [...result, { ...segment, startAngle, segmentAngle }];
+    },
+    [],
+  ), [data, total]);
 
   return (
     <div className="flex items-center gap-4">

@@ -294,11 +294,11 @@ async function sendPaymentFailureNotification(
 
     // In production, also send email notification
     try {
-      const { isEmailServiceConfigured, shouldBypassEmail } = await import('./feature-flags');
+      const { shouldBypassEmail } = await import('./feature-flags');
+      const { isEmailServiceConfigured, sendEmail } = await import('./email');
       if (isEmailServiceConfigured() && !shouldBypassEmail()) {
         const user = await db.user.findUnique({ where: { id: userId }, select: { email: true, name: true } });
         if (user) {
-          const { sendEmail } = await import('./email');
           await sendEmail({
             to: user.email,
             subject: 'Action Required: Payment Failed — AcquisitionOS',
@@ -310,6 +310,7 @@ async function sendPaymentFailureNotification(
               <a href="${process.env.NEXT_PUBLIC_APP_URL || process.env.NEXTAUTH_URL}/settings?tab=billing" style="display:inline-block;padding:12px 24px;background:#10b981;color:white;border-radius:6px;text-decoration:none;">Update Payment Method</a>
               <p style="margin-top:16px;color:#64748b;font-size:12px;">If you believe this is an error, please contact support.</p>
             `,
+            text: `Hi ${user.name || 'there'}, we were unable to process your AcquisitionOS payment. Days since failure: ${daysSinceFailure}. Please update your payment method at ${process.env.NEXT_PUBLIC_APP_URL || process.env.NEXTAUTH_URL}/settings?tab=billing.`,
           });
         }
       }

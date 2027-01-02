@@ -91,10 +91,12 @@ export async function getFeatureUsage(userId: string, feature: FeatureKey): Prom
     }
     case 'team_members': {
       const orgMember = await db.orgMember.findFirst({
-        where: { userId },
-        include: { organization: { include: { members: true } } },
+        where: { userId, status: 'active' },
+        select: { organization: { select: { seatsReserved: true } } },
       });
-      return orgMember?.organization?.members?.length ?? 1;
+      // Pending invitations reserve seats too; use the canonical workspace
+      // counter rather than counting only accepted member rows.
+      return orgMember?.organization?.seatsReserved ?? 1;
     }
     default:
       return 0;

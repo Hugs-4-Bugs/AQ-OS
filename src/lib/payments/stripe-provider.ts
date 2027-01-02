@@ -55,7 +55,7 @@ export class StripePaymentProvider implements PaymentProvider {
     kind: PurchaseKind;
     plan?: 'pro' | 'elite' | 'starter';
     billingCycle?: BillingCycle;
-    creditAmount?: 100 | 500 | 1000;
+    creditAmount?: 250 | 500 | 1000 | 2500;
     couponCode?: string;
     successUrl?: string;
     cancelUrl?: string;
@@ -71,8 +71,8 @@ export class StripePaymentProvider implements PaymentProvider {
     }
 
     if (params.kind === 'credits') {
-      if (params.creditAmount !== 100 && params.creditAmount !== 500 && params.creditAmount !== 1000) {
-        return { success: false, gateway: 'stripe', error: 'Invalid creditAmount. Must be 100, 500, or 1000.' };
+      if (params.creditAmount !== 250 && params.creditAmount !== 500 && params.creditAmount !== 1000 && params.creditAmount !== 2500) {
+        return { success: false, gateway: 'stripe', error: 'Invalid creditAmount. Must be 250, 500, 1000, or 2500.' };
       }
       const result = await createStripeCreditAddonCheckoutSession({
         userId: params.userId,

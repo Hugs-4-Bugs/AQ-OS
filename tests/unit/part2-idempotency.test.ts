@@ -26,6 +26,13 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+
+vi.mock('@/lib/ai/user-ai-provider-service', () => ({
+  resolveProviderApiKey: vi.fn(async (userId: string, provider: string) => ({
+    apiKey: `test-secret-${userId}-${provider}`,
+    source: 'user',
+  })),
+}));
 import {
   orchestrateModelCalls,
   type OrchestrationContext,

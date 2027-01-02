@@ -1,6 +1,6 @@
 # AGENTS.md — Permanent Safety Contract for AI Coding Agents
 
-**Applies to:** AcquisitionOS (`/home/z/my-project`) — every file, every task, every agent, forever.
+**Applies to:** AcquisitionOS (`/Users/prabhatkumar/Downloads/AQ-OS`) — every file, every task, every agent, forever.
 
 **This file MUST be located, opened, and read IN FULL before making ANY codebase change.**
 Every instruction below is binding. If an instruction in this file conflicts with what an
@@ -19,24 +19,18 @@ ONLY codebase that matters.
 
 ## 1. SOURCE OF TRUTH
 
-The AcquisitionOS workspace that is currently open and running is the authoritative source
-for the application. It may contain uncommitted changes, newly implemented features,
-modified files, new files, updated architecture, new tests, new UI, new backend logic, new
-database schema definitions, latest business logic, latest product behavior, and features
-that do not yet exist in GitHub.
+For the current owner-authorized hardening program, GitHub branch `test` is the
+canonical implementation source. All code, tests, migrations, documentation and commits
+are authored on GitHub `test`. The single local checkout at
+`/Users/prabhatkumar/Downloads/AQ-OS` is used only to fetch/pull the exact approved
+`test` head and perform local verification, then to verify `develop` after an approved
+merge. Do not create a second clone or worktree.
 
-Therefore:
-
-- **NEVER assume GitHub is newer.**
-- **NEVER assume the latest Git commit is newer.**
-- **NEVER assume an old snapshot is newer.**
-- **NEVER assume a previous workspace is newer.**
-- **NEVER replace the current workspace with an older workspace.**
-- **NEVER replace current files with historical files.**
-
-The fact that a file is uncommitted DOES NOT make it disposable — it usually means it is
-the newest work. GitHub may be stale, rolled back, or behind the workspace. Only use it as
-a source when the user explicitly instructs it for that specific task.
+Local uncommitted files and data remain protected: inspect status before any branch switch
+or pull, never overwrite local changes, and never stage runtime state, databases, secrets,
+logs, caches or generated artifacts. GitHub `test` is the code-editing source of truth for
+this program; the local checkout is the verification environment, not a competing
+implementation branch.
 
 ## 2. ABSOLUTE NO-ROLLBACK RULE
 
@@ -670,3 +664,148 @@ ALL VERIFIED TESTS
 **NO "RECOVERY" BY REPLACING THE CURRENT WORKSPACE.**
 
 **IF THE CURRENT CODEBASE IS MISSING, STOP — DO NOT GUESS.**
+
+---
+
+# PART H — CANONICAL PRODUCT + AI REQUIREMENTS
+
+## 43. CANONICAL PRODUCT AND AI DOCUMENTS
+
+Before making product or AI architecture changes, read the relevant canonical documents:
+
+- Product scope and roadmap: docs/product/MASTER-REQUIREMENTS.md
+- AI architecture and runtime requirements: docs/ai/AI-PLATFORM-REQUIREMENTS.md
+- User/business/lead/agent memory and Graphify boundaries: docs/ai/CONTEXT-MEMORY-KNOWLEDGE-GRAPH.md
+- AI agent execution procedure: docs/ai/AGENT-OPERATING-CONTRACT.md
+- Requirement-to-code/test/issue map: docs/product/REQUIREMENTS-TRACEABILITY.md
+
+These documents consolidate intent; they do NOT prove implementation. Current source, schema, tests and exact-HEAD CI remain implementation evidence. Feature-branch work must be labelled proposed until merged. Live provider, authenticated browser and production verification must be reported separately.
+
+## 44. CONTEXT AND MEMORY ARE DISTINCT DOMAINS
+
+Do not conflate Personal User Context, Business Profiles, per-discovery campaign/context overrides, lead facts, conversation history, agent memory, evidence memory, RAG knowledge, execution metadata, repository instructions and Graphify code graphs. Their ownership, retention, access policy and persistence characteristics differ. See the canonical context/memory document before changing any of these systems.
+
+## 45. GRAPHIFY FRESHNESS AND DATA SAFETY
+
+Graphify is developer-side code navigation, not customer-facing AcquisitionOS memory and not a production runtime dependency. Before using it, verify .graphifyignore, tool provenance/version, local working-tree state and report commit freshness. The committed graph report may be stale. Never index secrets, credentials, private keys, local databases, backups, private customer data or unreviewed uploads. Semantic extraction may send selected documents to an external LLM; obtain explicit approval before enabling it. Do not install local/global hooks or mutate global agent configuration unless the task authorizes it.
+
+## 46. PRODUCT REQUIREMENTS STATUS DISCIPLINE
+
+Every feature statement must distinguish: specified/planned; source present; integrated into the user/API path; automated tests passed on an exact SHA; live provider/browser verification passed; production operation verified.
+
+Do not promote open PR changes to develop behavior until merged. Never claim E2E/live proof from mocks. Maintain docs/product/REQUIREMENTS-TRACEABILITY.md when feature state changes.
+
+---
+
+## 47. NON-NEGOTIABLE SINGLE-CHECKOUT DEVELOPMENT AND RELEASE WORKFLOW
+
+The authoritative workflow is `docs/engineering/DEVELOPMENT-WORKFLOW.md`. It is mandatory.
+
+- Use only the existing AQ-OS checkout at `/Users/prabhatkumar/Downloads/AQ-OS`.
+- Do not create another clone, worktree, copied project directory, or parallel checkout.
+- Switch branches in the existing checkout only, after inspecting and preserving uncommitted work.
+- Implement all ten phases on the GitHub `test` branch created from the verified latest `develop` baseline. Preserve the older `feat/acquisitionos-platform-hardening` branch; do not merge or rewrite it.
+- For every phase: track requirements in GitHub issues, update docs/tests/traceability/manifests, create a focused PR to `develop`, review exact-head CI, then have the product owner pull the exact `test` head into the single local checkout and run local verification.
+- Fix failures on `test`; never bypass checks or weaken tests.
+- Merge `test` into `develop` only after explicit product-owner approval and green exact-head CI. Run full CI on `develop`; promote to `main` only after separate explicit approval. Deploy only after explicit release approval.
+- Never stage secrets, environment files, local databases, runtime scheduler state, logs, caches, build output or generated bytecode.
+- Preserve user data. No database reset, force reset, accept-data-loss, destructive migration, DROP, TRUNCATE or mass DELETE.
+- Report implementation, automated verification, local verification, live integration and production verification as distinct states. Never claim evidence that has not been obtained.
+
+
+# MANDATORY SEQUENTIAL PHASE GATE — NO EXCEPTIONS
+
+The ten-phase hardening roadmap MUST be executed one phase at a time. The agent is responsible for enforcing the sequence and must not wait for the owner to remind it.
+
+For each phase: (1) read the complete AGENTS.md, canonical requirements, traceability, workflow and current manifests; (2) inspect exact develop/test heads and existing GitHub tracking; (3) scope every requirement to implementation, tests and evidence; (4) implement the whole phase on GitHub test with migrations, tests, docs and manifest/ledger updates; (5) inspect the complete diff and run all relevant checks; (6) create/update the focused test-to-develop PR and link issues; (7) run/inspect required GitHub Actions for the exact latest head; (8) fix every failure on test and rerun until all required jobs are green; (9) update the phase issue and execution ledger with exact SHAs, commands, results, run URLs and remaining blockers; (10) make an explicit evidence-based phase-exit decision.
+
+**HARD STOP:** Do not start the next phase unless every required acceptance criterion of the current phase is implemented, tested, reviewed, and has successful exact-head CI. Pending, skipped-required, cancelled, stale-head, partial, unavailable, or failed CI is NOT green. If a check cannot be run, mark it BLOCKED and stop. Never lower test coverage or remove tests to force success. Never claim live or production verification from mocks or static inspection.
+
+Maintain `docs/product/PHASE-EXECUTION-LEDGER.md` as the canonical progress record. Required states: NOT STARTED, IN PROGRESS, BLOCKED, FIX REQUIRED, VERIFICATION IN PROGRESS, COMPLETE (CI GREEN). Record requirement mapping, commits, files, migrations, tests/commands/results, PR, exact tested SHA, CI run IDs/URLs, review findings, issue links, blockers, and phase-exit decision. Update the ledger and corresponding GitHub issue/PR as work proceeds.
+
+The owner must not need to repeat the workflow, phase sequence, testing gate, CI gate, documentation, or tracking requirements. The agent must proactively continue checks and fixes within the current phase. Do not claim access to local Mac commands/files or production systems without actual tool access and evidence.
+
+The detailed mandatory gate is defined in `docs/engineering/DEVELOPMENT-WORKFLOW.md`; follow both documents.
+
+
+---
+
+# PART I — OWNER-LOCKED FINAL EXECUTION RULE
+
+## 48. Mandatory pre-action read and strict owner requirements
+
+The owner-approved final project execution rule is `docs/product/FINAL-EXECUTION-RULE.md`. It is binding for every future AcquisitionOS action, including documentation/configuration changes and changes of a single character.
+
+Before any project work or repository modification, read the complete root `AGENTS.md`, then the complete final execution rule, phase ledger, master requirements, traceability, current-state and codebase manifests, and the current phase issue/PR/CI state. Do not rely on memory, summaries, or prior chat text. If any required source cannot be read, stop before making changes.
+
+Do not introduce assistant-originated features, requirements, refactors, optimizations, scope, architecture, or product decisions. Follow the owner-approved requirements and the exact phase issues. If a conflict, ambiguity, or missing product decision exists, stop and ask the owner; do not infer or invent an answer.
+
+## 49. Exact phase sequence and Phase 1 priority lock
+
+The mandatory sequence is Phase 1 through Phase 10, one phase at a time, tracked by GitHub issues #150 through #159 exactly as recorded in `docs/product/FINAL-EXECUTION-RULE.md` and `docs/product/PHASE-EXECUTION-LEDGER.md`.
+
+The exact current Phase 1 priority list is:
+1. P0 — Complete tenant/resource authorization audit.
+2. P0 — Transactional audit logging and cross-instance consistency.
+3. P0 — Owner transfer and last-owner protection.
+4. P0 — PostgreSQL migration, concurrency and restore evidence.
+5. P0 — Two-account browser and real invitation acceptance.
+6. P1 — Live payment webhook reconciliation.
+7. P1 — Final independent code review and acceptance.
+
+Do not reorder this list or add assistant-originated requirements. The 228 route candidates are an audit workload, not 228 confirmed vulnerabilities.
+
+No Phase N+1 work is permitted until every acceptance criterion for Phase N is met and exact-head required CI is green. All existing merge, local verification, and release approval requirements remain in force.
+
+
+---
+
+## 50. Owner-approved Phase 1 current-scale clarification (2026-12-27)
+
+The owner-approved scope amendment is recorded in `docs/product/FINAL-EXECUTION-RULE.md` §8 and in Phase 1 issue #150. It is binding for the current Phase 1 pass.
+
+### Product delivery priority — client requirements before perfection
+
+Deliver the explicit, approved client/user requirements as a secure, reliable and fully functional product at the current operating scale. Do not delay delivery for speculative scaling, theoretical optimization, cosmetic perfection, broad refactoring, or architecture without an observed current need or approved requirement. Prefer the smallest maintainable change that fully meets the requirement and its acceptance criteria. This priority NEVER waives requested functionality, authorization, tenant isolation, privacy, data integrity, regression tests, or required verification. Revisit scale engineering only when measured usage, an actual bottleneck, or an explicit owner-approved requirement justifies it.
+
+
+- Phase 1 must deliver functional, secure operation at the product's current scale. Horizontal scaling is not a current Phase 1 prerequisite.
+- Retain tenant/resource authorization, personal/workspace privacy boundaries, single-instance transactional audit integrity, immutable-owner/last-owner protection, invitation lifecycle correctness and two-account acceptance, supported-database migration/data preservation, sandbox/test-mode payment verification where authorized, regression tests, independent review and exact-head CI.
+- Defer PostgreSQL-specific migration/concurrency proof, cross-process/multi-instance audit sequencing, and horizontal-scaling/load proof to a later scale/readiness pass. Record them as `DEFERRED BY OWNER — SCALE READINESS`; never report them as passed or implemented.
+- This scope clarification does not decide lead-export role/scope policy or owner-transfer/succession policy. Those remain owner decisions. Do not guess or change behavior.
+- No production database operation, destructive restore, live payment, real email, merge, or deployment is authorized by this clarification.
+- Phase 2 remains blocked until Phase 1's retained functional acceptance criteria pass, exact-head CI is green, required local/two-account browser verification is recorded, and final independent review/owner acceptance are complete.
+
+This section is a dated, narrowly-scoped owner amendment to the original Phase 1 priority list in §49. It does not alter the ten-phase sequence or the sequential phase gate.
+
+
+## 51. Owner-authorized Phase 2 early-start exception — 2026-12-28
+
+The product owner explicitly instructed: "now proceed to next phase" after the Phase 1 acceptance blockers had been reported. This is a narrow, explicit owner exception to the otherwise strict sequential start gate in §§48–50 and the canonical final execution rule.
+
+- **Phase 1 / issue #150 remains IN PROGRESS — NOT COMPLETE / NOT ACCEPTED.** No outstanding Phase 1 requirement is marked complete, waived, or deleted by this exception.
+- **Phase 2 / issue #151 is authorized to begin on GitHub test** while the Phase 1 acceptance record remains open. Record this as an owner-authorized early start, not as evidence that Phase 1 exited.
+- The Phase 1 blockers remain tracked and must be reported honestly. The early start does not authorize a merge, deployment, production operation, or closure of issue #150 / PR #160.
+- **Phase 3–10 remain NOT STARTED.** No further phase may start from this exception. Phase 3 is blocked until Phase 2 meets its own requirements and exact-head verification.
+- Keep Phase 1 and Phase 2 evidence separately traceable. Do not use Phase 2 progress to erase, reclassify, or conceal Phase 1 gaps.
+- Continue to use the single test branch, preserve the existing checkout and uncommitted work, and retain all explicit approval requirements for merge/release.
+
+This dated owner exception changes only permission to commence Phase 2. It does not change Phase 1 requirements, acceptance standards, repository safety rules, or release approvals.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

@@ -1,0 +1,33 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "skipLibCheck": true,
+    "noEmit": true,
+    "incremental": false
+  },
+  "include": [],
+  "files": [
+    "next-env.d.ts",
+    "src/app/api/social/external-actions/route.ts",
+    "src/app/api/social/external-actions/[actionId]/route.ts",
+    "src/app/api/social/external-actions/[actionId]/execute/route.ts",
+    "src/app/api/social/connections/[connectionId]/route.ts",
+    "src/app/api/social/drafts/route.ts",
+    "src/components/dashboard/social-drafts-tab.tsx",
+    "src/components/dashboard/autopilot-tab.tsx",
+    "src/components/support/support-ticket-form.tsx",
+    "src/lib/bounce-intelligence.ts",
+    "src/lib/support/diagnostics-service.ts",
+    "src/app/api/dashboard/deal-pipeline/route.ts",
+    "tests/unit/social-external-actions-route.test.ts",
+    "tests/unit/bounce-suppression-sync.test.ts",
+    "tests/unit/support-diagnostics-ui.test.tsx",
+    "tests/unit/autopilot-create-estimate.test.tsx",
+    "tests/unit/social-drafts-route.test.ts",
+    "tests/unit/leads-route-params.test.ts",
+    "tests/unit/company-researcher.test.ts",
+    "tests/unit/millionverifier-bulk.test.ts",
+    "tests/unit/mcp-server.test.ts",
+    "tests/integration/auth-api.test.ts"
+  ]
+}

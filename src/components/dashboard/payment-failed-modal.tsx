@@ -107,9 +107,7 @@ export default function PaymentFailedModal({
   failureReason,
   onRetry,
 }: PaymentFailedModalProps) {
-  const paymentStatus = usePayment((s) => s.paymentStatus);
-  const retryPayment = usePayment((s) => s.retryPayment);
-  const resetPaymentState = usePayment((s) => s.resetPaymentState);
+  const { paymentStatus, retryPayment, resetPaymentState } = usePayment();
 
   const failureMessage = getFailureMessage(paymentStatus, failureReason);
   const isTimeout = paymentStatus === 'timeout';

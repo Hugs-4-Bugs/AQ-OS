@@ -57,7 +57,7 @@ export function useOverflowAudit(
 
   const [overflowElements, setOverflowElements] = useState<OverflowElement[]>([]);
   const [hasOverflow, setHasOverflow] = useState(false);
-  const debounceTimerRef = useRef<ReturnType<typeof setTimeout>>();
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const audit = useCallback(() => {
     const container = containerRef?.current || document.body;

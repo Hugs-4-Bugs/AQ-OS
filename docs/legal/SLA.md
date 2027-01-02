@@ -1,7 +1,7 @@
 # Service Level Agreement (SLA) — AcquisitionOS
 
 > **Last updated:** 2026-09-09
-> **Operator:** QuantumFusion Solutions
+> **Operator:** Paragonel Technologies Pvt. Ltd.
 > **Product:** AcquisitionOS — AI-powered B2B client acquisition platform · https://acquisition.space-z.ai
 > **Applies to:** paid plans (Pro and Elite) only. The Free plan is not covered by this SLA.
 > **Contact:** support@acquisitionos.com · billing@acquisitionos.com (credit claims)
@@ -223,7 +223,7 @@ We may update this SLA from time to time. Material changes will be announced at 
 - **Support and incident reporting:** support@acquisitionos.com
 - **Service credit claims:** billing@acquisitionos.com
 - **Legal questions:** legal@acquisitionos.com
-- **Operator:** QuantumFusion Solutions · acquisitionos.com · https://acquisition.space-z.ai
+- **Operator:** Paragonel Technologies Pvt. Ltd. · acquisitionos.com · https://acquisition.space-z.ai
 
 ## 14. Frequently Asked Questions
 

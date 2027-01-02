@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@/lib/auth-middleware';
+import { executeAICompletion } from '@/lib/ai/ai-provider';
 
 // GET /api/leads/discover/suggestions?niche=dental&country=USA
 // ACCOUNT ISOLATION + COST CONTROL: this endpoint spends LLM tokens, so it
 // must never be reachable without an authenticated session (previously it
 // was fully public and could be called by anyone, unthrottled).
 export async function GET(request: NextRequest) {
-  return withAuth(request, async () => {
+  return withAuth(request, async (user) => {
   try {
     const { searchParams } = new URL(request.url);
     const niche = searchParams.get('niche');
@@ -19,11 +20,8 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Use LLM to generate contextually relevant business type suggestions
-    const zai = await import('z-ai-web-dev-sdk');
-    const client = await zai.default.create();
-
-    const response = await client.chat.completions.create({
+    // Use the authenticated user's configured provider for suggestions.
+    const response = await executeAICompletion({
       messages: [
         {
           role: 'system',
@@ -34,10 +32,12 @@ export async function GET(request: NextRequest) {
           content: `Suggest 5 business types for niche="${niche}" in country="${country}". Return only a JSON array of 5 strings.`,
         },
       ],
-      thinking: { type: 'disabled' },
-    });
+    }, user.id, 'lead_discovery_suggestions');
 
-    const content = response.choices?.[0]?.message?.content || '';
+    if (!response.success) {
+      throw new Error(response.error || 'AI discovery suggestions failed');
+    }
+    const content = response.content || '';
     
     // Try to parse the LLM response as JSON array
     let suggestions: string[] = [];

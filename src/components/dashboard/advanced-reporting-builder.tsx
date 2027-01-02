@@ -329,7 +329,7 @@ export default function AdvancedReportingBuilder() {
   const [chartType, setChartType] = useState<ChartType>('bar');
   const [dateRange, setDateRange] = useState<DateRange>('month');
   const [selectedMetrics, setSelectedMetrics] = useState<string[]>(['revenue', 'deals', 'leads']);
-  const [mounted, setMounted] = useState(false);
+  const mounted = true;
   const [showReportDropdown, setShowReportDropdown] = useState(false);
   const [showSourceDropdown, setShowSourceDropdown] = useState(false);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'info' } | null>(null);
@@ -337,7 +337,6 @@ export default function AdvancedReportingBuilder() {
   const [dataLoading, setDataLoading] = useState(true);
 
   useEffect(() => {
-    setMounted(true);
     fetch('/api/dashboard/reports')
       .then(r => { if (!r.ok) throw new Error('Failed'); return r.json(); })
       .then(d => {

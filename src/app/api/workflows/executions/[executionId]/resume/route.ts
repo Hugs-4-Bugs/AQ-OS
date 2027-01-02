@@ -24,7 +24,7 @@ export async function POST(
   return withAuth(request, async (user) => {
     try {
       const { executionId } = await params;
-      const batch = await hasLeadItems(executionId);
+      const batch = await hasLeadItems(executionId, user.id);
       const result = batch
         ? await resumeBatchExecution(executionId, user.id)
         : await resumeExecution(executionId, user.id);

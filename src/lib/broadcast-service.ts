@@ -4,6 +4,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
+import { getActiveWorkspaceIdForUser } from '@/lib/workspace-context';
 
 // ─── Types ────────────────────────────────────────────────────────
 
@@ -108,8 +109,16 @@ export async function createBroadcast(input: CreateBroadcastInput): Promise<{
       }
     }
 
-    // Segment the audience (scoped to org if API key)
-    const targetLeadIds = await segmentAudience(input.userId, input.audienceFilter, input.orgId);
+    // Caller-supplied org scope is never authoritative. A workspace audience
+    // is available only when the caller has a current active membership.
+    const activeOrgId = await getActiveWorkspaceIdForUser(input.userId);
+    if (input.orgId && input.orgId !== activeOrgId) {
+      return { success: false, error: 'Not authorized for this workspace' };
+    }
+    const targetOrgId = input.orgId ? activeOrgId ?? undefined : undefined;
+
+    // Segment the audience using the validated workspace scope.
+    const targetLeadIds = await segmentAudience(input.userId, input.audienceFilter, targetOrgId);
 
     if (targetLeadIds.length === 0) {
       return { success: false, error: 'No leads match the audience filter criteria' };
@@ -119,7 +128,7 @@ export async function createBroadcast(input: CreateBroadcastInput): Promise<{
     const broadcast = await db.messageBroadcast.create({
       data: {
         userId: input.userId,
-        ...(input.orgId ? { orgId: input.orgId } : {}),
+        ...(targetOrgId ? { orgId: targetOrgId } : {}),
         name: input.name,
         channel: input.channel,
         audienceFilter: JSON.stringify(input.audienceFilter),
@@ -166,12 +175,14 @@ export async function segmentAudience(
   filter: AudienceFilter,
   orgId?: string
 ): Promise<string[]> {
+  const activeOrgId = await getActiveWorkspaceIdForUser(userId);
+  const scopedOrgId = orgId && orgId === activeOrgId ? activeOrgId : undefined;
   const where: Record<string, unknown> = {
     isActive: true,
     deletedAt: null,
     OR: [
       { userId },
-      ...(orgId ? [{ orgId }] : []),
+      ...(scopedOrgId ? [{ orgId: scopedOrgId }] : []),
     ],
   };
 

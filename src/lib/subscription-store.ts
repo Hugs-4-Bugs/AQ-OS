@@ -223,6 +223,7 @@ interface SubscriptionState {
   currentPlan: PlanType;
   subscriptionStatus: "trialing" | "active" | "past_due" | "canceled" | "expired";
   billingCycle: "monthly" | "yearly";
+  cancelAtPeriodEnd: boolean;
 
   // Credit info
   credits: number;
@@ -291,6 +292,7 @@ const DEFAULT_STATE = {
   currentPlan: "free" as PlanType,
   subscriptionStatus: "trialing" as const,
   billingCycle: "monthly" as const,
+  cancelAtPeriodEnd: false,
   credits: 50,
   creditsMonthly: 50,
   rolloverCredits: 0,
@@ -325,7 +327,7 @@ const DEFAULT_STATE = {
 // with the correct plan/credits from the cache, eliminating flicker.
 const CACHE_KEY = 'aqos_subscription_cache';
 const CACHE_FIELDS = [
-  'currentPlan', 'subscriptionStatus', 'billingCycle',
+  'currentPlan', 'subscriptionStatus', 'billingCycle', 'cancelAtPeriodEnd',
   'credits', 'creditsMonthly', 'rolloverCredits', 'addonCredits',
   'dailyOutreachUsed', 'dailyOutreachLimit', 'dailyOutreachRemaining',
   'dailyOutreachResetsAt', 'dailyOutreachTimezone',
@@ -609,6 +611,7 @@ export const useSubscriptionStore = create<SubscriptionState>((set, get) => ({
       currentPlan,
       subscriptionStatus,
       billingCycle,
+      cancelAtPeriodEnd: sub?.cancelAtPeriodEnd ?? false,
       credits: credits.total,
       creditsMonthly: credits.monthly,
       rolloverCredits: credits.rollover,

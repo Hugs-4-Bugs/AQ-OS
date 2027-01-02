@@ -609,7 +609,7 @@ export default function WorkflowDeadLetter() {
                   </div>
                   <div>
                     <span className="text-muted-foreground">Priority</span>
-                    <p className="font-medium">{detailEntry.priority}</p>
+                    <p className="font-medium">{String(detailEntry.priority ?? '—')}</p>
                   </div>
                   <div>
                     <span className="text-muted-foreground">Retries</span>
@@ -625,17 +625,17 @@ export default function WorkflowDeadLetter() {
                   </div>
                   <div>
                     <span className="text-muted-foreground">Created</span>
-                    <p className="font-medium">{new Date(detailEntry.createdAt).toLocaleString()}</p>
+                    <p className="font-medium">{new Date(String(detailEntry.createdAt)).toLocaleString()}</p>
                   </div>
                   <div>
                     <span className="text-muted-foreground">Updated</span>
-                    <p className="font-medium">{new Date(detailEntry.updatedAt).toLocaleString()}</p>
+                    <p className="font-medium">{new Date(String(detailEntry.updatedAt)).toLocaleString()}</p>
                   </div>
                 </div>
                 <div>
                   <span className="text-xs text-muted-foreground">Error</span>
                   <pre className="mt-1 text-xs bg-red-500/5 border border-red-200 dark:border-red-800 rounded p-2 whitespace-pre-wrap break-words text-red-600 dark:text-red-400">
-                    {detailEntry.error || detailEntry.deadLetterReason || 'No error details'}
+                    {String(detailEntry.error || detailEntry.deadLetterReason || 'No error details')}
                   </pre>
                 </div>
                 {detailEntry.deadLetterReason && detailEntry.error && detailEntry.deadLetterReason !== detailEntry.error && (

@@ -40,29 +40,26 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Decode state to get userId and origin
-    let userId = '';
-    let origin = process.env.NEXT_PUBLIC_APP_URL || getAppUrl();
+    // Phase 7B — Validate secure OAuth state (HMAC-signed, not base64 JSON)
+    const origin = process.env.NEXT_PUBLIC_APP_URL || getAppUrl();
 
-    if (stateParam) {
-      try {
-        const decoded = JSON.parse(Buffer.from(stateParam, 'base64').toString());
-        userId = decoded.userId || '';
-        origin = decoded.origin || origin;
-      } catch {
-        console.error('[Google Integration] Could not decode state parameter');
-        return NextResponse.redirect(
-          `${origin}/?integration_error=${encodeURIComponent('Invalid state parameter')}`
-        );
-      }
-    }
-
-    if (!userId) {
-      console.error('[Google Integration] No userId in state parameter');
+    if (!stateParam) {
       return NextResponse.redirect(
-        `${origin}/?integration_error=${encodeURIComponent('Authentication required for Google integration')}`
+        `${origin}/?integration_error=${encodeURIComponent('Missing state parameter')}`
       );
     }
+
+    const { validateSecureState } = await import('@/lib/security/oauth-state');
+    // Enforce flow=integration — reject calendar-flow state
+    const stateResult = await validateSecureState(stateParam, 'google', 'integration');
+    if (!stateResult.valid || !stateResult.userId) {
+      console.error('[Google Integration] State validation failed:', stateResult.error);
+      return NextResponse.redirect(
+        `${origin}/?integration_error=${encodeURIComponent(stateResult.error || 'Invalid state parameter')}`
+      );
+    }
+
+    const userId = stateResult.userId;
 
     // Verify user exists
     const user = await db.user.findUnique({ where: { id: userId } });
@@ -70,6 +67,23 @@ export async function GET(request: NextRequest) {
       console.error('[Google Integration] User not found:', userId);
       return NextResponse.redirect(
         `${origin}/?integration_error=${encodeURIComponent('User not found')}`
+      );
+    }
+
+    // Phase 7B — Recheck consent before persisting tokens
+    // Consent could have been withdrawn after the user initiated OAuth
+    // but before the provider redirected back.
+    try {
+      const { hasConsent } = await import('@/lib/compliance/consent-enforcement');
+      if (!(await hasConsent(userId, 'third_party_integrations'))) {
+        return NextResponse.redirect(
+          `${origin}/?integration_error=${encodeURIComponent('Third-party integration consent was withdrawn')}`
+        );
+      }
+    } catch {
+      // Fail-closed: if consent check fails, don't persist tokens
+      return NextResponse.redirect(
+        `${origin}/?integration_error=${encodeURIComponent('Unable to verify integration consent')}`
       );
     }
 

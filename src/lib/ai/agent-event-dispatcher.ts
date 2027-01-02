@@ -327,7 +327,7 @@ export async function checkDueFollowUps(): Promise<{ checked: number; emitted: n
     userId: string | null;
     dueAt: Date;
     message: string;
-    lead: { userId: string } | null;
+    lead: { userId: string | null } | null;
   }> = [];
 
   try {

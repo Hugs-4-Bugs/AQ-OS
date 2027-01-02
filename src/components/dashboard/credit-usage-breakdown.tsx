@@ -50,7 +50,7 @@ const CATEGORY_DEFS: CreditUsageCategory[] = [
 export default function CreditUsageBreakdown() {
   const [period, setPeriod] = useState<'today' | 'week' | 'month'>('week');
   const [animatedWidths, setAnimatedWidths] = useState<Record<string, number>>({});
-  const [mounted, setMounted] = useState(false);
+  const mounted = true;
 
   const [usageData, setUsageData] = useState<CreditUsageCategory[]>(CATEGORY_DEFS);
 
@@ -62,7 +62,6 @@ export default function CreditUsageBreakdown() {
 
   // Animate bars on mount and period change
   useEffect(() => {
-    setMounted(true);
     const timer = setTimeout(() => {
       const widths: Record<string, number> = {};
       usageData.forEach((cat) => {

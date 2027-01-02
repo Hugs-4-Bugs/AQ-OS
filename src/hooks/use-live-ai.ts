@@ -223,7 +223,7 @@ export function useLiveAI(options: UseLiveAIOptions = {}): UseLiveAIReturn {
     return unsub
   }, [handleAIEvent])
 
-  return {}
+  return
 }
 
 export type {

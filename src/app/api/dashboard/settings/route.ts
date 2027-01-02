@@ -56,38 +56,38 @@ export async function GET(request: NextRequest) {
         current: i === 0,
       }));
 
-      // Fetch team members (org members)
-      const orgMembers = await db.orgMember.findMany({
-        where: { user: { id: userId } },
-        include: {
-          organization: {
-            include: {
-              members: {
-                include: {
-                  user: {
-                    select: { id: true, name: true, email: true, avatar: true },
-                  },
-                },
-              },
-            },
-          },
-        },
-        take: 1,
+      // Workspace visibility is based on a persisted active membership.
+      // A suspended/deactivated user's account can still have historical
+      // OrgMember rows; those rows must not expose the current team's roster.
+      const activeMembership = await db.orgMember.findFirst({
+        where: { userId, status: 'active' },
+        select: { orgId: true },
       });
 
-      let teamMembers: Array<{ avatar: string; name: string; email: string; role: string }> = [];
-      if (orgMembers.length > 0 && orgMembers[0].organization) {
-        teamMembers = orgMembers[0].organization.members.map(m => ({
+      const orgMembers = activeMembership
+        ? await db.orgMember.findMany({
+            where: { orgId: activeMembership.orgId, status: 'active' },
+            include: {
+              user: {
+                select: { id: true, name: true, email: true, avatar: true },
+              },
+            },
+            orderBy: { joinedAt: 'asc' },
+          })
+        : [];
+
+      const teamMembers: Array<{ avatar: string; name: string; email: string; role: string }> =
+        orgMembers.map(m => ({
           avatar: m.user.name ? m.user.name.split(' ').map((n: string) => n[0]).join('') : '?',
           name: m.user.name || 'Unknown',
           email: m.user.email,
           role: m.role,
         }));
-      }
 
-      // Fetch pending invites
-      const pendingInvites = await db.orgInvitation.findMany({
-        where: { invitedBy: userId, acceptedAt: null, expiresAt: { gt: new Date() } },
+      // Only show this user's pending invitations while they remain an
+      // active member of the invitation's workspace.
+      const pendingInvites = activeMembership ? await db.orgInvitation.findMany({
+        where: { orgId: activeMembership.orgId, invitedBy: userId, acceptedAt: null, expiresAt: { gt: new Date() } },
         select: {
           id: true,
           email: true,
@@ -95,7 +95,7 @@ export async function GET(request: NextRequest) {
           createdAt: true,
         },
         orderBy: { createdAt: 'desc' },
-      });
+      }) : [];
 
       const formattedPendingInvites = pendingInvites.map(inv => ({
         id: inv.id,

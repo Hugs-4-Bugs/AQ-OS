@@ -8,6 +8,7 @@
 import { db } from '@/lib/db';
 import { logAuditEvent } from '@/lib/lead-audit';
 import { checkDuplicate } from '@/lib/lead-dedup-service';
+import { safeCheerioLoad, HtmlParseDepthError } from '@/lib/security/html-parse-guard';
 
 // DYNAMIC IMPORT: cheerio is ~3MB. Load only when scraping to reduce startup memory.
 // This prevents the module from being loaded at server boot.
@@ -405,8 +406,28 @@ async function scrapeWebsite(rawHit: RawCompanyHit): Promise<ScrapedCompanyData>
     }
 
     // DYNAMIC IMPORT: Load cheerio only when actually scraping a website
-    const cheerio = await import('cheerio');
-    const $ = cheerio.load(html);
+    // (through the nesting-depth guard — compensating control for the
+    // documented cheerio-chain DoS advisories; see src/lib/security/html-parse-guard.ts)
+    let $: ReturnType<typeof import('cheerio').load>;
+    try {
+      $ = await safeCheerioLoad(html);
+    } catch (err) {
+      if (err instanceof HtmlParseDepthError) {
+        // Refuse adversarially nested HTML honestly — same shape as a failed scrape.
+        console.warn(`[DiscoveryEngine] Refused deeply-nested page (depth ${err.depth} > ${err.cap}): ${rawHit.website}`);
+        return {
+          ...rawHit,
+          email: '',
+          techStack: [],
+          websiteReachable: false,
+          scrapedAt,
+          pageTitle: '',
+          metaDescription: '',
+          socialLinks: { linkedin: '', instagram: '', facebook: '' },
+        };
+      }
+      throw err;
+    }
 
     // Extract page title
     const pageTitle = $('title').text().trim();

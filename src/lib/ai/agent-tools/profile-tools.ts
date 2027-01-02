@@ -95,9 +95,13 @@ registerTool({
     const profile = await db.businessProfile.findFirst({
       where,
       select: {
-        id: true, name: true, description: true, website: true,
-        email: true, phone: true, address: true,
-        offerSummary: true, isDefault: true,
+        id: true, name: true, industry: true, description: true,
+        offers: true, valueProposition: true, targetAudience: true,
+        targetIndustries: true, targetRoles: true, geographicMarket: true,
+        painPoints: true, businessGoals: true, differentiators: true,
+        proofPoints: true, preferredTone: true, preferredLanguage: true,
+        cta: true, commercialConstraints: true, customInstructions: true,
+        researchPreferences: true, outreachPreferences: true, isDefault: true,
       },
     });
     if (!profile) {

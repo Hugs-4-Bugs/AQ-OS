@@ -53,7 +53,7 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      const content = await autonomousOutreachService.generateOutreach(leadId, channel);
+      const content = await autonomousOutreachService.generateOutreach(leadId, channel, user.id);
 
       return NextResponse.json({
         success: true,

@@ -23,7 +23,10 @@ RECOVERY/
 .env.*.local
 *.cookies
 scripts/.repro-cookies*
+scripts/.repro-leads.json
+scripts/.t-*.txt
 scripts/phase3-token.txt
+scripts/*-token.txt
 scripts/.qa-*
 !/.env.example
 
@@ -32,7 +35,7 @@ node_modules/
 .next/
 *.log
 *.tsbuildinfo
-db/
+/db/
 db-backups/
 prisma/db/
 backend/test.db
@@ -48,3 +51,8 @@ download/
 monitoring/secrets/*
 !monitoring/secrets/.gitkeep
 !monitoring/secrets/*.example
+
+# Development email capture transport (.dev-emails/) — test emails written to disk
+.dev-emails/
+.deps-store/
+node_modules

@@ -1,20 +1,21 @@
 {
-  "$schema_note": "ACQUISITIONOS_CODEBASE_MANIFEST.json \u2014 integrity manifest per AGENTS.md section 6. Purpose: detect CURRENT CODE != OLD CODE before an agent continues from a stale workspace. Hashes are first-16-hex of SHA256 recorded at generation time.",
-  "generatedAtUTC": "2026-10-04T06:29:54Z",
-  "generatedByAgentSession": "product-requirements-audit session (credit idempotency fix + discovery resume + assistant durable history + business profiles end-to-end + workflow scheduler/timezone/approval + signup 50 + hardening)",
+  "$schema_note": "ACQUISITIONOS_CODEBASE_MANIFEST.json — integrity manifest per AGENTS.md section 6. Purpose: detect CURRENT CODE != OLD CODE before an agent continues from a stale workspace. Hashes are first-16-hex of SHA256 recorded at generation time.",
+  "generatedAtUTC": "2026-12-30T04:39:16.000Z",
+  "generatedByAgentSession": "NEW-01 / EXP-01 core 12-stage workflow integrity slice: canonical lead-stage vocabulary module + writer canonicalization (pipeline-service, deals-create route, autonomous-outreach-engine), UI display-safety for canonical stages, ai_analysis_complete notification type added to notification-service contract, and 12-stage lifecycle E2E regression + focused unit suites.",
   "workspace": {
-    "path": "/home/z/my-project",
-    "branch": "main",
-    "headCommit": "51fdcff5c8f67a19fdf7d9094ac547c04abfb9ce (pre-task; implementation done on top as uncommitted forward work)",
-    "priorRecordedHead": "9895a0056e7997295c6a3842459f8424c52f4519",
-    "direction": "FORWARD (audit + forward-only implementation; no rollback, no reset, additive schema only)",
-    "headCommitSubject": "3fb6a37f-0ed8-404c-902f-206e5f382428",
-    "headCommitDateUTC": "2026-10-04T01:15:08Z"
+    "path": "/home/z/my-project/aqos",
+    "branch": "test",
+    "headCommit": "48ae90745a745e2cd8afd418da7a2ba6ed932570",
+    "priorRecordedHead": "68701e64b1ed0a37ddb6a808da271d5675dbc467",
+    "direction": "FORWARD — NEW-01 vertical slice on GitHub test: canonical stage vocabulary validation/normalization at Lead.stage write boundaries, canonical proposal_sent write from deals-create (previously UI-only `proposal`), meeting_booked→meeting_scheduled engine target fix, UI STAGE_LABELS/COLORS for canonical values, board column alias resolution, ai_analysis_complete notification type, 12-stage E2E + unit regression tests. No security, consent, rate-limit, credit or entitlement control was removed or weakened.",
+    "headCommitSubject": "fix(notifications): align service contract with emitted workflow types",
+    "headCommitDateUTC": "2026-12-29/30 (canonical head at slice start; this slice commits on top)",
+    "sourceOfTruth": "GitHub test branch; exact source/test head and CI recorded separately after this slice is pushed."
   },
   "implementationMilestone": "AUDIT+IMPLEMENT: deductCredits/refundCredits idempotency write-path fixed; discovery resume-on-navigation (discovery-resume.ts + mount re-attach + poll failure cutoff); assistant durable conversation store (assistant-conversation-store.ts + restore + regenerate guard); Business Profiles end-to-end (BusinessProfile model additive, business_profiles entitlement free=1/starter=1/pro=3/elite=7, /api/business-profiles CRUD, settings section, discover profile-mode, workflow profileId association); workflow scheduler wired (/api/cron/workflow-scheduler + timezone-aware catch-up + stuck-run recovery + execute/duplicate entitlement + requiresApproval human-approval gate + starter limits); signup EXACTLY 50 credits + signup_reward ledger + onboarding +25 removed; personal context in workflow ai_outreach/outreach-sender/lead-outreach/sales-assistant; anti-fabrication prompt hardening; robots.txt compliance; prompt-injection sanitization; phone validation on leads API; gmail send lead-ownership; sequence AI sends draft-by-default; AI no longer auto-marks closed_lost; batch-research repaired against current schema",
   "criticalFeatureMarkers": {
     "ai_workflow_creation_entitlement": {
-      "verdict": "EXISTS \u2014 Pro+Elite allowed, Free/Starter 403",
+      "verdict": "EXISTS — Pro+Elite allowed, Free/Starter 403",
       "files": [
         "src/app/api/workflows/ai-generate/route.ts",
         "src/lib/entitlement-service.ts",
@@ -25,7 +26,7 @@
       "marker": "hasFeatureAccess(userPlan, 'workflow_access') + entitlement table pro/elite enabled:true, free/starter enabled:false"
     },
     "phone_profile": {
-      "verdict": "EXISTS \u2014 241 countries, 10-digit local max, digits-only, legacy round-trip",
+      "verdict": "EXISTS — 241 countries, 10-digit local max, digits-only, legacy round-trip",
       "files": [
         "src/lib/phone.ts",
         "src/app/api/settings/profile/route.ts",
@@ -35,7 +36,7 @@
       "marker": "MAX_LOCAL_PHONE_DIGITS = 10; COUNTRY_CALLING_CODES (241 entries); validateSubmittedPhone shared client+server"
     },
     "lead_discovery": {
-      "verdict": "EXISTS \u2014 active path /api/leads/discover",
+      "verdict": "EXISTS — active path /api/leads/discover",
       "files": [
         "src/components/dashboard/discover-tab.tsx",
         "src/lib/lead-discovery-service.ts",
@@ -47,7 +48,7 @@
       "marker": "startDiscoveryJob + idempotencyKey `${jobId}:lead:${n}` + refundCredits + checkDuplicate"
     },
     "workflow_automation": {
-      "verdict": "EXISTS \u2014 full engine",
+      "verdict": "EXISTS — full engine",
       "files": [
         "src/lib/workflow-engine.ts",
         "src/lib/workflow-executor.ts",
@@ -61,7 +62,7 @@
       "marker": "executeWorkflow + scheduled trigger check + DLQ + pause/resume/retry/replay"
     },
     "user_preference_personal_context": {
-      "verdict": "EXISTS \u2014 merged forward 2026-10-04 per explicit PART 18 authorization (exact previous impl unrecoverable: absent from workspace, git history, upload specs, download artifacts)",
+      "verdict": "EXISTS — merged forward 2026-10-04 per explicit PART 18 authorization (exact previous impl unrecoverable: absent from workspace, git history, upload specs, download artifacts)",
       "files": [
         "src/lib/personal-context.ts",
         "src/app/api/settings/personal-context/route.ts",
@@ -76,7 +77,7 @@
       "marker": "parsePersonalContext + buildPersonalContextBlock + /api/settings/personal-context"
     },
     "discover_context_campaign_selector": {
-      "verdict": "EXISTS \u2014 merged forward 2026-10-04 per explicit PART 18 authorization (same recovery conclusion)",
+      "verdict": "EXISTS — merged forward 2026-10-04 per explicit PART 18 authorization (same recovery conclusion)",
       "files": [
         "src/components/dashboard/discover-tab.tsx (context selector, both search modes, localStorage persistence)",
         "src/app/api/leads/discover/route.ts (body.context: ownership check + instruction merge)",
@@ -86,15 +87,15 @@
       "marker": "DiscoveryJobContext {mode:'none'|'campaign'|'business'} + context.campaignId ownership verified server-side"
     },
     "lead_detail_shell_bounded_portal": {
-      "verdict": "FIXED 2026-10-04 \u2014 anchor now rendered in null branch so portal target resolves; dialog renders inside [data-app-content-region]",
+      "verdict": "FIXED 2026-10-04 — anchor now rendered in null branch so portal target resolves; dialog renders inside [data-app-content-region]",
       "files": [
         "src/components/dashboard/lead-detail-panel.tsx",
         "src/__tests__/components/lead-detail-portal.test.tsx (regression test)"
       ],
-      "marker": "if (!lead) return <span ref={anchorRef} .../> \u2014 anchor unconditional like MetricDetailDrawer"
+      "marker": "if (!lead) return <span ref={anchorRef} .../> — anchor unconditional like MetricDetailDrawer"
     },
     "business_profiles": {
-      "verdict": "EXISTS \u2014 multi-profile per user, server-side plan limits (free=1/starter=1/pro=3/elite=7 active), ownership enforced",
+      "verdict": "EXISTS — multi-profile per user, server-side plan limits (free=1/starter=1/pro=3/elite=7 active), ownership enforced",
       "files": [
         "prisma/schema.prisma",
         "src/app/api/business-profiles/route.ts",
@@ -107,7 +108,7 @@
       "marker": "canPerformAction(plan,'business_profiles',activeCount) in POST/PUT; BusinessProfile model; @@index([userId, status])"
     },
     "discovery_idempotency": {
-      "verdict": "FIXED \u2014 ledger row now written under the composite idempotent action the pre-check queries; refund idempotent too",
+      "verdict": "FIXED — ledger row now written under the composite idempotent action the pre-check queries; refund idempotent too",
       "files": [
         "src/lib/credit-service.ts",
         "src/lib/lead-discovery-service.ts",
@@ -116,7 +117,7 @@
       "marker": "ledgerAction written as action: ledgerAction; refundCredits(idempotencyKey) `${action}_refund_idempotent_${key}`"
     },
     "discovery_resume_on_navigation": {
-      "verdict": "EXISTS \u2014 mount re-attach from persisted snapshot without re-POST",
+      "verdict": "EXISTS — mount re-attach from persisted snapshot without re-POST",
       "files": [
         "src/lib/discovery-resume.ts",
         "src/components/dashboard/discover-tab.tsx",
@@ -125,7 +126,7 @@
       "marker": "pickResumableJobFromStorage(localStorage) on mount; poll failure cutoff MAX_POLL_FAILURES=5"
     },
     "assistant_durable_history": {
-      "verdict": "EXISTS \u2014 durable store + mount restore + regenerate double-fire guard",
+      "verdict": "EXISTS — durable store + mount restore + regenerate double-fire guard",
       "files": [
         "src/lib/assistant-conversation-store.ts",
         "src/components/dashboard/assistant-tab.tsx",
@@ -134,7 +135,7 @@
       "marker": "acq-os-assistant-conversations store; restore-on-mount; persist-on-change effect"
     },
     "workflow_scheduler": {
-      "verdict": "EXISTS \u2014 server-side cron heartbeat + timezone catch-up + restart recovery + approval gate",
+      "verdict": "EXISTS — server-side cron heartbeat + timezone catch-up + restart recovery + approval gate",
       "files": [
         "src/app/api/cron/workflow-scheduler/route.ts",
         "src/lib/workflow-triggers.ts",
@@ -145,13 +146,30 @@
       "marker": "POST /api/cron/workflow-scheduler (CRON_SECRET); shouldFireSchedule zoned w/ SCHEDULE_CATCHUP_MINUTES=15; WorkflowDefinition.requiresApproval; execute/duplicate entitlement gates"
     },
     "signup_credit_reward": {
-      "verdict": "FIXED \u2014 exactly 50 credits, explicit in user.create + signup_reward ledger row; onboarding +25 future award removed",
+      "verdict": "FIXED — exactly 50 credits, explicit in user.create + signup_reward ledger row; onboarding +25 future award removed",
       "files": [
         "src/app/api/auth/signup/route.ts",
         "src/app/api/settings/onboarding/route.ts",
         "src/lib/credit-service.ts"
       ],
       "marker": "SIGNUP_REWARD_CREDITS=50; action signup_reward ledger"
+    },
+    "canonical_lead_stage_vocabulary": {
+      "verdict": "EXISTS — single canonical Lead.stage vocabulary (discovered, analyzed, contacted, replied, interested, meeting_scheduled, meeting_completed, negotiation, proposal_sent, closed_won, closed_lost) validated at moveLeadToStage + canonical writes from deals-create and the autonomous engine; unambiguous aliases (proposal, meeting_booked, won, lost) normalized; unknown values rejected; UI board resolves canonical values onto existing columns",
+      "files": [
+        "src/lib/lead-stage-vocabulary.ts",
+        "src/lib/pipeline-service.ts",
+        "src/app/api/leads/[id]/deals/route.ts",
+        "src/lib/autonomous-outreach-engine.ts",
+        "src/lib/types.ts",
+        "src/components/dashboard/pipeline-tab.tsx",
+        "tests/unit/lead-stage-vocabulary.test.ts",
+        "tests/unit/move-stage-canonicalization.test.ts",
+        "tests/unit/deal-proposal-stage-canonicalization.test.ts",
+        "tests/unit/autonomous-engine-stage-targets.test.ts",
+        "tests/e2e/twelve-stage-lifecycle.test.ts"
+      ],
+      "marker": "CANONICAL_LEAD_STAGES + toCanonicalStage + CANONICAL_PRE_PROPOSAL_STAGES in lead-stage-vocabulary.ts"
     }
   },
   "files": {
@@ -252,7 +270,18 @@
     "src/__tests__/lib/discovery-resume.test.ts": "e983938371f72d0b",
     "src/__tests__/lib/assistant-conversation-store.test.ts": "cff5b2206a3403de",
     "tests/integration/business-profiles.test.ts": "d241fee530da5ca2",
-    "tests/unit/workflow-schedule-timezone.test.ts": "d15e84c0c57755a8"
+    "tests/unit/workflow-schedule-timezone.test.ts": "d15e84c0c57755a8",
+    "src/lib/lead-stage-vocabulary.ts": "82a962d2f8792501 — NEW — canonical lead stage vocabulary, aliases, pre-proposal gate set",
+    "tests/unit/lead-stage-vocabulary.test.ts": "c142ecac9a10a312 — NEW — vocabulary unit suite (6 tests)",
+    "tests/unit/move-stage-canonicalization.test.ts": "9b6b5c2b7c313e6e — NEW — moveLeadToStage validation/normalization suite (8 tests)",
+    "tests/unit/deal-proposal-stage-canonicalization.test.ts": "961681f3a7568ec8 — NEW — deals-create canonical proposal_sent suite (9 tests)",
+    "tests/unit/autonomous-engine-stage-targets.test.ts": "dde469d2919c493d — NEW — engine trigger→stage canonical target suite (4 tests)",
+    "tests/e2e/twelve-stage-lifecycle.test.ts": "ea4b93e3248e9d0c — NEW — 12-stage lifecycle E2E regression (11 tests)",
+    "src/lib/pipeline-service.ts": "1f9b0d38bd5d6653 — UPDATED in NEW-01 slice (stage canonicalization / notification contract / display safety)",
+    "src/lib/autonomous-outreach-engine.ts": "ae967030bd2af26d — UPDATED in NEW-01 slice (stage canonicalization / notification contract / display safety)",
+    "src/lib/notification-service.ts": "de3583eea28b3022 — UPDATED in NEW-01 slice (stage canonicalization / notification contract / display safety)",
+    "src/lib/types.ts": "87402b10694056f3 — UPDATED in NEW-01 slice (stage canonicalization / notification contract / display safety)",
+    "src/components/dashboard/pipeline-tab.tsx": "7324c8103bc356a1 — UPDATED in NEW-01 slice (stage canonicalization / notification contract / display safety)"
   },
   "untrackedApplicationFiles": [
     "ACQUISITIONOS_CURRENT_STATE.md (created this session)",
@@ -260,7 +289,7 @@
   ],
   "database": {
     "path": "db/custom.db",
-    "note": "LIVE database \u2014 hash intentionally NOT recorded (changes during normal app operation). Never reset (AGENTS.md sections 20-21). Size at previous session: 4,861,952 bytes. Any schema change must be additive + forward-only."
+    "note": "LIVE database — hash intentionally NOT recorded (changes during normal app operation). Never reset (AGENTS.md sections 20-21). Size at previous session: 4,861,952 bytes. Any schema change must be additive + forward-only."
   },
   "prohibitedOperationsReminder": [
     "git reset / revert / checkout-old / restore-from-history",
@@ -270,5 +299,521 @@
     "deleting untracked/unfamiliar files (section 33)",
     "template reinitialization of /home/z/my-project (section 34)"
   ],
-  "verificationInstructions": "After any restart: recompute sha256 of the files above, compare with recorded values, verify criticalFeatureMarkers still resolve, then read ACQUISITIONOS_CURRENT_STATE.md. Any mismatch means investigate FIRST (AGENTS.md section 4) \u2014 never continue coding blindly."
+  "verificationInstructions": "After any restart: recompute sha256 of the files above, compare with recorded values, verify criticalFeatureMarkers still resolve, then read ACQUISITIONOS_CURRENT_STATE.md. Any mismatch means investigate FIRST (AGENTS.md section 4) — never continue coding blindly. Before coding, also read docs/product/MASTER-REQUIREMENTS.md, docs/ai/AI-PLATFORM-REQUIREMENTS.md, docs/ai/CONTEXT-MEMORY-KNOWLEDGE-GRAPH.md, docs/ai/AGENT-OPERATING-CONTRACT.md and docs/product/REQUIREMENTS-TRACEABILITY.md. repositoryAuditSnapshot is GitHub-only and does not verify a local working tree.",
+  "repositoryAuditSnapshot": {
+    "observedAtUTC": "2026-12-10",
+    "source": "GitHub repository metadata and selected files on develop; no local filesystem access",
+    "repository": "Hugs-4-Bugs/AQ-OS",
+    "branch": "develop",
+    "headCommit": "686db3304169d5b727ebd12de3c15087caf3872a",
+    "mainHeadCommit": "30926c31cccbfb82bc0d047948f69c1e40221908",
+    "localWorkspaceVerification": "NOT_VERIFIED",
+    "localDatabaseOrEnvironmentAccess": "NONE",
+    "graphify": {
+      "assetsPresent": true,
+      "reportGeneratedAt": "2026-10-19",
+      "reportSourceCommit": "b1eb92e0",
+      "auditedDevelopCommit": "686db3304169d5b727ebd12de3c15087caf3872a",
+      "freshness": "STALE",
+      "localCliInstalled": "UNKNOWN"
+    },
+    "openAiWork": {
+      "pr140": {
+        "state": "MERGED",
+        "head": "8e48422906be9abe56e93bc829bf925656de701c",
+        "mergeCommit": "684339e3d60d4f05b03143f2b8d5d9ce1c60eeae",
+        "ciRun": 48278339147,
+        "ciConclusion": "SUCCESS",
+        "liveInference": "PENDING",
+        "graphSynthesis": "PENDING",
+        "twoUserBrowserTest": "PENDING",
+        "ownerAcceptedDeferred": true
+      },
+      "pr143": {
+        "state": "CLOSED_SUPERSEDED",
+        "head": "707095e7c2ecf663d20a838f48645e3120e23bc5",
+        "ciRun": 48470657308,
+        "ciConclusion": "SUCCESS",
+        "supersededBy": 146,
+        "loadTest": "PENDING"
+      },
+      "pr145": {
+        "state": "MERGED",
+        "head": "40fbde6e1316ee2c306cf1265771e02cbf2193f1",
+        "mergeCommit": "017e7d45c4f2cb4e10349baf1f881c10d0e9aa0a",
+        "ciRun": 48470630002,
+        "ciConclusion": "SUCCESS"
+      },
+      "pr146": {
+        "state": "MERGED",
+        "head": "40c5ea5659576f52ec328fb6a0ff1d53fa6f908e",
+        "mergeCommit": "96719caff4659074d84fd5eaa6feb7a7313c2b35",
+        "ciRun": 48471192179,
+        "ciConclusion": "SUCCESS",
+        "loadTest": "PENDING"
+      },
+      "pr147": {
+        "state": "MERGED",
+        "head": "2d56c87eaeafe5bb0ac9d9a4fdb59c017478f6a5",
+        "mergeCommit": "686db3304169d5b727ebd12de3c15087caf3872a",
+        "ciRun": 48472136962,
+        "ciConclusion": "SUCCESS",
+        "testsPassed": 3668,
+        "testsSkipped": 6,
+        "filesPassed": 190,
+        "filesSkipped": 2,
+        "codexCodeReview": "NO_MAJOR_ISSUES",
+        "securityReview": "NOT_SEPARATELY_RECORDED",
+        "gitGuardian": "SUCCESS"
+      }
+    },
+    "openIssues": [
+      139,
+      141
+    ],
+    "note": "This snapshot supplements but does not replace the 2026-10-04 local-workspace hashes and feature manifest below. Do not infer local workspace parity from GitHub.",
+    "ollamaDesktop": {
+      "observedAt": "2026-12-10",
+      "endpoint": "http://127.0.0.1:11434",
+      "status": "CONNECTION_REFUSED in user-provided desktop screenshot",
+      "modelDownload": "USER_DECLINED_FURTHER_MODEL_DOWNLOADS",
+      "liveInference": "NOT_VERIFIED"
+    }
+  },
+  "latestGitHubImplementation": {
+    "updatedAtUTC": "2026-12-28",
+    "branch": "test",
+    "baseDevelopCommit": "f76726d76528b5dda0e238c78be7c160a4aee679",
+    "phase": 1,
+    "status": "PHASE_1_OPEN_PHASE_2_IN_PROGRESS_OWNER_EXCEPTION",
+    "trackingIssues": [
+      150,
+      151
+    ],
+    "implementationFiles": [
+      "src/lib/workspace-invitation-email.ts",
+      "src/lib/invite-lifecycle-service.ts",
+      "src/lib/invitation-recipient-guard.ts",
+      "src/lib/invitation-http-error.ts",
+      "src/app/api/team/route.ts",
+      "src/app/api/settings/team/invite/route.ts",
+      "src/app/api/settings/org/invites/route.ts",
+      "src/app/api/settings/org/invites/[id]/route.ts",
+      "src/app/api/team/invite/[token]/route.ts",
+      "tests/unit/workspace-invitation-email.test.ts",
+      "tests/unit/invitation-email-normalization.test.ts",
+      "tests/unit/invite-lifecycle-normalization.test.ts",
+      "tests/unit/invitation-http-error.test.ts",
+      "src/app/api/deals/[id]/route.ts",
+      "tests/unit/deal-child-tenant-isolation.test.ts",
+      "src/app/api/leads/[id]/reminders/route.ts",
+      "tests/unit/reminder-child-tenant-isolation.test.ts",
+      "src/lib/meetings/meeting-orchestration-service.ts",
+      "tests/unit/meeting-orchestration-tenant-isolation.test.ts",
+      "src/lib/meetings/crm-sync.ts",
+      "tests/unit/meeting-crm-sync-tenant-isolation.test.ts",
+      "src/app/api/notifications/[id]/route.ts",
+      "src/app/api/notifications/[id]/read/route.ts",
+      "src/app/api/notifications/mark-read/route.ts",
+      "src/lib/notification-engine.ts",
+      "tests/unit/notification-tenant-isolation.test.ts",
+      "src/lib/ai/lead-analysis-engine.ts",
+      "tests/unit/lead-analysis-tenant-isolation.test.ts"
+    ],
+    "verification": {
+      "typescript": "PASS_EXACT_HEAD",
+      "eslint": "PASS_EXACT_HEAD",
+      "fullVitest": "PASS_EXACT_HEAD",
+      "productionBuild": "PASS_EXACT_HEAD",
+      "workspaceSeatAndAuditChainMigrationFixture": "PASS_CI_DISPOSABLE_DATABASE",
+      "isolatedHttpIntegrationDbPreparation": "PASS_CI",
+      "productionRestore": "PENDING",
+      "postgresConcurrency": "PENDING",
+      "realInviteEmail": "PENDING",
+      "livePaymentWebhooks": "PENDING",
+      "twoAccountBrowserAcceptance": "PENDING",
+      "localMacCheckout": "PARTIAL_FAILED_ON_PRIOR_HEAD_cfc9b427; documentation head advanced after local run",
+      "exactHead": "c4019895af3a82f7bc0e4a27066a8394fdb372d7",
+      "exactHeadCiRun": 52149138883,
+      "exactHeadCiConclusion": "SUCCESS",
+      "exactHeadCiUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52149138883",
+      "localBrowserAcceptance": "PENDING",
+      "localTestSummary": "3838 passed, 2 failed, 6 skipped; signup SMTP 535 and empty-string provider env var test failure; Node v26.7.0",
+      "localTypeScript": "4_GENERATED_NEXT_TYPES_ERRORS",
+      "localEslint": "0_ERRORS_19_WARNINGS",
+      "localBuild": "COMPLETED_WITH_TYPESCRIPT_VALIDATION_SKIPPED_IGNORE_BUILD_ERRORS_TRUE; local standalone included .env and db/custom.db"
+    },
+    "notes": [
+      "Invitation links are delivered through existing Resend/SMTP infrastructure and never returned by the delivery helper or logged.",
+      "Invitation creation remains successful when email delivery fails; response explicitly reports emailSent=false and invitation can be resent.",
+      "Normalized member and pending-invite duplicate checks run inside seat-reservation transactions.",
+      "Expected invitation acceptance failures map to 4xx; unknown infrastructure failures remain 500.",
+      "No live email was sent; no schema or database changes were made.",
+      "2026-12-27: analyzeLead authorizes the lead with resolveLeadForExecution before reading a cached LeadAnalysis; regression tests cover foreign-tenant denial before cache lookup and authorized-owner cache hits.",
+      "Exact source-head CI #52149138883 passed the full unit/integration suite, TypeScript/ESLint and production build on c4019895af3a82f7bc0e4a27066a8394fdb372d7.",
+      "Owner scope amendment: PostgreSQL-specific concurrency/migration, cross-process audit sequencing and horizontal-scale/load proof are deferred to a later scale/readiness pass. Functional current-scale acceptance remains required.",
+      "No local Mac, live invitation email, live payment, production database, production restore, merge or deployment was accessed or performed.",
+      "2026-12-28: owner delivery priority recorded in FINAL-EXECUTION-RULE §8 and AGENTS §50 — meet approved client/user requirements securely at current scale; avoid speculative scaling/perfectionism without demonstrated need; no acceptance criterion is waived.",
+      "Owner-provided local verification on cfc9b427b67463f9e52dafa6b79a17f11802717b: Vitest 3838 passed/2 failed/6 skipped; one failure was SMTP 535 on signup, another was caused by blank provider env vars in the test invocation. TypeScript found 4 generated .next/types errors; ESLint 0 errors/19 warnings; production build completed while ignoreBuildErrors=true skipped type validation. Node v26.7.0 differs from CI Node 20.",
+      "Local dev startup loaded .env and env-safeguard created .env.backup; clean-standalone copied .env and db/custom.db into .next/standalone. No deployment is evidenced. Do not upload/commit/deploy this local standalone artifact.",
+      "Signup log showed logAuthEvent JSON.parse failing on plain-text details and swallowing the error; record this within existing Phase 1 transactional-audit work."
+    ],
+    "implementationSourceHead": "c4019895af3a82f7bc0e4a27066a8394fdb372d7",
+    "lastDocumentationCheckpoint": "57147022b753c488133f9461609fb0654c48fd78",
+    "exactHead": "c4019895af3a82f7bc0e4a27066a8394fdb372d7",
+    "pullRequest": 160,
+    "ciRun": 52149138883,
+    "ciConclusion": "SUCCESS",
+    "outstandingGates": [
+      "Complete tenant/resource classification and tests for every in-scope resource/service boundary",
+      "Resolve lead-export role and owner-vs-workspace policy, then enforce and test the approved rule",
+      "Complete single-instance transactional audit call-site review; required security audit writes must roll back the business mutation on failure",
+      "Record owner decision for transfer/succession; preserve and test immutable-owner/last-owner behavior",
+      "Verify additive migration/backfill and data preservation against the current supported database using a non-destructive existing-checkout workflow",
+      "Complete authenticated two-account browser invitation acceptance",
+      "Run authorized sandbox/test-mode payment webhook verification if test credentials are available",
+      "Receive independent review of current PR head and address findings",
+      "Complete user's local checkout/app verification and final issue/PR acceptance"
+    ],
+    "discussions": "Repository Discussions disabled; track decisions in PR #160 and issue #150",
+    "note": "GitHub-only source and CI evidence. No local Mac checkout/database/secrets or production provider/resource was accessed. Phase 2–10 are separate issues #151–#159 and not started.",
+    "audit": {
+      "tenantResourceInventory": "PARTIAL",
+      "inventoryDocument": "docs/security/PHASE1-TENANT-ISOLATION-INVENTORY.md",
+      "inventoryPr": 161,
+      "candidateApiRouteCount": 228,
+      "totalApiRouteCount": 594,
+      "auditEventAtomicity": "INCOMPLETE_SINGLE_INSTANCE_CALLSITE_REVIEW",
+      "auditChainMultiInstanceSafety": "DEFERRED_BY_OWNER_SCALE_READINESS",
+      "ownerTransferLastOwnerPolicy": "OWNER_DECISION_REQUIRED; current code protects immutable owner and blocks deletion of an account that owns an organization",
+      "exactHead": "c4019895af3a82f7bc0e4a27066a8394fdb372d7",
+      "ciRun": 52149138883,
+      "leadExportPolicy": "OWNER_DECISION_REQUIRED — workspace export vs owner-only scope and role permission not settled",
+      "independentlyReviewedLatestHead": false,
+      "sourceImplementationHead": "3f83354cba4d3fe3d5f479da2e742231f5d04814",
+      "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52149138883",
+      "aiLeadAnalysisCacheAuthorization": "FIXED_AND_TESTED_ON_EXACT_SOURCE_HEAD",
+      "postgresConcurrency": "DEFERRED_BY_OWNER_SCALE_READINESS",
+      "currentDatabaseDataPreservation": "PENDING_EXISTING_CHECKOUT_VERIFICATION",
+      "productionRestore": "NOT_PERFORMED_OR_AUTHORIZED"
+    },
+    "pullRequests": {
+      "phase1": 160,
+      "tenantInventory": 161,
+      "aiVerification": 149
+    },
+    "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52149138883",
+    "sourceImplementationHead": "c4019895af3a82f7bc0e4a27066a8394fdb372d7",
+    "documentationCheckpointHead": "57147022b753c488133f9461609fb0654c48fd78",
+    "phase2": {
+      "issue": 151,
+      "status": "IN_PROGRESS_OWNER_AUTHORIZED_EARLY_START",
+      "implementationAndTestHead": "070955f607cae6507d4968f7efe4763782a9352a",
+      "changes": [
+        "BYOK saved row is authoritative; inactive/invalid/corrupt row blocks platform fallback",
+        "provider settings availability matches the same resolver",
+        "new/replaced BYOK stays inactive until explicit successful provider validation",
+        "validation activation is bound to encrypted credential SHA-256 version",
+        "validation failure invalidation is bound to encrypted credential SHA-256 version",
+        "connect/replace/preferences/disconnect/validate/invalidate writes have transactional actor-attributed audit events",
+        "provider secret redaction is applied centrally to completion errors, validation responses and persisted health diagnostics"
+      ],
+      "changedFiles": [
+        "src/lib/ai/user-ai-provider-service.ts",
+        "src/lib/ai/model-discovery.ts",
+        "src/lib/ai/ai-provider.ts",
+        "src/lib/ai/agent-runtime.ts",
+        "src/lib/ai/provider-secret-redaction.ts",
+        "src/app/api/integrations/ai-providers/route.ts",
+        "src/app/api/integrations/ai-providers/validate/route.ts",
+        "src/components/dashboard/ai-providers-panel.tsx"
+      ],
+      "tests": [
+        "tests/unit/agent-encryption.test.ts",
+        "tests/unit/ai-provider-validation-route.test.ts",
+        "tests/unit/ai-provider-configuration-route.test.ts",
+        "tests/unit/provider-routing.test.ts",
+        "tests/unit/provider-secret-redaction.test.ts",
+        "tests/unit/multi-model-orchestration.test.ts"
+      ],
+      "verifiedBySourceInspection": [
+        "BYOK encryption and per-user storage already existed",
+        "Request-scoped credential option is used in inspected orchestration and agent-runtime paths",
+        "No per-user process.env mutation found in those inspected paths",
+        "Saved BYOK failures no longer silently fall through to platform keys",
+        "Credential state changes and audit events share a transaction"
+      ],
+      "pending": [
+        "Exact-head CI and local verification",
+        "Owner decision on user opt-in and plan entitlement for platform-managed credentials",
+        "Owner decision on workspace-shared credential ownership and role policy",
+        "Dedicated encryption key configuration, key rotation and legacy ciphertext migration plan",
+        "Connect the real provider cost ledger to central execution using verified token splits/prices",
+        "Enforce reliable pre-call hard daily/monthly spend ceilings; current alerts are post-record only",
+        "Provider-specific request quotas and additional orchestration/agent cross-tenant concurrency evidence",
+        "Independent review and Phase 2 acceptance"
+      ],
+      "exactHeadCI": {
+        "runId": 52316343410,
+        "status": "PENDING",
+        "conclusion": null,
+        "url": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52316343410"
+      }
+    }
+  },
+  "latestPhaseExecutionCheckpoint": {
+    "recordedAt": "2026-12-28",
+    "repository": "Hugs-4-Bugs/AQ-OS",
+    "implementationBranch": "test",
+    "phase1": "IN_PROGRESS_NOT_ACCEPTED",
+    "phase1Issue": 150,
+    "phase2": "IN_PROGRESS_OWNER_AUTHORIZED_EARLY_START",
+    "phase2Issue": 151,
+    "implementationAndTestHead": "68701e64b1ed0a37ddb6a808da271d5675dbc467",
+    "exactHeadCiRun": 52329217480,
+    "exactHeadCiConclusion": "SUCCESS",
+    "exactHeadCiUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52329217480",
+    "phase3to10": "NOT_STARTED",
+    "mergeAuthorized": false,
+    "deploymentAuthorized": false,
+    "documentationHead": "68701e64b1ed0a37ddb6a808da271d5675dbc467",
+    "documentationCiRun": 52331445491,
+    "documentationCiConclusion": "SUCCESS"
+  },
+  "latestVerifiedState": {
+    "phase": "Phase 1 — workspace foundations, RBAC, seats",
+    "status": "IN PROGRESS — NOT COMPLETE",
+    "exactHead": "c4019895af3a82f7bc0e4a27066a8394fdb372d7",
+    "ciRun": 52149138883,
+    "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52149138883",
+    "result": "SUCCESS",
+    "verified": [
+      "Full Vitest unit/integration suite",
+      "TypeScript and ESLint",
+      "Production build",
+      "Owner-only lead resolution now precedes cached AI lead-analysis lookup",
+      "Regression: foreign tenant denied before cached LeadAnalysis query",
+      "Regression: authorized owner still receives fresh cached analysis without credits",
+      "GET AI analysis already applies canUserAccessLead before lookup",
+      "Meeting prep route constrains meeting to authenticated user and checks linked lead/deal access",
+      "Previous tenant/child-resource fixes recorded in the preceding Phase 1 checkpoints"
+    ],
+    "pending": [
+      "Complete tenant/resource classification and tests for every in-scope resource/service boundary",
+      "Resolve lead-export role and owner-vs-workspace policy, then enforce and test the approved rule",
+      "Complete single-instance transactional audit call-site review; required security audit writes must roll back the business mutation on failure",
+      "Record owner decision for transfer/succession; preserve and test immutable-owner/last-owner behavior",
+      "Verify additive migration/backfill and data preservation against the current supported database using a non-destructive existing-checkout workflow",
+      "Complete authenticated two-account browser invitation acceptance",
+      "Run authorized sandbox/test-mode payment webhook verification if test credentials are available",
+      "Receive independent review of current PR head and address findings",
+      "Complete user's local checkout/app verification and final issue/PR acceptance"
+    ],
+    "deferredByOwner": {
+      "tenantResourceInventory": "PARTIAL",
+      "inventoryDocument": "docs/security/PHASE1-TENANT-ISOLATION-INVENTORY.md",
+      "inventoryPr": 161,
+      "candidateApiRouteCount": 228,
+      "totalApiRouteCount": 594,
+      "auditEventAtomicity": "INCOMPLETE_SINGLE_INSTANCE_CALLSITE_REVIEW",
+      "auditChainMultiInstanceSafety": "DEFERRED_BY_OWNER_SCALE_READINESS",
+      "ownerTransferLastOwnerPolicy": "OWNER_DECISION_REQUIRED; current code protects immutable owner and blocks deletion of an account that owns an organization",
+      "exactHead": "c4019895af3a82f7bc0e4a27066a8394fdb372d7",
+      "ciRun": 52149138883,
+      "leadExportPolicy": "OWNER_DECISION_REQUIRED — workspace export vs owner-only scope and role permission not settled",
+      "independentlyReviewedLatestHead": false,
+      "sourceImplementationHead": "3f83354cba4d3fe3d5f479da2e742231f5d04814",
+      "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52149138883",
+      "aiLeadAnalysisCacheAuthorization": "FIXED_AND_TESTED_ON_EXACT_SOURCE_HEAD",
+      "postgresConcurrency": "DEFERRED_BY_OWNER_SCALE_READINESS",
+      "currentDatabaseDataPreservation": "PENDING_EXISTING_CHECKOUT_VERIFICATION",
+      "productionRestore": "NOT_PERFORMED_OR_AUTHORIZED"
+    }
+  },
+  "recentChanges": [
+    "tests/integration/workspace-invitation-lifecycle.test.ts — mocked Prisma/service API contract coverage; no live provider or DB claim",
+    "src/app/api/deals/[id]/route.ts + tests/unit/deal-child-tenant-isolation.test.ts — parent lead scoping verified on exact-head CI 51986987284",
+    "src/app/api/leads/[id]/reminders/route.ts + tests/unit/reminder-child-tenant-isolation.test.ts — reminder ID/parent lead binding verified on exact-head CI 51986987284",
+    "src/lib/meetings/meeting-orchestration-service.ts + tests/unit/meeting-orchestration-tenant-isolation.test.ts — owner-only lead resolution verified on exact-head CI 51986987284",
+    "src/lib/meetings/crm-sync.ts + tests/unit/meeting-crm-sync-tenant-isolation.test.ts — linked-resource guard verified on exact-head CI 51986987284",
+    "notification API routes + src/lib/notification-engine.ts + tests/unit/notification-tenant-isolation.test.ts — owner-scoped single-item mutations verified on exact-head CI 51986987284",
+    "Documentation checkpoint d3ded3f9bba04cab9e220063029f24f8c4cad067 — phase ledger, requirements traceability, current state and codebase manifest; verified by exact-head CI #51988338052",
+    "src/lib/ai/lead-analysis-engine.ts + tests/unit/lead-analysis-tenant-isolation.test.ts — authorize the lead before cached analysis lookup; exact-head CI #52149138883 SUCCESS on c4019895af3a82f7bc0e4a27066a8394fdb372d7",
+    "docs/product/FINAL-EXECUTION-RULE.md §8 + AGENTS.md §50 — owner-approved current-scale Phase 1 scope amendment",
+    "docs/product/PHASE-EXECUTION-LEDGER.md, docs/product/REQUIREMENTS-TRACEABILITY.md and ACQUISITIONOS_CURRENT_STATE.md — updated current Phase 1 security/functional checkpoint"
+  ],
+  "governanceRule": {
+    "canonicalDocument": "docs/product/FINAL-EXECUTION-RULE.md",
+    "enforcedBy": "AGENTS.md Part I §§48–50",
+    "lockedOn": "2026-12-26; current-scale owner clarification 2026-12-27",
+    "preActionReadRequired": true,
+    "noAssistantAddedScope": true,
+    "strictPhaseOrder": [
+      150,
+      151,
+      152,
+      153,
+      154,
+      155,
+      156,
+      157,
+      158,
+      159
+    ],
+    "activePhase": 1,
+    "activePhaseIssue": 150,
+    "phase1Status": "IN_PROGRESS_NOT_COMPLETE",
+    "phases2to10": "NOT_STARTED",
+    "phase1PriorityOrder": [
+      "P0 Complete tenant/resource authorization audit",
+      "P0 Single-instance transactional audit logging; cross-instance consistency deferred by owner",
+      "P0 Owner transfer and last-owner protection; transfer/succession policy decision still required",
+      "P0 Current supported-database migration and data-preservation verification; PostgreSQL-specific migration/concurrency deferred by owner",
+      "P0 Two-account browser and invitation acceptance",
+      "P1 Sandbox/test-mode payment webhook functional verification where authorized; live payment not authorized",
+      "P1 Final independent code review and acceptance"
+    ],
+    "ownerRule": "Do not add, reinterpret, reorder, or omit requirements. Owner's dated functional-first clarification narrows only explicit scale-specific proof; unresolved product decisions require owner input.",
+    "currentScaleOwnerClarification": "Functional secure operation at current scale; scale-only PostgreSQL, cross-process and horizontal load proof deferred to scale/readiness pass.",
+    "ownerDeliveryPriority": "Satisfy explicit approved client/user requirements securely and functionally at current scale. Avoid speculative scale/perfectionism/broad refactoring without demonstrated need. This never waives functional requirements, authorization, privacy, data integrity, regression coverage or evidence gates.",
+    "phaseGateOverride": {
+      "recordedAt": "2026-12-28",
+      "ownerInstruction": "now proceed to next phase",
+      "phase1": "IN_PROGRESS_NOT_ACCEPTED",
+      "phase2": "IN_PROGRESS_OWNER_AUTHORIZED_EARLY_START",
+      "phases3to10": "NOT_STARTED",
+      "mergeOrDeploymentAuthorized": false,
+      "scope": "Only authorization to commence Phase 2 while Phase 1 acceptance remains open; no Phase 1 requirements waived."
+    }
+  },
+  "lastDocumentationCheckpoint": "60fdbbba17a66baa663c5fd5de302318434029f6",
+  "sourceImplementationHead": "60fdbbba17a66baa663c5fd5de302318434029f6",
+  "exactHead": "60fdbbba17a66baa663c5fd5de302318434029f6",
+  "ciRun": 52329217480,
+  "ciConclusion": "SUCCESS",
+  "ciUrl": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52329217480",
+  "phase2": {
+    "issue": 151,
+    "status": "IN_PROGRESS_OWNER_AUTHORIZED_EARLY_START",
+    "implementationAndTestHead": "60fdbbba17a66baa663c5fd5de302318434029f6",
+    "changes": [
+      "BYOK saved row is authoritative for explicitly selected non-Z-AI providers; inactive/invalid/corrupt rows fail closed",
+      "provider settings status matches the same resolver",
+      "new/replaced BYOK remains inactive until explicit successful validation",
+      "validation activation/invalidation is bound to encrypted credential SHA-256 version",
+      "credential lifecycle mutations write actor-attributed audit events transactionally",
+      "provider diagnostics are redacted at central completion, API response and health persistence boundaries",
+      "central executeAICompletion resolves BYOK for explicit provider selections when no request-scoped credential was supplied",
+      "Z-AI is excluded from per-user BYOK; user-supplied Z-AI credentials and preferences are rejected"
+    ],
+    "changedFiles": [
+      "src/lib/ai/user-ai-provider-service.ts",
+      "src/lib/ai/model-discovery.ts",
+      "src/lib/ai/ai-provider.ts",
+      "src/lib/ai/agent-runtime.ts",
+      "src/lib/ai/provider-secret-redaction.ts",
+      "src/app/api/integrations/ai-providers/route.ts",
+      "src/app/api/integrations/ai-providers/validate/route.ts",
+      "src/app/api/integrations/ai-providers/models/route.ts",
+      "src/components/dashboard/ai-providers-panel.tsx",
+      "tests/unit/agent-encryption.test.ts",
+      "tests/unit/ai-provider-validation-route.test.ts",
+      "tests/unit/ai-provider-configuration-route.test.ts",
+      "tests/unit/ai-provider-models-route.test.ts",
+      "tests/unit/provider-routing.test.ts",
+      "tests/unit/provider-secret-redaction.test.ts"
+    ],
+    "tests": [
+      "tests/unit/agent-encryption.test.ts",
+      "tests/unit/ai-provider-validation-route.test.ts",
+      "tests/unit/ai-provider-configuration-route.test.ts",
+      "tests/unit/ai-provider-models-route.test.ts",
+      "tests/unit/provider-routing.test.ts",
+      "tests/unit/provider-secret-redaction.test.ts",
+      "tests/unit/multi-model-orchestration.test.ts"
+    ],
+    "verifiedBySourceInspection": [
+      "Explicit non-Z-AI provider calls resolve the saved per-user BYOK credential at executeAICompletion when options.credential is not provided",
+      "Active saved BYOK takes precedence over the matching platform environment key",
+      "Inactive saved BYOK blocks invocation rather than falling back to platform environment credentials",
+      "Concurrent central-boundary calls for two users use their own distinct saved credentials",
+      "No process.env mutation was found in the 45 TypeScript files under src/lib/ai inspected on the test branch"
+    ],
+    "pending": [
+      "Provider-omitted calls retain a legacy fallback chain whose first provider is Z-AI; no approved per-user default-provider policy exists",
+      "10 direct zai.chat.completions.create() callsites remain across five legacy service files; direct Z-AI web-search/page-reader calls also remain",
+      "Owner policy for explicit opt-in and plan entitlement for platform-managed credentials",
+      "Owner policy for default provider selection when multiple BYOK providers are active",
+      "Workspace-shared credential ownership, admin visibility, role rights and lifecycle",
+      "Dedicated encryption key, key rotation/key ring and legacy ciphertext migration",
+      "Provider/model/token usage attribution and verified provider pricing; current UsageTracking is request-count based and AiCostRecord is not wired to central execution",
+      "Reliable pre-call hard daily/monthly spend enforcement; existing USD budget values are post-record alert defaults only",
+      "Provider-specific request quotas and authenticated cross-tenant orchestration/agent concurrency proof",
+      "Exact source head CI passed; local checkout verification, authenticated two-account browser acceptance and independent review remain pending"
+    ],
+    "exactHeadCI": {
+      "runId": 52329217480,
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS",
+      "url": "https://github.com/Hugs-4-Bugs/AQ-OS/actions/runs/52329217480"
+    }
+  },
+  "latestPhase2Audit": {
+    "sourceTestHead": "68701e64b1ed0a37ddb6a808da271d5675dbc467",
+    "sourceTestCiRun": 52329217480,
+    "sourceTestCiConclusion": "SUCCESS",
+    "previousDocumentationHead": "68701e64b1ed0a37ddb6a808da271d5675dbc467",
+    "previousDocumentationCiRun": 52331445491,
+    "previousDocumentationCiConclusion": "SUCCESS",
+    "scope": {
+      "aiRelatedApiRouteCandidatesScanned": 209,
+      "aiServiceLibraryCandidatesScanned": 190,
+      "repositoryWideExhaustive": false
+    },
+    "directCompletionBypassesOutsideCanonicalProviderAdapter": 42,
+    "directCompletionBypassesByArea": {
+      "library": 29,
+      "apiRoutes": 13
+    },
+    "affectedFiles": [
+      "src/lib/ai/meeting-assistant.ts",
+      "src/lib/autonomous-outreach-engine.ts",
+      "src/lib/autonomous-outreach.ts",
+      "src/lib/calendar/calendar-service.ts",
+      "src/lib/competitor-intelligence-service.ts",
+      "src/lib/gap-analysis-service.ts",
+      "src/lib/lead-discovery-service.ts",
+      "src/lib/lead-enrichment-service.ts",
+      "src/lib/reply-intelligence.ts",
+      "src/lib/screenshot-service.ts",
+      "src/lib/vector-search-service.ts",
+      "src/lib/workflow-executor.ts",
+      "src/app/api/autonomous/campaign/parse/route.ts",
+      "src/app/api/calendar/ai-book/route.ts",
+      "src/app/api/discovery/parse-intent/route.ts",
+      "src/app/api/leads/[id]/analyze-website/route.ts",
+      "src/app/api/leads/[id]/analyze/route.ts",
+      "src/app/api/leads/[id]/deals/route.ts",
+      "src/app/api/leads/[id]/explain-scores/route.ts",
+      "src/app/api/leads/[id]/outreach/route.ts",
+      "src/app/api/leads/discover/suggestions/route.ts",
+      "src/app/api/sales-assistant/route.ts",
+      "src/app/api/workflows/ai-generate/route.ts"
+    ],
+    "universalBYOKRouting": "NOT_COMPLETE — provider-omitted central calls use legacy fallback beginning with Z-AI; direct completions bypass central resolver",
+    "platformManagedOptIn": "OWNER_DECISION_REQUIRED",
+    "defaultProviderSelection": "OWNER_DECISION_REQUIRED",
+    "webSearchPageReaderSDKCalls": "SEPARATE PLATFORM TOOL CALLS NOT INCLUDED IN CHAT COMPLETION COUNT",
+    "localVerification": "PENDING",
+    "independentReview": "PENDING",
+    "liveProviderValidation": "NOT_PERFORMED",
+    "mergeAuthorized": false,
+    "deploymentAuthorized": false
+  },
+  "latestDocumentationCheckpointPending": {
+    "parentSourceTestHead": "68701e64b1ed0a37ddb6a808da271d5675dbc467",
+    "pendingCommit": true,
+    "requiredExactHeadCI": true,
+    "note": "The next documentation-only commit updates the audit lower bound to 42 direct completion bypasses outside the canonical adapter; earlier documentation checkpoint CI had passed."
+  }
 }

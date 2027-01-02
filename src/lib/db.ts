@@ -207,21 +207,10 @@ ensureWritableDatabasePath();
 // constructed) and uses the CURRENT repo's schema.prisma. It's
 // idempotent — if the client is already up-to-date, prisma generate
 // completes in <1s. Skipped in production to avoid startup latency.
-// ═══════════════════════════════════════════════════════════════════
-if (process.env.NODE_ENV !== 'production') {
-  try {
-    const schemaPath = path.join(process.cwd(), 'prisma', 'schema.prisma');
-    const prismaBin = path.join(process.cwd(), 'node_modules', '.bin', 'prisma');
-    if (fs.existsSync(schemaPath) && fs.existsSync(prismaBin)) {
-      require('child_process').execSync(
-        `"${prismaBin}" generate --schema="${schemaPath}"`,
-        { stdio: 'pipe', timeout: 30000, cwd: process.cwd() }
-      );
-    }
-  } catch {
-    // If regeneration fails, continue with the existing client.
-  }
-}
+// Prisma Client generation is a setup/build responsibility, never a runtime
+// side effect. CI and the npm dev/build scripts generate the client before
+// importing this module. Regenerating here races concurrent Vitest workers
+// and can temporarily remove generated module files while other workers load.
 
 // ===== QUERY MONITORING STATE =====
 

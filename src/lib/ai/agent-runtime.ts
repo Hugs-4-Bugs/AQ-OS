@@ -72,7 +72,12 @@ import type { ToolContext } from '@/lib/ai/agent-tools';
 import { evaluateAuthorization, authorizeAndInvokeTool, type AgentToolAuthContext } from '@/lib/ai/agent-authz';
 import { escalateApproval } from '@/lib/ai/approval-escalation';
 import { executeAICompletion } from '@/lib/ai/ai-provider';
-import { resolveProviderApiKey, markProviderInvalid } from '@/lib/ai/user-ai-provider-service';
+import { debug as logDebug } from '@/lib/logger';
+import {
+  resolveDefaultAIProvider,
+  resolveProviderApiKey,
+  markProviderInvalid,
+} from '@/lib/ai/user-ai-provider-service';
 import {
   appendMemoryScoped,
   readMemoryScoped,
@@ -80,6 +85,48 @@ import {
   trimMemoryToWindow,
   type MemoryScope,
 } from '@/lib/ai/agent-memory-service';
+
+const MAX_AGENT_PROMPT_BYTES = 16 * 1024;
+const MAX_AGENT_MEMORY_BYTES = 16 * 1024;
+const MAX_AGENT_MEMORY_ITEM_BYTES = 6 * 1024;
+const MAX_AGENT_TOOL_RESULT_BYTES = 4 * 1024;
+const MAX_AGENT_STORED_TOOL_INPUT_BYTES = 4 * 1024;
+
+function truncateUtf8(value: string, maxBytes: number): string {
+  if (Buffer.byteLength(value, 'utf8') <= maxBytes) return value;
+  let low = 0;
+  let high = value.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (Buffer.byteLength(value.slice(0, mid), 'utf8') <= maxBytes - 24) low = mid;
+    else high = mid - 1;
+  }
+  return value.slice(0, low) + '\n[TRUNCATED: byte limit]';
+}
+
+function safeJsonForStorage(value: unknown, maxBytes: number): string {
+  try {
+    return truncateUtf8(JSON.stringify(value) ?? 'null', maxBytes);
+  } catch {
+    return '[UNSERIALIZABLE]';
+  }
+}
+
+function boundMemoryContext(items: Array<{ role: string; content: string }>): Array<{ role: string; content: string }> {
+  const bounded = items.map(item => ({
+    role: item.role,
+    content: truncateUtf8(item.content, MAX_AGENT_MEMORY_ITEM_BYTES),
+  }));
+  const selected: Array<{ role: string; content: string }> = [];
+  let totalBytes = 0;
+  for (const item of bounded.slice().reverse()) {
+    const itemBytes = Buffer.byteLength(item.content, 'utf8');
+    if (totalBytes + itemBytes > MAX_AGENT_MEMORY_BYTES) continue;
+    selected.unshift(item);
+    totalBytes += itemBytes;
+  }
+  return selected;
+}
 
 export interface AgentRunOptions {
   agentId: string;
@@ -168,8 +215,18 @@ export async function runAgent(opts: AgentRunOptions): Promise<AgentRunResult> {
   try { retryPolicy = JSON.parse(agent.retryPolicy || '{"maxRetries":2,"backoffMs":1000}'); } catch { /* keep default */ }
   try { modelStrategy = JSON.parse(agent.modelStrategy || '{"strategy":"single"}'); } catch { /* keep default */ }
   try { memoryScopes = JSON.parse(agent.memoryScopes || '["agent"]'); } catch { /* keep default */ }
-  const maxIterations = agent.maxIterations;
-  const timeoutMs = agent.timeoutMs;
+  memoryConfig = {
+    windowSize: Math.max(1, Math.min(40, Math.floor(Number(memoryConfig.windowSize) || 20))),
+    maxTokens: Math.max(256, Math.min(8192, Math.floor(Number(memoryConfig.maxTokens) || 4000))),
+  };
+  retryPolicy = {
+    maxRetries: Math.max(0, Math.min(3, Math.floor(Number(retryPolicy.maxRetries) || 0))),
+    backoffMs: Math.max(100, Math.min(10000, Math.floor(Number(retryPolicy.backoffMs) || 1000))),
+  };
+  const boundedInitialPrompt = truncateUtf8(opts.initialPrompt || '', MAX_AGENT_PROMPT_BYTES);
+  const boundedObjective = truncateUtf8(agent.objective || agent.description || '', 6000);
+  const maxIterations = Math.max(1, Math.min(50, agent.maxIterations));
+  const timeoutMs = Math.max(1000, Math.min(300000, Number(agent.timeoutMs) || 300000));
 
   // Build the tool definitions for the system prompt.
   const registeredTools = listTools();
@@ -185,15 +242,43 @@ export async function runAgent(opts: AgentRunOptions): Promise<AgentRunResult> {
     readOnly: t.readOnly,
   }));
 
-  // Resolve the AI brain credentials (user-connected OR platform).
-  let apiKey: string;
-  let credentialSource: 'user' | 'platform';
-  try {
-    const resolved = await resolveProviderApiKey(opts.userId, agent.provider);
-    apiKey = resolved.apiKey;
-    credentialSource = resolved.source;
-  } catch (err) {
-    return failRun(run.id, startedAt, `AI brain "${agent.provider}" is not available: ${err instanceof Error ? err.message : String(err)}`, agent.id);
+  // Resolve credentials in request scope. Z-AI uses its separately provisioned
+  // gateway configuration; other adapters receive an explicit credential.
+  let apiKey: string | undefined;
+  let credentialSource: 'user' | 'platform' | 'managed' | undefined;
+  let credentialVersion: string | undefined;
+  let aiExecutionProvider = agent.provider;
+  let aiExecutionModel = agent.model;
+
+  if (modelStrategy.strategy === 'single') {
+    try {
+      if (agent.classification === 'system' && agent.provider === 'z-ai') {
+        // Seeded system agents carry z-ai/glm-4.6 as their platform default.
+        // Treat that untouched seed as an account-policy default, not an
+        // irrevocable provider choice: BYOK accounts must use their selected
+        // personal provider, while managed accounts retain the Z-AI gateway.
+        const resolved = await resolveDefaultAIProvider(opts.userId);
+        aiExecutionProvider = resolved.provider;
+        aiExecutionModel = resolved.model || agent.model;
+        apiKey = resolved.credential;
+        credentialSource = resolved.source === 'user' ? 'user' : 'managed';
+        credentialVersion = resolved.credentialVersion;
+      } else if (agent.provider !== 'z-ai') {
+        // Custom agents and agents with an explicit non-Z-AI provider retain
+        // their configured provider and resolve only that provider's key.
+        const resolved = await resolveProviderApiKey(opts.userId, agent.provider);
+        apiKey = resolved.apiKey;
+        credentialSource = resolved.source;
+        credentialVersion = resolved.credentialVersion;
+      }
+    } catch (err) {
+      return failRun(
+        run.id,
+        startedAt,
+        `AI brain "${aiExecutionProvider}" is not available: ${err instanceof Error ? err.message : String(err)}`,
+        agent.id,
+      );
+    }
   }
 
   // ── Load recent memory (filtered by memoryScopes) ─────────────────
@@ -224,21 +309,24 @@ export async function runAgent(opts: AgentRunOptions): Promise<AgentRunResult> {
     recentMemory = [...leadMemory, ...recentMemory];
   }
 
-  const memory: Array<{ role: string; content: string }> = recentMemory.reverse().map(m => ({
-    role: m.role, content: m.content,
-  }));
+  const memory: Array<{ role: string; content: string }> = boundMemoryContext(
+    recentMemory.reverse().map(m => ({ role: m.role, content: m.content }))
+  );
 
   // System prompt — instructs the model to use the tool-call format.
-  const systemPrompt = buildSystemPrompt(agent.name, toolDefs, opts.initialPrompt || '', agent.objective || agent.description || '');
+  const systemPrompt = truncateUtf8(
+    buildSystemPrompt(agent.name, toolDefs, boundedInitialPrompt, boundedObjective),
+    MAX_AGENT_PROMPT_BYTES
+  );
 
   // Persist the initial user prompt as memory (agent-scoped).
-  if (opts.initialPrompt) {
+  if (boundedInitialPrompt) {
     await appendMemoryScoped({
       agentId: agent.id, runId: run.id,
-      role: 'user', content: opts.initialPrompt, tokensUsed: 0,
+      role: 'user', content: boundedInitialPrompt, tokensUsed: 0,
       scope: 'agent', source: 'user:manual', freshness: 'real-time', confidence: 1.0,
     });
-    memory.push({ role: 'user', content: opts.initialPrompt });
+    memory.push({ role: 'user', content: boundedInitialPrompt });
   }
 
   // ─── The bounded reasoning loop ────────────────────────────────────
@@ -276,28 +364,19 @@ export async function runAgent(opts: AgentRunOptions): Promise<AgentRunResult> {
     let aiTokens: number;
     let aiProvider: string;
     let aiModel: string;
+    const boundedMemory = boundMemoryContext(memory);
     try {
-      // Temporarily set the resolved API key in process.env so the
-      // provider call function (callOpenAI, etc.) can read it.
-      // This is safe — the key is per-user (or platform), and we set
-      // it ONLY for this call (then unset it).
-      const envKey = `${agent.provider.toUpperCase()}_API_KEY`;
-      const prevValue = process.env[envKey];
-      if (credentialSource === 'user') {
-        process.env[envKey] = apiKey;
-      }
-      try {
-        if (modelStrategy.strategy === 'single') {
+      if (modelStrategy.strategy === 'single') {
           // Single-brain path — preserves Phase 26 v3 behavior
           const result = await executeAICompletion(
             {
               messages: [
                 { role: 'system', content: systemPrompt },
-                ...memory.map(m => ({ role: m.role as 'user' | 'assistant' | 'system', content: m.content })),
+                ...boundedMemory.map(m => ({ role: m.role as 'user' | 'assistant' | 'system', content: m.content })),
               ],
               config: {
-                provider: agent.provider as never,
-                model: agent.model,
+                provider: aiExecutionProvider as never,
+                model: aiExecutionModel,
                 maxTokens: memoryConfig.maxTokens,
                 temperature: 0.7,
                 retries: retryPolicy.maxRetries,
@@ -305,11 +384,22 @@ export async function runAgent(opts: AgentRunOptions): Promise<AgentRunResult> {
             },
             opts.userId,
             `agent:${agent.id}:run:${run.id}`,
+            {
+              ...(apiKey ? { credential: apiKey } : {}),
+              credentialSource: credentialSource === 'user'
+                ? 'byok'
+                : credentialSource || 'unknown',
+            },
           );
           if (!result.success) {
             if (result.error?.includes('401') || result.error?.includes('Unauthorized')) {
               if (credentialSource === 'user') {
-                await markProviderInvalid({ userId: opts.userId, provider: agent.provider, error: result.error });
+                await markProviderInvalid({
+                  userId: opts.userId,
+                  provider: aiExecutionProvider,
+                  error: result.error,
+                  credentialVersion,
+                });
               }
             }
             throw new Error(result.error || 'AI brain call failed');
@@ -324,7 +414,7 @@ export async function runAgent(opts: AgentRunOptions): Promise<AgentRunResult> {
           const { orchestrateAIAction } = await import('@/lib/ai/orchestrator');
           const orchestrationResult = await orchestrateAIAction({
             actionType: `agent:${agent.id}:run:${run.id}`,
-            basePrompt: buildMultiModelPrompt(systemPrompt, memory),
+            basePrompt: truncateUtf8(buildMultiModelPrompt(systemPrompt, boundedMemory), MAX_AGENT_PROMPT_BYTES),
             config: {
               orchestration: modelStrategy.strategy,
               models: modelStrategy.models,
@@ -353,13 +443,6 @@ export async function runAgent(opts: AgentRunOptions): Promise<AgentRunResult> {
           aiProvider = orchestrationResult.primaryProvider || agent.provider;
           aiModel = orchestrationResult.primaryModel || agent.model;
         }
-      } finally {
-        // Restore env (only if we overrode it for user-source keys)
-        if (credentialSource === 'user') {
-          if (prevValue === undefined) delete process.env[envKey];
-          else process.env[envKey] = prevValue;
-        }
-      }
     } catch (err) {
       lastError = err instanceof Error ? err.message : String(err);
       break;
@@ -439,7 +522,13 @@ export async function runAgent(opts: AgentRunOptions): Promise<AgentRunResult> {
         approvalPolicy: agent.approvalPolicy,
         permissionCategoriesJson: (agent as { permissionCategories?: string | null }).permissionCategories ?? null,
         invocationId: run.id,
-        log: (event, details) => console.log(`[AgentRun ${run.id}] ${event}`, details || ''),
+        log: (event) => {
+          // Authorization details can contain user-supplied tool arguments.
+          logDebug('Agent authorization event', { service: 'agent-runtime' }, {
+            runId: run.id,
+            event: String(event).slice(0, 120),
+          });
+        },
       };
 
       const authzOutcome = await evaluateAuthorization(parsed.toolName, authzCtx);
@@ -481,7 +570,7 @@ export async function runAgent(opts: AgentRunOptions): Promise<AgentRunResult> {
           iteration: iterationsUsed,
           memoryLength: memory.length,
           lastToolName: parsed.toolName,
-          agentObjective: agent.objective,
+          agentObjective: truncateUtf8(agent.objective || '', 1000),
         });
         const approval = await db.agentApproval.create({
           data: {
@@ -489,7 +578,7 @@ export async function runAgent(opts: AgentRunOptions): Promise<AgentRunResult> {
             agentId: agent.id,
             runId: run.id,
             toolName: parsed.toolName,
-            input: JSON.stringify(parsed.input),
+            input: safeJsonForStorage(parsed.input, MAX_AGENT_STORED_TOOL_INPUT_BYTES),
             status: 'requested',
             reason: approvalReason,
             context: approvalContext,
@@ -509,7 +598,7 @@ export async function runAgent(opts: AgentRunOptions): Promise<AgentRunResult> {
         // Persist the pending state in memory so a future resume can continue.
         await appendMemoryScoped({
           agentId: agent.id, runId: run.id,
-          role: 'system', content: `TOOL_APPROVAL_REQUIRED: tool=${parsed.toolName} approvalId=${approval.id} input=${JSON.stringify(parsed.input)}`,
+          role: 'system', content: truncateUtf8(`TOOL_APPROVAL_REQUIRED: tool=${parsed.toolName} approvalId=${approval.id} input=${safeJsonForStorage(parsed.input, MAX_AGENT_STORED_TOOL_INPUT_BYTES)}`, MAX_AGENT_MEMORY_ITEM_BYTES),
           tokensUsed: 0,
           scope: 'agent', source: 'agent:approval_request',
           freshness: 'real-time', confidence: 1.0,
@@ -539,7 +628,10 @@ export async function runAgent(opts: AgentRunOptions): Promise<AgentRunResult> {
 
       // Persist the tool result as memory (lead-scoped when leadId is set +
       // 'lead' scope is in memoryScopes; otherwise agent-scoped).
-      const resultStr = JSON.stringify(toolResult.output || toolResult.error);
+      const resultStr = truncateUtf8(
+        safeJsonForStorage(toolResult.output || toolResult.error, MAX_AGENT_TOOL_RESULT_BYTES),
+        MAX_AGENT_TOOL_RESULT_BYTES
+      );
       const resultScope: MemoryScope = (opts.leadId && memoryScopes.includes('lead')) ? 'lead' : 'agent';
       await appendMemoryScoped({
         agentId: agent.id, runId: run.id,

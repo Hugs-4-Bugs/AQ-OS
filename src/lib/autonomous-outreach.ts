@@ -7,7 +7,8 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
-import ZAI from 'z-ai-web-dev-sdk';
+import { executeAICompletion } from '@/lib/ai/ai-provider';
+import { checkPreSendEligibility } from '@/lib/email/pre-send-eligibility';
 
 // ===== TYPES =====
 
@@ -126,10 +127,11 @@ export class AutonomousOutreachService {
    * Generate personalized outreach message for a lead using AI.
    * Supports email, whatsapp, linkedin, and instagram channels.
    */
-  async generateOutreach(leadId: string, channel: string): Promise<OutreachContent> {
+  async generateOutreach(leadId: string, channel: string, userId: string): Promise<OutreachContent> {
     try {
-      const lead = await db.lead.findUnique({
-        where: { id: leadId },
+      if (!userId) throw new Error('Authenticated user context is required for outreach generation');
+      const lead = await db.lead.findFirst({
+        where: { id: leadId, userId },
         include: {
           leadAnalysis: {
             select: {
@@ -145,8 +147,6 @@ export class AutonomousOutreachService {
       if (!lead) {
         return { body: 'Lead not found' };
       }
-
-      const zai = await ZAI.create();
 
       const channelContext = getChannelContext(channel);
       const leadContext = buildLeadContext(lead);
@@ -185,15 +185,17 @@ ${channel === 'email'
 
 Return ONLY valid JSON. No markdown, no explanations.`;
 
-      const response = await zai.chat.completions.create({
+      const response = await executeAICompletion({
         messages: [
           { role: 'system', content: 'You are a precise outreach copywriter. Return only valid JSON. No markdown, no explanations.' },
           { role: 'user', content: prompt },
         ],
-        model: 'auto',
-      });
+      }, userId, 'autonomous_personalized_outreach');
 
-      const content = response.choices?.[0]?.message?.content || '{}';
+      if (!response.success) {
+        throw new Error(response.error || 'AI personalized outreach failed');
+      }
+      const content = response.content || '{}';
 
       let cleaned = content.trim();
       if (cleaned.startsWith('```')) {
@@ -246,6 +248,28 @@ Return ONLY valid JSON. No markdown, no explanations.`;
       // user dispatch messages to another tenant's lead.
       if (!lead || !userId || lead.userId !== userId) {
         throw new Error('Lead not found');
+      }
+
+      // NEW-02: server-side pre-send eligibility gate — email verification
+      // (invalid blocks; risky/catch_all/unknown are surfaced honestly) and
+      // suppression (unsubscribe / hard bounce / complaint / manual) block
+      // the send before any row is created. Duplicate-recipient prevention
+      // is intentionally NOT applied here: the dispatch route has a
+      // DOCUMENTED at-least-once, no-automatic-dedup contract (see
+      // tests/e2e/idempotency-retry-duplication.test.ts — "2 calls → 2
+      // rows. No dedup by design"; callers own idempotency). The capability
+      // exists in the eligibility service and can be enabled on a path
+      // basis after an explicit owner decision.
+      if (channel === 'email' && lead.email) {
+        const eligibility = await checkPreSendEligibility({
+          email: lead.email,
+          userId,
+          leadId,
+          skipDuplicateCheck: true,
+        });
+        if (!eligibility.eligible) {
+          throw new Error(`Outreach blocked: ${eligibility.blocks[0]?.message ?? 'pre-send check failed'}`);
+        }
       }
 
       // Create the outreach message record

@@ -134,8 +134,9 @@ export async function createMeetingReminders(
     }
 
     const createdIds: string[] = [];
+    const reminderOffsets = minutes ?? [];
 
-    for (const mins of minutes) {
+    for (const mins of reminderOffsets) {
       const remindAt = new Date(startDateTime.getTime() - mins * 60 * 1000);
 
       // Don't create reminders that are already in the past

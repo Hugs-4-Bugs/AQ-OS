@@ -9,6 +9,8 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
+import { randomBytes } from 'crypto';
+import { suppressEmail } from '@/lib/email/pre-send-eligibility';
 
 // ===== TYPES =====
 
@@ -496,7 +498,12 @@ export async function handleBounceEvent(params: {
 // ===== HELPER FUNCTIONS =====
 
 /**
- * Auto-suppress an email address by adding it to the unsubscribe table.
+ * Auto-suppress an email address by adding it to the unsubscribe table,
+ * and record the SAME decision in the unified EmailSuppression table with
+ * the precise reason (hard_bounce/complaint) so the pre-send eligibility
+ * gate and campaign-health suppression counts see real data (NEW-02 #224
+ * closure gap-fill: previously only the legacy unsubscribe row was
+ * written, leaving campaign-health suppression counts structurally 0).
  */
 async function autoSuppressAddress(
   email: string,
@@ -516,9 +523,30 @@ async function autoSuppressAddress(
       data: {
         userId,
         email,
+        token: randomBytes(32).toString('hex'),
         reason: `Auto-suppressed: ${reason}`,
       },
     });
+
+    // Unified suppression entry — reason is 'hard_bounce' or 'complaint'
+    // here (autoSuppressAddress is only called when suppressAddress is
+    // true, which the classifier sets only for those two classes).
+    try {
+      await suppressEmail({
+        email,
+        userId,
+        reason: reason === 'complaint' ? 'complaint' : 'hard_bounce',
+        source: 'system',
+        note: `Bounce intelligence auto-suppression (${reason})`,
+      });
+    } catch (unifiedError) {
+      // The legacy unsubscribe row above already guarantees the block;
+      // never let a unified-table failure break the bounce pipeline.
+      console.error(
+        '[BounceIntel] Failed to record unified suppression entry:',
+        unifiedError instanceof Error ? unifiedError.message : String(unifiedError)
+      );
+    }
 
     console.log(`[BounceIntel] Auto-suppressed: ${email} (${reason})`);
   } catch (error) {

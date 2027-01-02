@@ -127,15 +127,14 @@ export async function fulfillCreditAddon(
       provider: order.provider,
       plan: 'credit_addon',
       paymentOrderId,
-      addonId,
-      creditsAdded: addon.credits,
+      reason: `Credit add-on ${addonId} fulfilled (${addon.credits} credits)`,
     });
 
     await logCreditEvent(userId, 'credits_added', {
       amount: addon.credits,
       balance: addonResult.newBalance,
       source: 'addon_purchase',
-      addonId,
+      referenceId: paymentOrderId,
     });
 
     return {

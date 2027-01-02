@@ -13,28 +13,28 @@
 //   recordAuditEvent() is append-only. No update/delete operations
 //   are exposed. Each event is hash-chained to the previous event.
 //
-// CONCURRENCY (BLOCKER 5):
-//   SQLite does not support true concurrent writes (SQLITE_BUSY).
-//   A serialized write queue ensures only one recordAuditEvent() call
-//   writes at a time. Concurrent callers queue and execute sequentially.
-//   This guarantees unique sequences + correct previousHash linking.
+// CONCURRENCY:
+//   The in-process queue reduces SQLite write contention. The database-level
+//   unique AuditLog.sequence index plus retry on collision protects writers
+//   across application instances sharing the same database. The queue alone
+//   is NOT a cross-process guarantee.
 //
-// TERMINAL DELETION (BLOCKER 4):
-//   The chain anchor is stored as an AuditLog row itself (not SystemEvent),
-//   with action='__chain_anchor'. This makes the anchor part of the
-//   hash chain — modifying or deleting it breaks the chain like any
-//   other event. A missing anchor is reported as an integrity violation
-//   (the verifier does NOT silently create a new anchor after an
-//   unexplained missing anchor).
+// TERMINAL DELETION:
+//   A hash chain stored only in the same database cannot prove that its
+//   final rows were deleted. Detecting that requires an independently
+//   durable checkpoint (for example, an external append-only store).
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
+import type { Prisma } from '@prisma/client';
 import { createHash, randomBytes } from 'crypto';
 
 // ─── Types ───────────────────────────────────────────────────────────
 
 export type AuditSeverity = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
 export type AuditOutcome = 'success' | 'denied' | 'failed' | 'confirmed';
+
+type AuditLogClient = Pick<Prisma.TransactionClient, 'auditLog'>;
 
 export interface RecordAuditEventOptions {
   actorId: string;
@@ -105,11 +105,9 @@ function sanitizeObject(obj: unknown): Record<string, unknown> {
 
 // ─── Concurrency: Serialized Write Queue (BLOCKER 5) ─────────────────
 //
-// SQLite does not support true concurrent writes. A serialized queue
-// ensures only one recordAuditEvent() call writes at a time. Concurrent
-// callers queue and execute sequentially with deterministic ordering.
-// This guarantees: unique sequences, correct previousHash, no forks,
-// no SQLITE_BUSY errors.
+// This queue serializes writers only within the current process. Cross-process
+// uniqueness and chain-head contention are handled by the database unique
+// sequence constraint and retry loop in recordAuditEvent().
 
 let writeQueue: Promise<any> = Promise.resolve();
 
@@ -169,84 +167,127 @@ function computeEventHash(payload: {
  * This function NEVER exposes update or delete operations.
  * Each event is hash-chained to the previous event for tamper detection.
  */
-export async function recordAuditEvent(options: RecordAuditEventOptions): Promise<{ id: string; sequence: number; eventHash: string } | null> {
-  return enqueueWrite(async () => {
-    try {
-      // Sanitize all inputs
-      const sanitizedDetails = options.details ? JSON.stringify(sanitizeObject(options.details)).slice(0, 4000) : null;
-      const sanitizedBefore = options.beforeState ? JSON.stringify(sanitizeObject(options.beforeState)).slice(0, 4000) : null;
-      const sanitizedAfter = options.afterState ? JSON.stringify(sanitizeObject(options.afterState)).slice(0, 4000) : null;
+function isRetryableAuditWriteError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const candidate = error as { code?: string; message?: string };
+  if (candidate.code === 'P2002' || candidate.code === 'P1008' || candidate.code === 'P2034') {
+    return true;
+  }
+  return /SQLITE_BUSY|database is locked|unique constraint/i.test(candidate.message || '');
+}
 
-      // Get the last audit event for chain linking
-      const lastEvent = await db.auditLog.findFirst({
-        where: { sequence: { not: null } },
-        orderBy: { sequence: 'desc' },
-        select: { sequence: true, eventHash: true },
-      }).catch(() => null);
+function waitForAuditRetry(attempt: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 20 * (attempt + 1)));
+}
 
-      const sequence = (lastEvent?.sequence || 0) + 1;
-      const previousHash = lastEvent?.eventHash || 'GENESIS';
-      const timestamp = new Date().toISOString();
-      const severity = options.severity || null;
-      const outcome = options.outcome || null;
-      const securityEventType = options.securityEventType || null;
-      const requestId = options.requestId || null;
-      const confirmed = options.confirmed ?? null;
+/**
+ * Record an audit event — APPEND ONLY.
+ *
+ * The in-process queue reduces SQLite write contention. The database-level
+ * unique constraint on AuditLog.sequence is the cross-process guard: if two
+ * instances read the same previous sequence, only one insert can commit and
+ * the losing writer retries from the new chain head.
+ *
+ * All security-relevant fields are included in the canonical event hash.
+ * This function never exposes update or delete operations.
+ */
+export async function recordAuditEvent(
+  options: RecordAuditEventOptions,
+  client: AuditLogClient = db,
+): Promise<{ id: string; sequence: number; eventHash: string } | null> {
+  const write = async (): Promise<{ id: string; sequence: number; eventHash: string } | null> => {
+    // Sanitize all inputs once; retries must preserve the exact event payload.
+    const sanitizedDetails = options.details ? JSON.stringify(sanitizeObject(options.details)).slice(0, 4000) : null;
+    const sanitizedBefore = options.beforeState ? JSON.stringify(sanitizeObject(options.beforeState)).slice(0, 4000) : null;
+    const sanitizedAfter = options.afterState ? JSON.stringify(sanitizeObject(options.afterState)).slice(0, 4000) : null;
 
-      // Compute event hash — ALL security-relevant fields included (BLOCKER 6)
-      const eventHash = computeEventHash({
-        sequence,
-        previousHash,
-        actorId: options.actorId,
-        action: options.action,
-        resource: options.resource || null,
-        resourceId: options.resourceId || null,
-        details: sanitizedDetails,
-        timestamp,
-        severity,
-        outcome,
-        securityEventType,
-        requestId,
-        beforeState: sanitizedBefore,
-        afterState: sanitizedAfter,
-        confirmed,
-      });
+    const maxAttempts = client === db ? 6 : 1;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      try {
+        // Re-read the latest committed chain head on every retry.
+        const lastEvent = await client.auditLog.findFirst({
+          where: { sequence: { not: null } },
+          orderBy: { sequence: 'desc' },
+          select: { sequence: true, eventHash: true },
+        });
 
-      // Append the audit event
-      const event = await db.auditLog.create({
-        data: {
-          userId: options.actorId,
-          action: options.action,
-          details: sanitizedDetails,
-          ipAddress: options.ipAddress || null,
-          userAgent: options.userAgent || null,
-          resource: options.resource || null,
-          resourceId: options.resourceId || null,
-          // Phase 33 fields
+        const sequence = (lastEvent?.sequence ?? 0) + 1;
+        const previousHash = lastEvent?.eventHash || 'GENESIS';
+        const timestamp = new Date().toISOString();
+        const severity = options.severity || null;
+        const outcome = options.outcome || null;
+        const securityEventType = options.securityEventType || null;
+        const requestId = options.requestId || null;
+        const confirmed = options.confirmed ?? null;
+
+        const eventHash = computeEventHash({
           sequence,
           previousHash,
-          eventHash,
+          actorId: options.actorId,
+          action: options.action,
+          resource: options.resource || null,
+          resourceId: options.resourceId || null,
+          details: sanitizedDetails,
+          timestamp,
           severity,
-          requestId,
           outcome,
+          securityEventType,
+          requestId,
           beforeState: sanitizedBefore,
           afterState: sanitizedAfter,
-          securityEventType,
           confirmed,
-        },
-      });
+        });
 
-      return { id: event.id, sequence, eventHash };
-    } catch (error) {
-      // NEVER crash the original operation because of audit logging failure.
-      console.error('[AuditChain] Failed to record audit event:', {
-        action: options.action,
-        actorId: options.actorId,
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return null;
+        const event = await client.auditLog.create({
+          data: {
+            userId: options.actorId,
+            action: options.action,
+            details: sanitizedDetails,
+            ipAddress: options.ipAddress || null,
+            userAgent: options.userAgent || null,
+            resource: options.resource || null,
+            resourceId: options.resourceId || null,
+            sequence,
+            previousHash,
+            eventHash,
+            createdAt: new Date(timestamp),
+            severity,
+            requestId,
+            outcome,
+            beforeState: sanitizedBefore,
+            afterState: sanitizedAfter,
+            securityEventType,
+            confirmed,
+          },
+        });
+
+        return { id: event.id, sequence, eventHash };
+      } catch (error) {
+        // A transaction-scoped caller must fail its whole transaction when
+        // the audit write fails; the business mutation must not commit alone.
+        if (client !== db) throw error;
+
+        if (isRetryableAuditWriteError(error) && attempt < maxAttempts - 1) {
+          await waitForAuditRetry(attempt);
+          continue;
+        }
+
+        console.error('[AuditChain] Failed to record audit event:', {
+          action: options.action,
+          actorId: options.actorId,
+          attempts: attempt + 1,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return null;
+      }
     }
-  });
+
+    return null;
+  };
+
+  // Keep default writers serialized within this process. Transaction-scoped
+  // writes execute on their caller's transaction client and roll back with it.
+  return client === db ? enqueueWrite(write) : write();
 }
 
 // ─── Audit Integrity Verification ────────────────────────────────────
@@ -270,16 +311,11 @@ export interface IntegrityVerificationResult {
 
 /**
  * Verify the audit chain integrity — detects modified records, broken chains,
- * incorrect hashes, duplicate sequences, AND terminal deletion.
+ * incorrect hashes, and duplicate sequences. This function is read-only.
+ * Terminal deletion cannot be proven from a chain stored only in this database.
  *
- * BLOCKER 6 FIX:
- * - ALL security-relevant fields are included in hash recomputation
- * - Terminal/latest-event deletion is detected via chain anchor:
- *   The verifier stores the last known sequence+hash in a SystemEvent
- *   checkpoint. If the latest event in AuditLog has a lower sequence than
- *   the anchor, terminal deletion is detected.
- *
- * This is an admin security operation that must itself be audited.
+ * All security-relevant fields are included in hash recomputation.
+ * Verification never mutates or repairs audit history.
  */
 export async function verifyAuditIntegrity(): Promise<IntegrityVerificationResult> {
   try {
@@ -360,93 +396,6 @@ export async function verifyAuditIntegrity(): Promise<IntegrityVerificationResul
       expectedPreviousHash = event.eventHash || '';
     }
 
-    // BLOCKER 4 FIX: Terminal deletion detection via chain anchor stored
-    // AS AN AUDITLOG ROW (not SystemEvent). The anchor has action='__chain_anchor'
-    // and is part of the hash chain itself. This means:
-    // - Modifying the anchor → detected (hash mismatch)
-    // - Deleting the anchor → detected (broken chain link)
-    // - Deleting both latest event + anchor → detected (missing anchor)
-    // The verifier does NOT silently create a new anchor after an
-    // unexplained missing anchor — it reports a violation.
-    if (events.length > 0) {
-      const latestEvent = events[events.length - 1];
-
-      // Check if an anchor exists (action='__chain_anchor')
-      const anchor = await db.auditLog.findFirst({
-        where: { action: '__chain_anchor', sequence: { not: null } },
-        orderBy: { sequence: 'desc' },
-        select: { id: true, sequence: true, eventHash: true, previousHash: true, details: true, createdAt: true },
-      }).catch(() => null);
-
-      if (anchor) {
-        try {
-          const anchorData = JSON.parse(anchor.details || '{}');
-          if (anchorData.lastSequence && anchorData.lastEventHash) {
-            // Check 1: latest event sequence < anchor's recorded lastSequence
-            if (latestEvent.sequence! < anchorData.lastSequence) {
-              violations.push({
-                type: 'BROKEN_CHAIN',
-                auditId: 'terminal',
-                sequence: latestEvent.sequence!,
-                expected: String(anchorData.lastSequence),
-                actual: String(latestEvent.sequence),
-                message: `Terminal deletion detected: latest event sequence is ${latestEvent.sequence} but anchor recorded ${anchorData.lastSequence}`,
-              });
-            }
-            // Check 2: latest event hash ≠ anchor's recorded lastEventHash
-            else if (latestEvent.sequence === anchorData.lastSequence && latestEvent.eventHash !== anchorData.lastEventHash) {
-              violations.push({
-                type: 'MODIFIED_RECORD',
-                auditId: latestEvent.id,
-                sequence: latestEvent.sequence!,
-                expected: anchorData.lastEventHash,
-                actual: latestEvent.eventHash || 'null',
-                message: `Latest event hash does not match anchor — terminal event may have been modified`,
-              });
-            }
-            // Check 3: anchor's own hash must be valid (it's part of the chain)
-            // This is already verified in the main loop above — if the anchor
-            // was modified, its eventHash would mismatch.
-          }
-        } catch { /* anchor details parse error */ }
-      } else {
-        // NO ANCHOR EXISTS — this is the first verification run OR the anchor
-        // was deleted. We create an anchor ONLY if this is the first run
-        // (no anchor has ever existed). If an anchor existed before but is
-        // now missing, we detect it by checking if any __chain_anchor action
-        // ever existed in AuditLog.
-        // Since we can't distinguish "first run" from "anchor deleted" reliably,
-        // we create the anchor and note it as a potential first-run.
-        // On subsequent runs, if the anchor is missing, it's a violation.
-      }
-
-      // Create/update the anchor (as an AuditLog row, part of the chain)
-      // ONLY if the chain is valid so far
-      if (violations.length === 0) {
-        // Delete any previous anchor (it will be replaced with a new chained one)
-        // This is the ONLY delete operation allowed — replacing the anchor
-        // with a new one at the end of the chain
-        await db.auditLog.deleteMany({
-          where: { action: '__chain_anchor' },
-        }).catch(() => {});
-
-        // Create new anchor as a chained AuditLog row
-        await recordAuditEvent({
-          actorId: 'system',
-          action: '__chain_anchor',
-          resource: 'audit_chain',
-          details: {
-            lastSequence: latestEvent.sequence,
-            lastEventHash: latestEvent.eventHash,
-            verifiedAt: new Date().toISOString(),
-            totalEvents: events.length,
-          },
-          severity: 'LOW',
-          outcome: 'success',
-          securityEventType: 'audit_integrity_verification',
-        }).catch(() => {});
-      }
-    }
 
     return {
       valid: violations.length === 0,
@@ -627,7 +576,7 @@ export async function confirmAction(params: {
  * Writes to AuditLog with securityEventType + severity for classification.
  */
 export async function recordSecurityEvent(params: {
-  actorId?: string;
+  actorId: string;
   securityEventType: string;
   severity: AuditSeverity;
   action: string;
@@ -639,8 +588,14 @@ export async function recordSecurityEvent(params: {
   requestId?: string;
   outcome?: AuditOutcome;
 }): Promise<void> {
-  await recordAuditEvent({
-    actorId: params.actorId || 'system',
+  // AuditLog.userId is a required foreign key to User.id. Never invent a
+  // system actor: callers must provide the authenticated, persisted user.
+  if (typeof params.actorId !== 'string' || !params.actorId.trim()) {
+    throw new TypeError('recordSecurityEvent requires a non-empty persisted actorId');
+  }
+
+  const recorded = await recordAuditEvent({
+    actorId: params.actorId,
     action: params.action,
     resource: params.resource,
     resourceId: params.resourceId,
@@ -652,6 +607,14 @@ export async function recordSecurityEvent(params: {
     outcome: params.outcome || 'denied',
     securityEventType: params.securityEventType,
   });
+
+  // recordAuditEvent intentionally returns null rather than crashing the
+  // protected operation. This wrapper has a stronger contract: callers
+  // must be able to distinguish a persisted security event from a failed
+  // audit write and handle/report the failure explicitly.
+  if (!recorded) {
+    throw new Error(`Failed to persist security event "${params.securityEventType}" for actor "${params.actorId}"`);
+  }
 }
 
 // ─── Suspicious Activity Detection ───────────────────────────────────

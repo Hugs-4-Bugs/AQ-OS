@@ -241,8 +241,22 @@ export const POST = withMonitoring(async (request: NextRequest) => {
       // pipeline (handleNewLeadEvent → continuePipelineForLead → Discovery
       // agent) can start processing this lead. Fire-and-forget — must never
       // block the API response.
-      import('@/lib/ai/agent-event-dispatcher').then(({ notifyLeadCreated }) =>
-        notifyLeadCreated(leadData.userId || user?.id || '', lead.id, 'api').catch(() => {})
+      const leadOwnerId = typeof leadData.userId === 'string' ? leadData.userId : user?.id;
+      if (typeof leadOwnerId === 'string' && leadOwnerId.length > 0) {
+        import('@/lib/ai/agent-event-dispatcher').then(({ notifyLeadCreated }) =>
+          notifyLeadCreated(leadOwnerId, lead.id, 'api').catch(() => {})
+        ).catch(() => {});
+      }
+
+      // NEW-07 — emit the lead.created webhook event for any registered
+      // endpoint of this user (lazy import, never-throw; webhook problems
+      // must never break lead creation).
+      import('@/lib/webhooks/event-emitters').then(({ emitLeadCreated }) =>
+        emitLeadCreated({
+          userId: leadOwnerId ?? null,
+          orgId: (leadData.orgId as string) ?? null,
+          lead,
+        }).catch(() => {})
       ).catch(() => {});
 
       // Record a dedicated ApiKeyUsage entry for the successful creation so

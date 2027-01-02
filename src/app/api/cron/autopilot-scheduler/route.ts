@@ -34,14 +34,14 @@ export async function POST(request: NextRequest) {
     // in the SAME cron call, NO second scheduler). Without this, production
     // environments that use external cron (instead of the in-process
     // heartbeat) would never process agent events or scheduled agent runs.
-    let agentSchedulerResult: Record<string, unknown> | undefined;
+    let agentSchedulerResult: unknown;
     try {
       const { runAgentSchedulerTick } = await import('@/lib/ai/agent-scheduler');
       agentSchedulerResult = await runAgentSchedulerTick();
     } catch (err) {
       console.error('[AutopilotScheduler] agent scheduler tick failed (non-fatal):', err);
     }
-    let eventDispatcherResult: Record<string, unknown> | undefined;
+    let eventDispatcherResult: unknown;
     try {
       const { processPendingEvents } = await import('@/lib/ai/agent-event-dispatcher');
       eventDispatcherResult = await processPendingEvents();

@@ -58,7 +58,7 @@ interface CreateCheckoutSessionBody {
   cancelUrl?: string;
   // Credit add-on shape
   type?: 'credits';
-  creditAmount?: 100 | 500 | 1000;
+  creditAmount?: 250 | 500 | 1000 | 2500;
 }
 
 // Known Stripe Price IDs configured for this app (used to validate the
@@ -80,9 +80,10 @@ const KNOWN_PRICE_IDS = new Set(
     // client requests type='credits', the server looks up the correct
     // priceId from STRIPE_PRICE_CREDITS_<amount>_ID and ignores any
     // client-supplied priceId for credit add-on requests.
-    process.env.STRIPE_PRICE_CREDITS_100_ID,
+    process.env.STRIPE_PRICE_CREDITS_250_ID,
     process.env.STRIPE_PRICE_CREDITS_500_ID,
     process.env.STRIPE_PRICE_CREDITS_1000_ID,
+    process.env.STRIPE_PRICE_CREDITS_2500_ID,
   ].filter((v): v is string => typeof v === 'string' && v.startsWith('price_'))
 );
 

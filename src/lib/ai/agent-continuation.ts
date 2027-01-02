@@ -70,20 +70,30 @@ export async function planNextStep(userId: string, leadId: string): Promise<{
 }> {
   const completed = new Set<PipelineSystemKey>();
 
-  let memories: Array<{ agentId: string; agent?: { systemKey: string | null } | null }> = [];
+  let memories: Array<{ agentId: string }> = [];
   try {
-    memories = await db.agentMemory.findMany({
-      where: { scope: 'lead', leadId, agent: { userId, classification: 'system' } },
-      select: { agentId: true, agent: { select: { systemKey: true } } },
-      orderBy: { createdAt: 'desc' },
-      take: 500,
+    // AgentMemory intentionally has no Prisma relation to Agent. Resolve the
+    // tenant-owned system-agent IDs first, then query memories by agentId.
+    const systemAgents = await db.agent.findMany({
+      where: { userId, classification: 'system' },
+      select: { id: true, systemKey: true },
     });
+    const systemKeyByAgentId = new Map(systemAgents.map((agent) => [agent.id, agent.systemKey]));
+    const agentIds = systemAgents.map((agent) => agent.id);
+    if (agentIds.length > 0) {
+      memories = await db.agentMemory.findMany({
+        where: { scope: 'lead', leadId, agentId: { in: agentIds } },
+        select: { agentId: true },
+        orderBy: { createdAt: 'desc' },
+        take: 500,
+      });
+    }
+    for (const memory of memories) {
+      const key = systemKeyByAgentId.get(memory.agentId) as PipelineSystemKey | null | undefined;
+      if (key && KEY_TO_NODE.has(key)) completed.add(key);
+    }
   } catch {
-    // AgentMemory table or agent relation may not exist — degrade to no memory
-  }
-  for (const m of memories) {
-    const key = m.agent?.systemKey as PipelineSystemKey | null;
-    if (key && KEY_TO_NODE.has(key)) completed.add(key);
+    // Missing/temporarily unavailable agent memory degrades to no completion evidence.
   }
 
   for (const node of PIPELINE) {
@@ -140,7 +150,7 @@ export async function continuePipelineForLead(params: {
 
     let memoryCount = 0;
     try {
-      memoryCount = await db.agentMemory.count({ where: { scope: 'lead', leadId } });
+      memoryCount = await db.agentMemory.count({ where: { scope: 'lead', leadId: params.leadId } });
     } catch { /* non-fatal */ }
     const evidenceVersion = `${plan.completed.length}:${memoryCount}`;
 
@@ -165,12 +175,12 @@ export async function continuePipelineForLead(params: {
           } catch { return null; }
         }),
       );
-      const tasks = eligibleAgents.filter((x): x is { key: PipelineSystemKey; agent: { id: string; userId: string; status: string; systemKey: string | null } } => x !== null);
+      const tasks = eligibleAgents.filter((x) => x !== null);
 
       // Bounded concurrency: 3 max (matches the slice(0, 3) above). Each task
       // is wrapped so it NEVER throws — Promise.allSettled captures all outcomes.
       const MAX_PARALLEL = 3;
-      const results: Array<{ key: PipelineSystemKey; outcome: { replayed: boolean; result: { runId: string; status: string; iterationsUsed: number; tokensUsed: number; toolsCalled: number; finalAnswer: unknown; error?: string; durationMs: number }; operationId: string; fingerprint: string } | { error: string } }> = [];
+      const results: Array<{ key: PipelineSystemKey; outcome: { replayed: boolean; result: unknown | null; operationId: string; fingerprint: string } | { error: string } }> = [];
       const queue = [...tasks];
       let idx = 0;
       const workers = Array.from({ length: Math.min(MAX_PARALLEL, tasks.length) }, async () => {
@@ -198,12 +208,7 @@ export async function continuePipelineForLead(params: {
                 leadId: params.leadId,
               }),
               (result) => ({ resultType: `agent_run:${result.status}`, resultId: result.runId, resultRef: JSON.stringify(result) }),
-            ).catch((err: unknown) => ({
-              replayed: false,
-              result: { runId: '', status: 'failed', iterationsUsed: 0, tokensUsed: 0, toolsCalled: 0, finalAnswer: null, error: String(err), durationMs: 0 },
-              operationId: '',
-              fingerprint: '',
-            }));
+            );
             results.push({ key, outcome: op });
           } catch (err) {
             results.push({ key, outcome: { error: err instanceof Error ? err.message : String(err) } });
@@ -356,12 +361,13 @@ export async function handleWorkflowCompletionEvent(payload: Record<string, unkn
 export async function runPipelineSweep(): Promise<{ checked: number; advanced: number }> {
   let leads: Array<{ id: string; userId: string }> = [];
   try {
-    leads = await db.lead.findMany({
-      where: { deletedAt: null, isActive: true },
+    const leadRows = await db.lead.findMany({
+      where: { deletedAt: null, isActive: true, userId: { not: null } },
       select: { id: true, userId: true },
       take: 25,
       orderBy: { updatedAt: 'asc' },
     });
+    leads = leadRows.filter((lead): lead is { id: string; userId: string } => typeof lead.userId === 'string');
   } catch {
     return { checked: 0, advanced: 0 };
   }

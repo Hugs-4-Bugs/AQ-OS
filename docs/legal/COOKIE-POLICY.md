@@ -1,7 +1,7 @@
 # Cookie Policy — AcquisitionOS
 
 > **Last updated:** 2026-09-09
-> **Operator:** QuantumFusion Solutions
+> **Operator:** Paragonel Technologies Pvt. Ltd.
 > **Product:** AcquisitionOS — AI-powered B2B client acquisition platform · https://acquisition.space-z.ai
 > **Contact:** legal@acquisitionos.com
 
@@ -223,7 +223,7 @@ If you have questions about this Cookie Policy or our use of cookies:
 
 - **Email:** legal@acquisitionos.com
 - **Privacy requests:** privacy@acquisitionos.com · dpo@acquisitionos.com
-- **Operator:** QuantumFusion Solutions · acquisitionos.com · https://acquisition.space-z.ai
+- **Operator:** Paragonel Technologies Pvt. Ltd. · acquisitionos.com · https://acquisition.space-z.ai
 
 ## 14. Frequently Asked Questions
 

@@ -779,6 +779,7 @@ export interface GmailSyncStatus {
   lastSyncAt: string | null;
   pubSubEnabled: boolean;
   syncStatus: string;
+  errorMessage?: string | null;
 }
 
 export interface GmailAccountSummary {

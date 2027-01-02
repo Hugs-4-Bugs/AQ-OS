@@ -27,9 +27,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import { NextRequest, NextResponse } from 'next/server';
 
-vi.hoisted(() => {
-  process.env.DATABASE_URL = 'file:./.test-db-isolated/logout-login-persistence.db';
-});
 
 import { db } from '@/lib/db';
 import {

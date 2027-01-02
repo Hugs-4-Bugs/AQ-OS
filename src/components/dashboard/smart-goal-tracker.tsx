@@ -250,11 +250,7 @@ export default function SmartGoalTracker() {
   const [period, setPeriod] = useState<Period>('monthly');
   const [goals, setGoals] = useState<GoalData[]>([]);
   const [milestones, setMilestones] = useState<Milestone[]>([]);
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  const mounted = true;
 
   // goals and milestones loaded via state (API integration pending)
 

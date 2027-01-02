@@ -1,7 +1,7 @@
 // ═══════════════════════════════════════════════════════════════════
 // AcquisitionOS — GET /api/admin/operations/events
 // Phase 32: Paginated list of SystemEvent records with filters.
-// RBAC: system.health.read (super_admin, admin, support, analytics)
+// Authorization: super_admin + MFA (Option A operations-route policy)
 // Read-only.
 //
 // Query params:

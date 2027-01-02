@@ -25,12 +25,10 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 
-vi.hoisted(() => {
-  process.env.DATABASE_URL = 'file:./.test-db-isolated/workflow-engine-isolation.db';
-});
 
 import { db } from '@/lib/db';
-import { executeWorkflow, retryExecution } from '@/lib/workflow-engine';
+import { executeWorkflow, retryExecution, pauseExecution, resumeExecution, cancelExecution } from '@/lib/workflow-engine';
+import { updateWorkflow, deleteWorkflow, activateWorkflow, deactivateWorkflow } from '@/lib/workflow-service';
 import { resolveLeadForExecution } from '@/lib/lead-resolution';
 
 // Mock only the auth boundary — every other module is REAL.
@@ -57,7 +55,7 @@ vi.mock('@/lib/auth', () => {
   };
 });
 
-// Test tenants — real rows in db/custom.db, isolated by unique IDs.
+// Test tenants — real rows in the isolated per-worker SQLite test database.
 const TENANT_A = {
   id: 'phase34-gap3-tenant-a',
   email: 'phase34-gap3-a@test.local',
@@ -198,6 +196,7 @@ describe('Background workflow execution — tenant isolation via REAL engine', (
       select: { id: true, userId: true, businessName: true },
     });
     expect(result.ok).toBe(false);
+    if (result.ok) throw new Error('Expected cross-tenant lead access to be denied');
     expect(result.reason).toBe('LEAD_ACCESS_DENIED');
     // The lead row itself is untouched and still owned by TENANT_B.
     const stillB = await db.lead.findUnique({
@@ -412,4 +411,75 @@ describe('Background workflow execution — tenant isolation via REAL engine', (
     });
     expect(bWfExecs.length).toBe(0);
   }, 30000);
+
+  it('REAL: workflow controls cannot mutate another tenant execution', async () => {
+    const execution = await db.workflowExecution.create({
+      data: {
+        workflowId: tenantB_workflowId,
+        userId: TENANT_B.id,
+        status: 'running',
+      },
+    });
+
+    await expect(pauseExecution(execution.id, TENANT_A.id)).resolves.toMatchObject({ success: false });
+    await expect(resumeExecution(execution.id, TENANT_A.id)).resolves.toMatchObject({ success: false });
+    await expect(cancelExecution(execution.id, TENANT_A.id)).resolves.toMatchObject({ success: false });
+
+    const afterForeignCalls = await db.workflowExecution.findUnique({
+      where: { id: execution.id },
+      select: { userId: true, workflowId: true, status: true },
+    });
+    expect(afterForeignCalls).toEqual({
+      userId: TENANT_B.id,
+      workflowId: tenantB_workflowId,
+      status: 'running',
+    });
+
+    // A's rejected calls must not prevent the actual owner from using the
+    // execution controls.
+    await expect(pauseExecution(execution.id, TENANT_B.id)).resolves.toEqual({ success: true });
+    const afterOwnerPause = await db.workflowExecution.findUnique({
+      where: { id: execution.id },
+      select: { status: true },
+    });
+    expect(afterOwnerPause?.status).toBe('paused');
+
+    await expect(resumeExecution(execution.id, TENANT_A.id)).resolves.toMatchObject({ success: false });
+    await expect(cancelExecution(execution.id, TENANT_A.id)).resolves.toMatchObject({ success: false });
+
+    const afterSecondForeignCalls = await db.workflowExecution.findUnique({
+      where: { id: execution.id },
+      select: { status: true },
+    });
+    expect(afterSecondForeignCalls?.status).toBe('paused');
+
+    await expect(cancelExecution(execution.id, TENANT_B.id)).resolves.toEqual({ success: true });
+    const afterOwnerCancel = await db.workflowExecution.findUnique({
+      where: { id: execution.id },
+      select: { status: true },
+    });
+    expect(afterOwnerCancel?.status).toBe('cancelled');
+  });
+
+  it('REAL: workflow CRUD mutations deny a foreign owner and leave the source workflow unchanged', async () => {
+    const before = await db.workflowDefinition.findUnique({
+      where: { id: tenantB_workflowId },
+      select: { userId: true, name: true, status: true, version: true },
+    });
+    expect(before?.userId).toBe(TENANT_B.id);
+
+    await expect(
+      updateWorkflow(tenantB_workflowId, TENANT_A.id, { name: 'TENANT_A_HIJACKED_WORKFLOW' })
+    ).resolves.toMatchObject({ success: false });
+    await expect(deleteWorkflow(tenantB_workflowId, TENANT_A.id)).resolves.toMatchObject({ success: false });
+    await expect(activateWorkflow(tenantB_workflowId, TENANT_A.id)).resolves.toMatchObject({ success: false });
+    await expect(deactivateWorkflow(tenantB_workflowId, TENANT_A.id)).resolves.toMatchObject({ success: false });
+
+    const after = await db.workflowDefinition.findUnique({
+      where: { id: tenantB_workflowId },
+      select: { userId: true, name: true, status: true, version: true },
+    });
+    expect(after).toEqual(before);
+  });
+
 });

@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 // ═══════════════════════════════════════════════════════════════════
 // AcquisitionOS — AI Meeting Assistant
 // Agenda generation, meeting preparation, action item extraction,
@@ -691,7 +692,7 @@ ${sanitizePromptInput(transcript)}`;
     }
 
     // 7. Validate and normalize items
-    const actionItems: ActionItem[] = parsed.map((item: Record<string, unknown>) => ({
+    const actionItems: ActionItem[] = parsed.map((item) => ({
       description: String(item.description || ''),
       assignee: ['user', 'lead', 'both'].includes(item.assignee as string)
         ? (item.assignee as 'user' | 'lead' | 'both')
@@ -709,7 +710,7 @@ ${sanitizePromptInput(transcript)}`;
     try {
       await db.meeting.update({
         where: { id: meetingId },
-        data: { actionItems: actionItems },
+        data: { actionItems: JSON.parse(JSON.stringify(actionItems)) as Prisma.InputJsonValue },
       });
     } catch (saveError) {
       console.error(`${LOG_PREFIX} Failed to save action items to meeting:`, saveError);

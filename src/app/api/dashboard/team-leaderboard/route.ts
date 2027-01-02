@@ -19,21 +19,22 @@ export async function GET(request: NextRequest) {
         startDate = new Date(now.getFullYear(), now.getMonth() - 2, 1); // quarter
       }
 
-      // Get org members if user has an orgId
-      const currentUser = await db.user.findUnique({
-        where: { id: user.id },
+      // Resolve workspace access from a persisted active membership, not
+      // the token's orgId or a historical OrgMember row.
+      const activeMembership = await db.orgMember.findFirst({
+        where: { userId: user.id, status: 'active' },
         select: { orgId: true },
       });
 
-      if (!currentUser?.orgId) {
+      if (!activeMembership?.orgId) {
         // Single user — return just their own stats
         const userLeads = await db.lead.count({
-          where: { userId: user.id, createdAt: { gte: startDate }, isActive: true },
+          where: { userId: user.id, orgId: null, createdAt: { gte: startDate }, isActive: true },
         });
 
         const userDeals = await db.deal.findMany({
           where: {
-            lead: { userId: user.id },
+            lead: { userId: user.id, orgId: null },
             createdAt: { gte: startDate },
           },
         });
@@ -60,19 +61,19 @@ export async function GET(request: NextRequest) {
 
       // Get all org members
       const orgMembers = await db.orgMember.findMany({
-        where: { orgId: currentUser.orgId },
+        where: { orgId: activeMembership.orgId, status: 'active' },
         include: { user: { select: { id: true, name: true, email: true, role: true } } },
       });
 
       const team = await Promise.all(
         orgMembers.map(async (member) => {
           const memberLeads = await db.lead.count({
-            where: { userId: member.userId, createdAt: { gte: startDate }, isActive: true },
+            where: { userId: member.userId, orgId: activeMembership.orgId, createdAt: { gte: startDate }, isActive: true },
           });
 
           const memberDeals = await db.deal.findMany({
             where: {
-              lead: { userId: member.userId },
+              lead: { userId: member.userId, orgId: activeMembership.orgId },
               createdAt: { gte: startDate },
             },
           });

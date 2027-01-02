@@ -39,6 +39,15 @@ export const runtime = "nodejs";
 // resolved at call time — and the functions are only called inside
 // the Node.js runtime guard, so the Edge runtime never evaluates them.
 
+async function logSchedulerTick(message: string, fields: Record<string, unknown>): Promise<void> {
+  try {
+    const { debug } = await import('@/lib/logger');
+    debug(message, { service: 'scheduler' }, fields);
+  } catch {
+    // Operational telemetry must never block the scheduler.
+  }
+}
+
 // ---------------------------------------------------------------------------
 // .env file parser
 // ---------------------------------------------------------------------------
@@ -233,6 +242,11 @@ export async function register() {
       console.error('[instrumentation] env-safeguard failed (non-fatal):', err);
     }
 
+    // ── Step 2b: Fail closed when production encryption is not configured ──
+    // This runs after .env loading and env-safeguard restoration. Never log key material.
+    const { assertEncryptionKeyConfigured } = await import('@/lib/encryption');
+    assertEncryptionKeyConfigured();
+
     // ── Step 3: Log auth provider startup status ───────────────────
     logStartupAuthStatus();
 
@@ -259,13 +273,12 @@ export async function register() {
     // Wires up the existing tracing.ts which was defined but never called.
     // Without this, the OTel Collector container receives NO telemetry.
     try {
-      if (process.env.OTEL_ENABLED !== 'false') {
+      const otelEnabled = process.env.OTEL_ENABLED === 'true';
+      const otelExporter = process.env.OTEL_EXPORTER || 'none';
+      if (otelEnabled && (otelExporter === 'otlp' || otelExporter === 'console')) {
         const { initializeTracing } = await import('@/lib/observability/tracing');
         initializeTracing();
-        console.warn(
-          `[instrumentation] OpenTelemetry initialized (exporter=${process.env.OTEL_EXPORTER || 'console'}, ` +
-          `endpoint=${process.env.OTEL_EXPORTER_OTLP_ENDPOINT || 'http://localhost:4318'})`
-        );
+        console.info(`[instrumentation] OpenTelemetry enabled (exporter=${otelExporter})`);
       }
     } catch (otelErr) {
       console.error(
@@ -323,12 +336,26 @@ export async function register() {
           handleScheduledEvent,
           handleWorkflowCompletionEvent,
         } = await import('@/lib/ai/agent-continuation');
-        registerEventHandler('approval_response', handleApprovalResponseEvent);
-        registerEventHandler('new_lead', handleNewLeadEvent);
-        registerEventHandler('new_email', handleNewEmailEvent);
-        registerEventHandler('follow_up_due', handleFollowUpDueEvent);
-        registerEventHandler('scheduled', handleScheduledEvent);
-        registerEventHandler('workflow_completion', handleWorkflowCompletionEvent);
+        const wrapPayloadHandler = (
+          handler: (payload: Record<string, unknown>) => Promise<void>
+        ): import('@/lib/ai/agent-event-dispatcher').AgentEventHandler =>
+          async (context) => handler({
+            ...context.payload,
+            userId: context.userId,
+            eventId: context.eventId,
+            eventType: context.eventType,
+            correlationId: context.correlationId,
+            executionId: context.executionId,
+            source: context.source,
+            attempt: context.attempt,
+          });
+
+        registerEventHandler('approval_response', wrapPayloadHandler(handleApprovalResponseEvent));
+        registerEventHandler('new_lead', wrapPayloadHandler(handleNewLeadEvent));
+        registerEventHandler('new_email', wrapPayloadHandler(handleNewEmailEvent));
+        registerEventHandler('follow_up_due', wrapPayloadHandler(handleFollowUpDueEvent));
+        registerEventHandler('scheduled', wrapPayloadHandler(handleScheduledEvent));
+        registerEventHandler('workflow_completion', wrapPayloadHandler(handleWorkflowCompletionEvent));
         console.warn('[instrumentation] registered 6 agent event handlers (approval_response, new_lead, new_email, follow_up_due, scheduled, workflow_completion)');
       }
     } catch (err) {
@@ -361,10 +388,12 @@ export async function register() {
           const { runAutopilotSchedulerTick } = await import('@/lib/autopilot/scheduler-runner');
           const result = await runAutopilotSchedulerTick();
           if (result.dueCount > 0 || result.recoveredRuns > 0 || result.recoveredAutopilots > 0) {
-            console.warn(
-              `[autopilot-heartbeat] tick: due=${result.dueCount} started=${result.started} ` +
-              `recoveredRuns=${result.recoveredRuns} recoveredAutopilots=${result.recoveredAutopilots}`
-            );
+            await logSchedulerTick('Autopilot heartbeat completed', {
+              due: result.dueCount,
+              started: result.started,
+              recoveredRuns: result.recoveredRuns,
+              recoveredAutopilots: result.recoveredAutopilots,
+            });
           }
           // Phase 26 v3 — Decision 10A: also tick the agent scheduler.
           // Runs in the same heartbeat (every 5 min) — does NOT create a
@@ -374,9 +403,11 @@ export async function register() {
             const { runAgentSchedulerTick } = await import('@/lib/ai/agent-scheduler');
             const agentResult = await runAgentSchedulerTick();
             if (agentResult.triggeredCount > 0 || agentResult.skippedInFlight > 0) {
-              console.warn(
-                `[agent-scheduler] tick: checked=${agentResult.checkedCount} triggered=${agentResult.triggeredCount} skippedInFlight=${agentResult.skippedInFlight}`
-              );
+              await logSchedulerTick('Agent scheduler tick completed', {
+                checked: agentResult.checkedCount,
+                triggered: agentResult.triggeredCount,
+                skippedInFlight: agentResult.skippedInFlight,
+              });
             }
           } catch (agentErr) {
             console.error(
@@ -392,10 +423,13 @@ export async function register() {
             const { processPendingEvents } = await import('@/lib/ai/agent-event-dispatcher');
             const eventResult = await processPendingEvents();
             if (eventResult.processed > 0 || eventResult.failed > 0 || eventResult.retriedLater > 0) {
-              console.warn(
-                `[event-dispatcher] tick: scanned=${eventResult.scanned} processed=${eventResult.processed} ` +
-                `failed=${eventResult.failed} retried=${eventResult.retriedLater} duplicates=${eventResult.duplicatesSkipped}`
-              );
+              await logSchedulerTick('Agent event dispatcher tick completed', {
+                scanned: eventResult.scanned,
+                processed: eventResult.processed,
+                failed: eventResult.failed,
+                retried: eventResult.retriedLater,
+                duplicates: eventResult.duplicatesSkipped,
+              });
             }
           } catch (eventErr) {
             console.error(
@@ -413,7 +447,7 @@ export async function register() {
             const { expireStaleApprovals } = await import('@/lib/ai/approval-escalation');
             const expired = await expireStaleApprovals();
             if (expired.expired > 0) {
-              console.warn(`[approval-expiry] swept ${expired.expired} stale approvals`);
+              await logSchedulerTick('Stale agent approvals expired', { expired: expired.expired });
             }
           } catch (expireErr) {
             console.error(
@@ -431,10 +465,11 @@ export async function register() {
             const { checkDueFollowUps } = await import('@/lib/ai/agent-event-dispatcher');
             const followUpResult = await checkDueFollowUps();
             if (followUpResult.emitted > 0 || followUpResult.duplicates > 0) {
-              console.warn(
-                `[follow-up-check] tick: checked=${followUpResult.checked} ` +
-                `emitted=${followUpResult.emitted} duplicates=${followUpResult.duplicates}`
-              );
+              await logSchedulerTick('Agent follow-up check completed', {
+                checked: followUpResult.checked,
+                emitted: followUpResult.emitted,
+                duplicates: followUpResult.duplicates,
+              });
             }
           } catch (followUpErr) {
             console.error(
@@ -452,9 +487,10 @@ export async function register() {
             const { runPipelineSweep } = await import('@/lib/ai/agent-continuation');
             const sweepResult = await runPipelineSweep();
             if (sweepResult.advanced > 0) {
-              console.warn(
-                `[pipeline-sweep] tick: checked=${sweepResult.checked} advanced=${sweepResult.advanced}`
-              );
+              await logSchedulerTick('Pipeline sweep advanced leads', {
+                checked: sweepResult.checked,
+                advanced: sweepResult.advanced,
+              });
             }
           } catch (sweepErr) {
             console.error(
@@ -474,9 +510,8 @@ export async function register() {
           //
           // All non-fatal: any one failing never blocks the others.
           try {
-            const { recoverExpiredLeases, drainQueuedAndWaiting } = await import(
-              '@/lib/autopilot/unified-trigger'
-            );
+            const { drainQueuedAndWaiting } = await import('@/lib/autopilot/unified-trigger');
+            const { recoverExpiredLeases } = await import('@/lib/autopilot/worker-lease');
             const recovery = await recoverExpiredLeases();
             if (recovery.recovered > 0) {
               console.warn(

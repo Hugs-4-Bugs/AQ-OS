@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 // ═══════════════════════════════════════════════════════════════════
 // AcquisitionOS — Admin CRM Sales Command Center Aggregation
 //
@@ -262,7 +263,7 @@ export async function getSalesOverview(query: SalesQuery): Promise<SalesOverview
   const schemaDrift: string[] = [];
 
   // Build lead where clause from filters
-  const leadWhere: Record<string, unknown> = {
+  const leadWhere: Prisma.LeadWhereInput = {
     isActive: true,
     deletedAt: null,
     createdAt: { gte: start, lte: end },
@@ -273,13 +274,13 @@ export async function getSalesOverview(query: SalesQuery): Promise<SalesOverview
   if (query.hotOnly) leadWhere.replyScore = { gte: 70 };
 
   // Previous-period lead where (same filters, different dates)
-  const prevLeadWhere: Record<string, unknown> = {
+  const prevLeadWhere: Prisma.LeadWhereInput = {
     ...leadWhere,
     createdAt: { gte: prev.start, lte: prev.end },
   };
 
   // Outreach where (by sentAt, filtered by channel)
-  const outreachWhere: Record<string, unknown> = {
+  const outreachWhere: Prisma.OutreachMessageWhereInput = {
     createdAt: { gte: start, lte: end },
   };
   if (query.channel && query.channel !== 'all') outreachWhere.channel = query.channel;
@@ -323,10 +324,10 @@ export async function getSalesOverview(query: SalesQuery): Promise<SalesOverview
     safe({ _sum: { finalPrice: null } }, () => db.deal.aggregate({ _sum: { finalPrice: true }, where: { status: { in: ['won', 'closed_won', 'closed-won', 'completed', 'done'] }, createdAt: { gte: prev.start, lte: prev.end } } })),
     safe(0, () => db.outreachMessage.count({ where: outreachWhere })),
     safe(0, () => db.outreachMessage.count({ where: { ...outreachWhere, createdAt: { gte: prev.start, lte: prev.end } } })),
-    safe([] as Array<{ stage: string; _count: { stage: number } }>, () => db.lead.groupBy({ by: ['stage'], _count: { stage: true }, where: leadWhere })),
-    safe([] as Array<{ channel: string; status: string; _count: { _all: number } }>, () => db.outreachMessage.groupBy({ by: ['channel', 'status'], _count: { _all: true }, where: outreachWhere })),
-    safe([] as Array<{ niche: string; _count: { niche: number } }>, () => db.lead.groupBy({ by: ['niche'], _count: { niche: true }, where: leadWhere, orderBy: { _count: { niche: 'desc' } }, take: 10 })),
-    safe([] as Array<{ channel: string; _count: { channel: number } }>, () => db.outreachMessage.groupBy({ by: ['channel'], _count: { channel: true }, where: outreachWhere })),
+    safe([] as Array<{ stage: string; _count: { stage: number } }>, () => db.lead.groupBy({ by: ['stage'], _count: { stage: true }, where: leadWhere }) as unknown as Promise<Array<{ stage: string; _count: { stage: number } }>>),
+    safe([] as Array<{ channel: string; status: string; _count: { _all: number } }>, () => db.outreachMessage.groupBy({ by: ['channel', 'status'], _count: { _all: true }, where: outreachWhere }) as unknown as Promise<Array<{ channel: string; status: string; _count: { _all: number } }>>),
+    safe([] as Array<{ niche: string | null; _count: { niche: number } }>, () => db.lead.groupBy({ by: ['niche'], _count: { niche: true }, where: leadWhere, orderBy: { _count: { niche: 'desc' } }, take: 10 }) as unknown as Promise<Array<{ niche: string | null; _count: { niche: number } }>>),
+    safe([] as Array<{ channel: string; _count: { channel: number } }>, () => db.outreachMessage.groupBy({ by: ['channel'], _count: { channel: true }, where: outreachWhere }) as unknown as Promise<Array<{ channel: string; _count: { channel: number } }>>),
     safe([] as Array<{ id: string; leadId: string; type: string; description: string; createdAt: Date; lead: { businessName: string } | null; user: { email: string } | null }>, () => db.leadActivity.findMany({ orderBy: { createdAt: 'desc' }, take: 15, include: { lead: { select: { businessName: true } }, user: { select: { email: true } } } })),
     safe(0, () => db.task.count()),
   ]);

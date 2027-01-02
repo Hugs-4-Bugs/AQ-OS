@@ -91,6 +91,7 @@ const AUTOPILOT_ROW = {
   status: 'RUNNING',
   niches: JSON.stringify(['Dental', 'Hospital']),
   geography: JSON.stringify({ country: 'India', city: 'Mumbai' }),
+  profileMappings: '{}',
   workflowId: 'wf1',
   schedule: 'daily',
 };

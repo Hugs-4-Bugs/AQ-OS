@@ -245,6 +245,15 @@ function matchesWhere(row: Record<string, unknown>, where: Record<string, unknow
       if (rel.userId !== undefined && row.userId !== rel.userId) return false;
       continue;
     }
+    if (key === 'execution') {
+      const execution = sim.state.executions.get(String(row.executionId));
+      if (!execution) return false;
+      const rel = cond as Record<string, unknown>;
+      const workflow = rel.workflow as Record<string, unknown> | undefined;
+      if (rel.userId !== undefined && execution.userId !== rel.userId) return false;
+      if (workflow?.userId !== undefined && execution.userId !== workflow.userId) return false;
+      continue;
+    }
     if (key === 'OR') {
       const anyOk = (cond as Array<Record<string, unknown>>).some((sub) => matchesWhere(row, sub));
       if (!anyOk) return false;
@@ -421,6 +430,9 @@ beforeEach(() => {
   sim.state.leads.clear();
   sim.state.balance[USER] = START_BALANCE;
   primePersonalization();
+  mocks.db.$transaction.mockImplementation(
+    async (callback: (tx: unknown) => Promise<unknown>) => callback(mocks.db)
+  );
 });
 
 // ═══ PHASE 16 — per-lead intelligence ═══════════════════════════════

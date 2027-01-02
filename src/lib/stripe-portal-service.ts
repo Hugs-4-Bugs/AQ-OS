@@ -83,7 +83,6 @@ export async function configurePortal(): Promise<PortalConfigResult> {
         },
         subscription_update: {
           enabled: true,
-          default_allowed: true,
           proration_behavior: 'create_prorations',
           products: [
             {
@@ -198,30 +197,15 @@ export async function handlePortalReturn(params: {
     let subscriptionCanceled = false;
 
     if (sessionId) {
-      try {
-        const stripe = await import('stripe');
-        const stripeClient = new stripe.default(process.env.STRIPE_SECRET_KEY || '', {
-          apiVersion: '2024-12-18.acacia' as never,
-        });
-
-        // Retrieve session details (note: portal sessions don't have detailed info)
-        // We rely on webhooks for actual changes
-        const session = await stripeClient.billingPortal.sessions.retrieve(sessionId);
-
-        // Log portal return
-        await logBillingEvent({
-          userId,
-          action: 'subscription_reactivated',
-          details: 'Customer returned from portal',
-          metadata: {
-            action: 'portal_return',
-            sessionId: session.id,
-          },
-        });
-      } catch {
-        // Session retrieval might fail, but we still process the return
-        console.warn('[StripePortal] Could not retrieve portal session details');
-      }
+      // Portal session IDs are correlation data only; Stripe does not expose
+      // a retrieve endpoint for these sessions. Subscription state is synced
+      // from the canonical subscription API/webhook below.
+      await logBillingEvent({
+        userId,
+        action: 'subscription_reactivated',
+        details: 'Customer returned from billing portal',
+        metadata: { action: 'portal_return', sessionId },
+      }).catch(() => {});
     }
 
     // Sync subscription status from Stripe to our database
@@ -251,11 +235,11 @@ export async function handlePortalReturn(params: {
             data: {
               status: newStatus,
               cancelAtPeriodEnd: stripeSub.cancel_at_period_end,
-              currentPeriodStart: stripeSub.current_period_start
-                ? new Date(stripeSub.current_period_start * 1000)
+              currentPeriodStart: stripeSub.items.data[0]?.current_period_start
+                ? new Date(stripeSub.items.data[0]!.current_period_start * 1000)
                 : null,
-              currentPeriodEnd: stripeSub.current_period_end
-                ? new Date(stripeSub.current_period_end * 1000)
+              currentPeriodEnd: stripeSub.items.data[0]?.current_period_end
+                ? new Date(stripeSub.items.data[0]!.current_period_end * 1000)
                 : null,
             },
           });

@@ -5,6 +5,7 @@
 
 import { db } from '@/lib/db';
 import { logAuditEvent } from '@/lib/lead-audit';
+import { executeAICompletion } from '@/lib/ai/ai-provider';
 import ZAI from 'z-ai-web-dev-sdk';
 
 // ===== TYPES =====
@@ -30,7 +31,7 @@ export async function captureWebsiteScreenshot(
   try {
     // Fetch lead
     const lead = await db.lead.findFirst({
-      where: { id: leadId, isActive: true },
+      where: { id: leadId, userId, isActive: true },
     });
 
     if (!lead) {
@@ -64,7 +65,7 @@ export async function captureWebsiteScreenshot(
     }
 
     // Step 2: Use LLM to analyze the website and describe it
-    const analysisResult = await zai.chat.completions.create({
+    const analysisResult = await executeAICompletion({
       messages: [
         {
           role: 'system',
@@ -91,10 +92,12 @@ Return a JSON object with:
 Return ONLY the JSON object. No markdown, no explanation.`,
         },
       ],
-      model: 'auto',
-    });
+    }, userId, 'website_screenshot_analysis');
 
-    const content = analysisResult.choices?.[0]?.message?.content || '{}';
+    if (!analysisResult.success) {
+      throw new Error(analysisResult.error || 'AI website screenshot analysis failed');
+    }
+    const content = analysisResult.content || '{}';
 
     let cleaned = content.trim();
     if (cleaned.startsWith('```')) {

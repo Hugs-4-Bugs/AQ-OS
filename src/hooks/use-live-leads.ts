@@ -293,7 +293,7 @@ export function useLiveLeads(options: UseLiveLeadsOptions = {}): UseLiveLeadsRet
     return unsub
   }, [handleLeadEvent])
 
-  return {}
+  return
 }
 
 export type {

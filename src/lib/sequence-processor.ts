@@ -39,16 +39,14 @@ export async function processPendingSequences(): Promise<SequenceProcessResult> 
           },
         },
       },
-      lead: {
-        where: { isActive: true },
-      },
+      lead: true,
     },
     orderBy: { nextSendAt: 'asc' },
     take: MAX_SENDS_PER_RUN,
   });
 
   for (const enrollment of enrollments) {
-    if (!enrollment.lead) continue;
+    if (!enrollment.lead || !enrollment.lead.isActive) continue;
     if (enrollment.sequence.sequenceSteps.length === 0) continue;
 
     try {

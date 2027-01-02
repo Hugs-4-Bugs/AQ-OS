@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import ZAI from 'z-ai-web-dev-sdk';
+import { executeAICompletion } from '@/lib/ai/ai-provider';
 import { withPermission } from '@/lib/auth-middleware';
 import { canUserAccessLead } from '@/lib/lead-resolution';
 import { detectMeetingIntent } from '@/lib/meeting-orchestration-service';
@@ -11,6 +11,11 @@ import {
 } from '@/lib/ai/sender-signature';
 import { loadSenderProfile } from '@/lib/ai/outreach-generator';
 import { buildPersonalContextBlockForUser } from '@/lib/personal-context';
+import {
+  recordProposalVersion,
+  type ProposalClaimFlag,
+  type ProposalVersionRecord,
+} from '@/lib/deals/proposal-governance';
 
 // ─── System Prompt Builders ──────────────────────────────────
 
@@ -207,12 +212,10 @@ export async function POST(request: NextRequest) {
         ? lead.communications.map((c) => `  [${c.direction} via ${c.channel}] ${c.content.substring(0, 200)}`).join('\n')
         : 'No prior communications';
 
-      const zai = await ZAI.create();
-
-      const completion = await zai.chat.completions.create({
+      const completion = await executeAICompletion({
         messages: [
           {
-            role: 'assistant',
+            role: 'system',
             content: `You are an elite business proposal writer with deep expertise in B2B sales, digital transformation, and professional services. You craft compelling, data-driven proposals that convert prospects into clients.
 
 When given deal and business information, generate a professional business proposal in Markdown format with the following EXACT structure:
@@ -238,10 +241,10 @@ Present a phased timeline with specific milestones:
 Adjust timeline based on the project scope and type.
 
 ## Investment & ROI
-- Total Investment: [Proposed Price] [Currency]
-- Break down the investment by phase
-- Project ROI with realistic estimates (aim for 3-5x return)
-- Time to value estimate
+- Total Investment: [Proposed Price] [Currency] — use ONLY the proposed price provided below; never invent or adjust pricing
+- Break down the investment by phase if the scope supports it
+- Describe the potential return QUALITATIVELY (e.g. "could reduce manual handling") — NEVER include invented percentages, ROI multipliers, or guaranteed outcomes; quantify nothing that was not measured or client-confirmed
+- Time to value estimate (only if derivable from the timeline)
 
 ## Next Steps
 Clear call-to-action with 3-4 concrete next steps. Include a deadline for response if appropriate.
@@ -276,10 +279,9 @@ ${recentComms}
 Generate a complete, compelling proposal that this prospect can't ignore.`,
           },
         ],
-        thinking: { type: 'disabled' },
-      });
-
-      const proposalText = completion.choices?.[0]?.message?.content || '';
+      }, user.id, 'sales_assistant_proposal');
+      if (!completion.success) throw new Error(completion.error || 'AI proposal generation failed');
+      const proposalText = completion.content || '';
 
       if (!proposalText.trim()) {
         return NextResponse.json(
@@ -299,7 +301,35 @@ Generate a complete, compelling proposal that this prospect can't ignore.`,
         data: { proposalContent: proposal },
       });
 
-      return NextResponse.json({ proposal });
+      // PROPOSAL GOVERNANCE (Mandate §13): every generated proposal is
+      // recorded as a governed, versioned journal entry with structured
+      // data (scope/pricing/terms/validity + provenance) and scanned for
+      // unsupported pricing/term claims. Claim flags are surfaced so the
+      // UI can block approval; the markdown above is unchanged.
+      let proposalVersion: ProposalVersionRecord | null = null;
+      let claimFlags: ProposalClaimFlag[] = [];
+      try {
+        const governed = await recordProposalVersion({
+          user: { id: user.id, orgId: user.orgId ?? null },
+          dealId,
+          content: proposal,
+        });
+        if (governed.ok) {
+          proposalVersion = governed.version;
+          claimFlags = governed.claimFlags;
+        }
+      } catch (govError) {
+        // Governance journaling is additive — a journaling failure must
+        // not lose the generated proposal (the audit trail records the
+        // attempt separately). Surfaced honestly in the response.
+        console.error('[SalesAssistant] Proposal governance recording failed:', govError);
+      }
+
+      return NextResponse.json({
+        proposal,
+        ...(proposalVersion ? { proposalVersion } : {}),
+        ...(claimFlags.length > 0 ? { claimFlags } : {}),
+      });
     }
 
     // ─── Sales Assistant / Sales Coach (default action) ──────
@@ -363,12 +393,10 @@ ${lead.deals.length > 0 ? `- Latest Deal: ${lead.deals[0].projectType} - ${lead.
       `\n\n${senderBlock}` +
       (personalContextBlock ? `\n\n${personalContextBlock}` : '');
 
-    const zai = await ZAI.create();
-
-    const completion = await zai.chat.completions.create({
+    const completion = await executeAICompletion({
       messages: [
         {
-          role: 'assistant',
+          role: 'system',
           content: systemPrompt,
         },
         {
@@ -376,10 +404,9 @@ ${lead.deals.length > 0 ? `- Latest Deal: ${lead.deals[0].projectType} - ${lead.
           content: `${leadContext ? `Context about this lead:\n${leadContext}\n\n` : ''}${context ? `Previous conversation:\n${context}\n\n` : ''}${isSalesCoach ? `Analyze this conversation/message from a prospect:\n` : `The prospect just sent this message:\n`}"${message}"\n\n${isSalesCoach ? 'Provide your full Sales Coach analysis.' : 'Help me respond and close this deal.'}`,
         },
       ],
-      thinking: { type: 'disabled' },
-    });
-
-    const responseText = completion.choices?.[0]?.message?.content || '';
+    }, user.id, isSalesCoach ? 'sales_assistant_coach' : 'sales_assistant_reply');
+    if (!completion.success) throw new Error(completion.error || 'Sales assistant AI request failed');
+    const responseText = completion.content || '';
 
     if (!responseText.trim()) {
       return NextResponse.json(

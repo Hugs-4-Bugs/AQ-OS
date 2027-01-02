@@ -677,7 +677,9 @@ export async function getReplyAnalytics(
     }
 
     analytics.bySentiment[sentiment]++;
-    analytics.byIntent[msg.intent] = (analytics.byIntent[msg.intent] || 0) + 1;
+    if (msg.intent) {
+      analytics.byIntent[msg.intent] = (analytics.byIntent[msg.intent] || 0) + 1;
+    }
     analytics.byUrgency[urgency]++;
 
     // Parse buying signals count

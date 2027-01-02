@@ -923,7 +923,17 @@ export async function logAuthEvent(params: {
       action: params.action,
       resource: params.resource || 'auth',
       resourceId: params.resourceId,
-      details: params.details ? JSON.parse(params.details) : undefined,
+      // `details` may arrive as a JSON string OR a plain message string
+      // (callers are inconsistent); a plain string must not crash the audit
+      // write with "Unexpected token" — log it verbatim instead.
+      details: (() => {
+        if (!params.details) return undefined;
+        try {
+          return JSON.parse(params.details);
+        } catch {
+          return { message: String(params.details).slice(0, 500) };
+        }
+      })(),
       ipAddress: params.ipAddress,
       userAgent: params.userAgent,
       severity: params.action === 'signin_failed' ? 'MEDIUM' : 'LOW',
@@ -1007,10 +1017,35 @@ export async function getAuthUser(request: NextRequest): Promise<AuthUser | null
       });
       // SECURITY: deactivated/deleted accounts must never authenticate,
       // even with a still-valid (≤15 min) access token.
-      if (user && user.isActive && !user.deletedAt) {
-        return await mapUserToAuthUser(user);
+      if (!user || !user.isActive || user.deletedAt) return null;
+
+      const authUser = await mapUserToAuthUser(user);
+
+      // SECURITY: User.orgId and JWT claims are not proof of current workspace
+      // membership. Re-check the persisted membership on every authenticated
+      // request so suspension/deactivation takes effect immediately, including
+      // for requests carrying an otherwise valid access token.
+      if (!user.orgId) return authUser;
+
+      const membership = await db.orgMember.findFirst({
+        where: {
+          userId: user.id,
+          orgId: user.orgId,
+          status: 'active',
+        },
+        select: { role: true },
+      });
+
+      if (!membership) {
+        return { ...authUser, orgId: null };
       }
-      return null;
+
+      // Workspace permissions come from the workspace membership, not the
+      // account-level role copied into older JWTs or stored on User.
+      return {
+        ...authUser,
+        role: authUser.role === 'super_admin' ? authUser.role : membership.role,
+      };
     };
 
     if (bearerToken) {

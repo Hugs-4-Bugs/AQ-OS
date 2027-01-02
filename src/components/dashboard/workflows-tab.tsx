@@ -1252,13 +1252,22 @@ function renderActionConfig(
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
+              {/* NEW-01 / EXP-01: canonical stage vocabulary only — the
+                  workflow engine now validates every stage write against
+                  src/lib/lead-stage-vocabulary.ts, so ambiguous legacy
+                  values (discussion/proposal/won/lost) are no longer
+                  offered as targets. */}
+              <SelectItem value="discovered">Discovered</SelectItem>
               <SelectItem value="analyzed">Analyzed</SelectItem>
               <SelectItem value="contacted">Contacted</SelectItem>
               <SelectItem value="replied">Replied</SelectItem>
-              <SelectItem value="discussion">Discussion</SelectItem>
-              <SelectItem value="proposal">Proposal</SelectItem>
+              <SelectItem value="interested">Interested</SelectItem>
+              <SelectItem value="meeting_scheduled">Meeting Scheduled</SelectItem>
+              <SelectItem value="meeting_completed">Meeting Completed</SelectItem>
               <SelectItem value="negotiation">Negotiation</SelectItem>
-              <SelectItem value="won">Won</SelectItem>
+              <SelectItem value="proposal_sent">Proposal Sent</SelectItem>
+              <SelectItem value="closed_won">Closed Won</SelectItem>
+              <SelectItem value="closed_lost">Closed Lost</SelectItem>
             </SelectContent>
           </Select>
         </div>

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { useAuthStore } from '@/lib/auth-store';
+import { useAuthStore, type AuthUser } from '@/lib/auth-store';
 import { useAuth } from '@/hooks/use-auth';
 import { useTokenRefresh } from '@/hooks/use-token-refresh';
 import { useSubscriptionSync } from '@/hooks/use-subscription-sync';
@@ -862,7 +862,7 @@ export default function AuthGate() {
             const refreshResult = await silentRefresh({ force: true });
             if (refreshResult.ok) {
               if (refreshResult.user) {
-                setUser(refreshResult.user);
+                setUser({ ...refreshResult.user, name: refreshResult.user.name ?? '', role: refreshResult.user.role as AuthUser['role'] });
                 ok = true;
               } else {
                 ok = await loadMe();

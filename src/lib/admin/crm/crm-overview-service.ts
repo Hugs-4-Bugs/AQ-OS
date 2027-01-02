@@ -121,13 +121,13 @@ export async function getCrmOverview(): Promise<CrmOverview> {
     safe(0, () => db.outreachMessage.count({ where: { status: 'replied' } })),
     safe(0, () => db.outreachMessage.count({ where: { status: { in: ['failed', 'bounced', 'rejected'] } } })),
     safe({ _sum: { proposedPrice: null } }, () => db.deal.aggregate({ _sum: { proposedPrice: true }, where: { status: { notIn: ['won', 'lost', 'closed_won', 'closed-lost', 'closed_lost', 'cancelled', 'canceled', 'failed'] } } })),
-    safe(0, () => db.creditsLedger.count({ where: { createdAt: { gte: d30 }, amount: { lt: 0 } } })),
+    safe(0, () => db.creditsLedger.count({ where: { createdAt: { gte: d30 }, credits: { lt: 0 } } })),
     safe(0, () => db.autopilotRun.count({ where: { status: { in: ['RUNNING', 'QUEUED', 'WAITING', 'PAUSED'] } } })),
-    safe([] as Array<{ stage: string; _count: { stage: number } }>, () => db.lead.groupBy({ by: ['stage'], _count: { stage: true } })),
-    safe([] as Array<{ status: string; _count: { status: number } }>, () => db.outreachMessage.groupBy({ by: ['status'], _count: { status: true } })),
-    safe([] as Array<{ channel: string; _count: { channel: number } }>, () => db.outreachMessage.groupBy({ by: ['channel'], _count: { channel: true } })),
-    safe([] as Array<{ channel: string; status: string; _count: { _all: number } }>, () => db.outreachMessage.groupBy({ by: ['channel', 'status'], _count: { _all: true } })),
-    safe([] as Array<{ status: string; _count: { status: number } }>, () => db.autopilotRun.groupBy({ by: ['status'], _count: { status: true } })),
+    safe([] as Array<{ stage: string; _count: { stage: number } }>, () => (async () => { const rows = await db.lead.findMany({ distinct: ['stage'], select: { stage: true } }); return Promise.all(rows.map(async ({ stage }) => ({ stage, _count: { stage: await db.lead.count({ where: { stage } }) } }))); })()),
+    safe([] as Array<{ status: string; _count: { status: number } }>, () => (async () => { const rows = await db.outreachMessage.findMany({ distinct: ['status'], select: { status: true } }); return Promise.all(rows.map(async ({ status }) => ({ status, _count: { status: await db.outreachMessage.count({ where: { status } }) } }))); })()),
+    safe([] as Array<{ channel: string; _count: { channel: number } }>, () => (async () => { const rows = await db.outreachMessage.findMany({ distinct: ['channel'], select: { channel: true } }); return Promise.all(rows.map(async ({ channel }) => ({ channel, _count: { channel: await db.outreachMessage.count({ where: { channel } }) } }))); })()),
+    safe([] as Array<{ channel: string; status: string; _count: { _all: number } }>, () => (async () => { const rows = await db.outreachMessage.findMany({ distinct: ['channel', 'status'], select: { channel: true, status: true } }); return Promise.all(rows.map(async ({ channel, status }) => ({ channel, status, _count: { _all: await db.outreachMessage.count({ where: { channel, status } }) } }))); })()),
+    safe([] as Array<{ status: string; _count: { status: number } }>, () => (async () => { const rows = await db.autopilotRun.findMany({ distinct: ['status'], select: { status: true } }); return Promise.all(rows.map(async ({ status }) => ({ status, _count: { status: await db.autopilotRun.count({ where: { status } }) } }))); })()),
     safe([] as Array<{ id: string; userId: string; name: string; status: string; schedule: string; lastRunAt: Date | null; nextRunAt: Date | null; runCount: number; totalDiscovered: number; totalSaved: number; totalProcessed: number; lastError: string | null }>, () => db.autopilotWorkflow.findMany({ orderBy: { updatedAt: 'desc' }, take: 10, select: { id: true, userId: true, name: true, status: true, schedule: true, lastRunAt: true, nextRunAt: true, runCount: true, totalDiscovered: true, totalSaved: true, totalProcessed: true, lastError: true } })),
     safe([] as Array<{ id: string; leadId: string; type: string; description: string; createdAt: Date; metadata: string | null; lead: { businessName: string } | null; user: { email: string } | null }>, () => db.leadActivity.findMany({ orderBy: { createdAt: 'desc' }, take: 12, include: { lead: { select: { businessName: true } }, user: { select: { email: true } } } })),
     safe(0, () => db.followUpReminder.count({ where: { completed: false, dueAt: { lt: now } } })),
@@ -135,7 +135,7 @@ export async function getCrmOverview(): Promise<CrmOverview> {
     safe([] as Array<{ id: string; userId: string; name: string; industry: string | null; status: string; isDefault: boolean; createdAt: Date; user: { email: string; name: string | null } | null }>, () => db.businessProfile.findMany({ orderBy: { createdAt: 'desc' }, take: 20, include: { user: { select: { email: true, name: true } } } })),
     safe(0, () => db.webProperty.count()),
     safe(0, () => db.researchSnapshot.count()),
-    safe([] as Array<{ status: string; _count: { status: number } }>, () => db.researchSnapshot.groupBy({ by: ['status'], _count: { status: true } })),
+    safe([] as Array<{ status: string; _count: { status: number } }>, () => (async () => { const rows = await db.researchSnapshot.findMany({ distinct: ['status'], select: { status: true } }); return Promise.all(rows.map(async ({ status }) => ({ status, _count: { status: await db.researchSnapshot.count({ where: { status } }) } }))); })()),
     safe(0, () => db.leadAnalysis.count()),
   ]);
 
@@ -277,7 +277,7 @@ export async function getCrmOverview(): Promise<CrmOverview> {
   const staleCutoff = daysAgo(21);
   const staleLeadsR = await safe(0, () => db.lead.count({
     where: {
-      stage: { in: ['discovered', 'analyzed', null] },
+      stage: { in: ['discovered', 'analyzed'] },
       createdAt: { lt: staleCutoff },
     },
   }));

@@ -100,6 +100,18 @@ const { mockEntitlements, mockGetUserEntitlements } = vi.hoisted(() => {
 });
 vi.mock('@/lib/entitlement-service', () => ({
   getUserEntitlements: mockGetUserEntitlements,
+  // The dispatcher resolves feature flags from the canonical plan map as
+  // well as the per-user summary. Keep both authorities deterministic here.
+  getEntitlements: vi.fn((plan: string) => plan === 'elite'
+    ? mockEntitlements.entitlements
+    : {
+        lead_discovery: { enabled: false },
+        deep_analysis: { enabled: false },
+        outreach_messages: { enabled: false },
+        workflow_access: { enabled: false },
+        business_profiles: { enabled: false },
+        autopilot_access: { enabled: false },
+      }),
 }));
 
 vi.mock('@/lib/execution-activity', () => ({
@@ -335,7 +347,7 @@ describe('Agent Tool Layer', () => {
         makeCtx(),
       );
       expect(result.status).toBe('unauthorized');
-      expect(result.error.toLowerCase()).toContain('plan free');
+      expect((result.error ?? '').toLowerCase()).toContain('plan free');
     });
   });
 
@@ -396,7 +408,7 @@ describe('Agent Tool Layer', () => {
       });
       const result = await invokeTool('profile.lookup', {}, makeCtx({ userId: 'user-elite' }));
       expect(result.status).toBe('success');
-      expect(result.output?.profile?.name).toBe('Elite User');
+      expect((result.output?.profile as { name?: string } | undefined)?.name).toBe('Elite User');
       // CRITICAL: lookup uses ctx.userId, never an input-supplied ID
       expect(mockDb.user.findUnique).toHaveBeenCalledWith({
         where: { id: 'user-elite' },

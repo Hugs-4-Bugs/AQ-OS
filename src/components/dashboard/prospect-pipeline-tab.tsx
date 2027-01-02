@@ -31,6 +31,7 @@ import {
   Cpu,
   Share2,
   Settings2,
+  Compass,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -39,6 +40,7 @@ import { Separator } from '@/components/ui/separator';
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
 import type { Lead } from '@/lib/types';
+import { isAiConsentErrorMessage, grantAiProcessingConsent } from '@/lib/ai/consent-gate';
 import type {
   PipelineEmail,
   PipelineGaps,
@@ -47,12 +49,14 @@ import type {
   PipelineResearch,
   PipelineState,
   PipelineStepState,
+  PipelineStrategy,
 } from '@/lib/prospecting/types';
 
-const STEP_DEFS = [
+const STEP_DEFS: Array<{ step: number | string; label: string; icon: typeof Search }> = [
   { step: 1, label: 'Deep Research', icon: Search },
   { step: 2, label: 'Gap Detection', icon: AlertTriangle },
   { step: 3, label: 'Offer Match', icon: Target },
+  { step: '3b', label: 'How We Can Help', icon: Compass },
   { step: 4, label: 'Pitch', icon: Megaphone },
   { step: 5, label: 'Smart Email', icon: Mail },
 ];
@@ -220,6 +224,7 @@ export default function ProspectPipelineTab({ lead }: Props) {
   const research = pipeline?.research as PipelineResearch | null | undefined;
   const gaps = pipeline?.gaps as PipelineGaps | null | undefined;
   const match = pipeline?.match as PipelineMatch | null | undefined;
+  const strategy = pipeline?.strategy as PipelineStrategy | null | undefined;
   const pitch = pipeline?.pitch as PipelinePitch | null | undefined;
   const email = pipeline?.email as PipelineEmail | null | undefined;
 
@@ -251,7 +256,7 @@ export default function ProspectPipelineTab({ lead }: Props) {
               </Button>
             )}
           </div>
-          <div className="grid grid-cols-5 gap-1.5">
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
             {STEP_DEFS.map(({ step, label, icon: Icon }) => {
               const state = pipeline?.stepStatus?.[String(step)];
               return (
@@ -279,9 +284,30 @@ export default function ProspectPipelineTab({ lead }: Props) {
             </div>
           )}
           {pipeline?.status === 'failed' && (
-            <p className="text-xs text-red-500 flex items-start gap-1.5">
-              <XCircle className="h-3.5 w-3.5 mt-0.5 shrink-0" /> {pipeline.error || 'Pipeline failed'}
-            </p>
+            <div className="space-y-2">
+              <p className="text-xs text-red-500 flex items-start gap-1.5">
+                <XCircle className="h-3.5 w-3.5 mt-0.5 shrink-0" /> {pipeline.error || 'Pipeline failed'}
+              </p>
+              {isAiConsentErrorMessage(pipeline.error) && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 gap-1.5 text-xs"
+                  disabled={starting}
+                  onClick={async () => {
+                    const granted = await grantAiProcessingConsent();
+                    if (granted.ok) {
+                      toast.success('AI processing consent granted. Re-running pipeline…');
+                      startPipeline();
+                    } else {
+                      toast.error('Could not grant consent', { description: granted.error });
+                    }
+                  }}
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" /> Grant AI consent & re-run
+                </Button>
+              )}
+            </div>
           )}
         </CardContent>
       </Card>
@@ -352,6 +378,92 @@ export default function ProspectPipelineTab({ lead }: Props) {
               <p className="text-sm font-medium">Offer profile not set up</p>
               <p className="text-xs text-muted-foreground">{match.skipReason}</p>
             </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* STEP 3b — How We Can Help strategy report (NEW-01) */}
+      {strategy && pipeline?.status === 'completed' && (
+        <Card className="border-violet-500/30">
+          <CardContent className="pt-4 pb-4 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground flex items-center gap-1.5">
+                <Compass className="h-3.5 w-3.5" /> How We Can Help
+              </h4>
+              <div className="flex items-center gap-1.5">
+                <Badge
+                  variant="outline"
+                  className={
+                    strategy.qualification.outreachPotential === 'HIGH'
+                      ? 'bg-emerald-500/15 text-emerald-600 border-emerald-500/30'
+                      : strategy.qualification.outreachPotential === 'MEDIUM'
+                        ? 'bg-amber-500/15 text-amber-600 border-amber-500/30'
+                        : 'bg-red-500/15 text-red-600 border-red-500/30'
+                  }
+                >
+                  {strategy.qualification.outreachPotential} potential
+                </Badge>
+              </div>
+            </div>
+            <p className="text-sm">{strategy.howWeCanHelpSummary}</p>
+            {strategy.qualification.insufficientData && (
+              <p className="text-xs text-amber-600">{strategy.qualification.disqualifiers.join(' · ')}</p>
+            )}
+            {strategy.opportunities.length > 0 && (
+              <div className="space-y-2 pt-1">
+                {strategy.opportunities.map((o, i) => (
+                  <div key={i} className="rounded-md border p-2.5 space-y-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-sm font-medium leading-snug">{o.title}</span>
+                      <Badge variant="outline" className="text-[9px] shrink-0">
+                        {o.confidence} · {o.outreachSuitability} fit
+                      </Badge>
+                    </div>
+                    {o.observed.length > 0 && (
+                      <p className="text-[11px] text-muted-foreground">
+                        <span className="font-medium text-emerald-600">Observed:</span> {o.observed.join(' · ')}
+                      </p>
+                    )}
+                    {o.inferred.length > 0 && (
+                      <p className="text-[11px] text-muted-foreground">
+                        <span className="font-medium text-sky-600">Inferred:</span> {o.inferred.join(' · ')}
+                      </p>
+                    )}
+                    {o.expectedImpact.length > 0 && (
+                      <p className="text-[11px] text-muted-foreground">
+                        <span className="font-medium">Likely impact:</span> {o.expectedImpact.join(' · ')}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+            {strategy.prioritization && (
+              <p className="text-xs text-muted-foreground">
+                <span className="font-medium">Lead with:</span> {strategy.prioritization.primary}
+                {strategy.prioritization.whyPrimary ? ` — ${strategy.prioritization.whyPrimary}` : ''}
+                {strategy.prioritization.doNotPitch.length > 0 && (
+                  <span className="text-red-500"> · Do not pitch: {strategy.prioritization.doNotPitch.join(', ')}</span>
+                )}
+              </p>
+            )}
+            {strategy.serviceMapping && (
+              <p className="text-xs text-muted-foreground">
+                <span className="font-medium">Service fit:</span> {strategy.serviceMapping.primaryService}
+                {strategy.serviceMapping.reason ? ` — ${strategy.serviceMapping.reason}` : ''}
+              </p>
+            )}
+            {strategy.angles && strategy.angles.angles.length > 0 && (
+              <p className="text-xs text-muted-foreground">
+                <span className="font-medium">Angle:</span> {strategy.angles.primaryAngle} — {strategy.angles.angles[0].statement}
+              </p>
+            )}
+            {strategy.decisionMaker && strategy.decisionMaker.name !== 'unknown' && (
+              <p className="text-xs text-muted-foreground">
+                <span className="font-medium">Who to talk to:</span> {strategy.decisionMaker.name}
+                {strategy.decisionMaker.role && ` (${strategy.decisionMaker.role})`} — {strategy.decisionMaker.recommendedConversation}
+              </p>
+            )}
           </CardContent>
         </Card>
       )}

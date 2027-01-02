@@ -17,6 +17,7 @@ import { metricsCollector } from '@/lib/observability/metrics-collector';
 import { db } from '@/lib/db';
 import { collectScrapeSafeMetrics, scrapeMetricsState } from '@/lib/observability/scrape-metrics';
 import { getErrorCounts } from '@/lib/observability/error-tracker';
+import { getHeapStatistics } from 'node:v8';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -72,7 +73,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
     const mem = process.memoryUsage();
     metricsCollector.setGauge('process_heap_used_bytes', undefined, mem.heapUsed);
-    metricsCollector.setGauge('process_heap_total_bytes', undefined, mem.heapTotal);
+    metricsCollector.setGauge('process_heap_total_bytes', undefined, getHeapStatistics().heap_size_limit);
     metricsCollector.setGauge('process_rss_bytes', undefined, mem.rss);
     metricsCollector.setGauge('process_uptime_seconds', undefined, process.uptime());
 

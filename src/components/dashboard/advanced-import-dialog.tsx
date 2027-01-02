@@ -61,7 +61,7 @@ interface ColumnMapping {
 }
 
 interface PreviewRow {
-  [key: string]: string | number | null;
+  [key: string]: string | number | boolean | null | undefined;
   _duplicate?: boolean;
   _error?: string;
 }
@@ -181,7 +181,7 @@ export default function AdvancedImportDialog({ open, onOpenChange }: AdvancedImp
           bestMatch = field;
           confidence = 'high';
           break;
-        } else if (partialMatch && confidence !== 'high') {
+        } else if (partialMatch) {
           bestMatch = field;
           confidence = 'medium';
         }

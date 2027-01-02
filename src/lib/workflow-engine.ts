@@ -461,10 +461,11 @@ async function runSteps(
   // all enforce the same "human approval before send" behavior.
   let requiresApproval = false;
   try {
-    const wf = await db.workflowDefinition.findUnique({
-      where: { id: workflowId },
+    const wf = await db.workflowDefinition.findFirst({
+      where: { id: workflowId, userId },
       select: { requiresApproval: true },
     });
+    if (!wf) return;
     requiresApproval = wf?.requiresApproval ?? false;
   } catch {
     requiresApproval = false;
@@ -478,16 +479,21 @@ async function runSteps(
     // "completed" update; a paused execution stops here and resume
     // re-runs the remaining steps from currentStep.
     const liveStatus = await db.workflowExecution
-      .findUnique({ where: { id: executionId }, select: { status: true } })
+      .findFirst({
+        where: { id: executionId, workflowId, workflow: { userId } },
+        select: { status: true },
+      })
       .catch(() => null);
     if (liveStatus?.status === 'cancelled') return;
     if (liveStatus?.status === 'paused') return;
 
-    // Update current step
-    await db.workflowExecution.update({
-      where: { id: executionId },
+    // Update current step only while the execution is still owned by this
+    // caller and remains running; a concurrent pause/cancel must win.
+    const stepAdvanced = await db.workflowExecution.updateMany({
+      where: { id: executionId, workflowId, workflow: { userId }, status: 'running' },
       data: { currentStep: i },
     });
+    if (stepAdvanced.count !== 1) return;
 
     // Phase 4.6 — per-step retries. Explicit opt-in via step config
     // `retries` (bounded by the execution's maxRetries); attempts are
@@ -630,8 +636,8 @@ async function runSteps(
 
       // Retry accounting read BEFORE the terminal write (the notification
       // and logs below never touch this row's retry fields).
-      const execution = await db.workflowExecution.findUnique({
-        where: { id: executionId },
+      const execution = await db.workflowExecution.findFirst({
+        where: { id: executionId, workflowId, workflow: { userId } },
         select: { retryCount: true, maxRetries: true },
       });
       const budgetSpent =
@@ -645,14 +651,15 @@ async function runSteps(
         : 'failed';
 
       // Mark execution as failed/exhausted
-      await db.workflowExecution.update({
-        where: { id: executionId },
+      const failed = await db.workflowExecution.updateMany({
+        where: { id: executionId, workflowId, workflow: { userId }, status: 'running' },
         data: {
           status: terminalStatus,
           error: result.error || 'Step execution failed',
           completedAt: new Date(),
         },
       });
+      if (failed.count !== 1) return;
 
       // ── Part 2 §21 (amended) — never-started fee release ──
       // The failing step is the FIRST step of the whole execution and ZERO
@@ -723,8 +730,13 @@ async function runSteps(
       // budget and can dead-letter. A permanent failure has nothing to
       // retry — it fails once, honestly, with no background re-runs.
       if (retryableFailure && execution && execution.retryCount < execution.maxRetries) {
-        await db.workflowExecution.update({
-          where: { id: executionId },
+        await db.workflowExecution.updateMany({
+          where: {
+            id: executionId,
+            workflowId,
+            workflow: { userId },
+            status: { in: ['failed', 'exhausted'] },
+          },
           data: { retryCount: { increment: 1 } },
         });
       } else if (retryableFailure) {
@@ -746,14 +758,15 @@ async function runSteps(
       .catch(() => null);
     if (finalStatus?.status === 'cancelled' || finalStatus?.status === 'paused') return;
 
-    await db.workflowExecution.update({
-      where: { id: executionId },
+    const completed = await db.workflowExecution.updateMany({
+      where: { id: executionId, workflowId, workflow: { userId }, status: 'running' },
       data: {
         status: 'completed',
         completedAt: new Date(),
         currentStep: steps.length,
       },
     });
+    if (completed.count !== 1) return;
 
     // User-facing notification (deduped per execution — replay/retry of the
     // same execution id will not create a second notification).
@@ -892,42 +905,29 @@ export async function pauseExecution(
 ): Promise<{ success: boolean; error?: string }> {
   try {
     const execution = await db.workflowExecution.findFirst({
-      where: { id: executionId },
-      include: { workflow: { select: { userId: true } } },
+      where: { id: executionId, workflow: { userId } },
+      select: { id: true, status: true },
     });
-
-    if (!execution) {
-      return { success: false, error: 'Execution not found' };
-    }
-
-    if (execution.workflow.userId !== userId) {
-      return { success: false, error: 'Not authorized' };
-    }
-
+    if (!execution) return { success: false, error: 'Execution not found' };
     if (execution.status !== 'running') {
       return { success: false, error: `Cannot pause execution in '${execution.status}' status` };
     }
 
-    await db.workflowExecution.update({
-      where: { id: executionId },
+    const changed = await db.workflowExecution.updateMany({
+      where: { id: executionId, workflow: { userId }, status: 'running' },
       data: { status: 'paused', pausedAt: new Date() },
     });
+    if (changed.count !== 1) {
+      return { success: false, error: 'Execution not found or state changed; reload and retry' };
+    }
 
     await logWorkflowEvent(userId, 'workflow_paused', { executionId });
-
-    // Emit realtime event
     await emitWorkflowEvent('workflow_paused', userId, { executionId });
-
     return { success: true };
   } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to pause execution',
-    };
+    return { success: false, error: error instanceof Error ? error.message : 'Failed to pause execution' };
   }
 }
-
-// ===== RESUME EXECUTION =====
 
 export async function resumeExecution(
   executionId: string,
@@ -935,81 +935,59 @@ export async function resumeExecution(
 ): Promise<{ success: boolean; error?: string }> {
   try {
     const execution = await db.workflowExecution.findFirst({
-      where: { id: executionId },
-      include: { workflow: { select: { userId: true } } },
+      where: { id: executionId, workflow: { userId } },
     });
-
-    if (!execution) {
-      return { success: false, error: 'Execution not found' };
-    }
-
-    if (execution.workflow.userId !== userId) {
-      return { success: false, error: 'Not authorized' };
-    }
-
+    if (!execution) return { success: false, error: 'Execution not found' };
     if (execution.status !== 'paused') {
       return { success: false, error: `Cannot resume execution in '${execution.status}' status` };
     }
 
-    await db.workflowExecution.update({
-      where: { id: executionId },
+    const claimed = await db.workflowExecution.updateMany({
+      where: { id: executionId, workflow: { userId }, status: 'paused' },
       data: { status: 'running', resumedAt: new Date() },
     });
-
-    // Re-run remaining steps — resolved through the SAME shared loader the
-    // engine uses (WorkflowStep rows, then nodes JSON), so nodes-based
-    // (legacy/autopilot) definitions resume correctly instead of silently
-    // "completing" with zero steps.
-    const workflow = await db.workflowDefinition.findUnique({
-      where: { id: execution.workflowId },
-      include: { workflowSteps: { orderBy: { order: 'asc' } } },
-    });
-
-    if (workflow) {
-      const stepLoad = loadStepsForExecution(workflow.workflowSteps, workflow.nodes);
-      const triggerData = execution.triggerData ? JSON.parse(execution.triggerData) : undefined;
-
-      if (!stepLoad.ok) {
-        // The definition became invalid after this execution started — fail
-        // honestly instead of running nothing.
-        await db.workflowExecution.update({
-          where: { id: executionId },
-          data: { status: 'failed', error: stepLoad.error, completedAt: new Date() },
-        });
-        return { success: false, error: stepLoad.error };
-      }
-
-      const remainingSteps = stepLoad.steps.slice(execution.currentStep);
-
-      await runSteps(executionId, remainingSteps, userId, execution.workflowId, triggerData, {
-        timeoutMs: execution.timeoutMs ?? defaultTimeoutMs(),
-        maxRetries: execution.maxRetries ?? defaultMaxRetries(),
-        // Resume restarts the timeout budget for the remaining work.
-        startedAtMs: Date.now(),
-        // The segment starts at the execution's current step; if the resumed
-        // segment then fails with the whole execution still at ZERO completed
-        // steps, the run never actually started and its fee is released
-        // (Part 2 §21 amended — never-started runs are free).
-        startStepIndex: execution.currentStep,
-        neverStartedAutoRefund: true,
-      });
+    if (claimed.count !== 1) {
+      return { success: false, error: 'Execution not found or state changed; reload and retry' };
     }
 
+    const workflow = await db.workflowDefinition.findFirst({
+      where: { id: execution.workflowId, userId },
+      include: { workflowSteps: { orderBy: { order: 'asc' } } },
+    });
+    if (!workflow) {
+      await db.workflowExecution.updateMany({
+        where: { id: executionId, workflow: { userId }, status: 'running' },
+        data: { status: 'failed', error: 'Workflow not found', completedAt: new Date() },
+      });
+      return { success: false, error: 'Workflow not found' };
+    }
+
+    const stepLoad = loadStepsForExecution(workflow.workflowSteps, workflow.nodes);
+    if (!stepLoad.ok) {
+      await db.workflowExecution.updateMany({
+        where: { id: executionId, workflow: { userId }, status: 'running' },
+        data: { status: 'failed', error: stepLoad.error, completedAt: new Date() },
+      });
+      return { success: false, error: stepLoad.error };
+    }
+
+    const triggerData = execution.triggerData ? JSON.parse(execution.triggerData) : undefined;
+    const remainingSteps = stepLoad.steps.slice(execution.currentStep);
+    await runSteps(executionId, remainingSteps, userId, execution.workflowId, triggerData, {
+      timeoutMs: execution.timeoutMs ?? defaultTimeoutMs(),
+      maxRetries: execution.maxRetries ?? defaultMaxRetries(),
+      startedAtMs: Date.now(),
+      startStepIndex: execution.currentStep,
+      neverStartedAutoRefund: true,
+    });
+
     await logWorkflowEvent(userId, 'workflow_resumed', { executionId });
-
-    // Emit realtime event
     await emitWorkflowEvent('workflow_resumed', userId, { executionId });
-
     return { success: true };
   } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to resume execution',
-    };
+    return { success: false, error: error instanceof Error ? error.message : 'Failed to resume execution' };
   }
 }
-
-// ===== CANCEL EXECUTION =====
 
 export async function cancelExecution(
   executionId: string,
@@ -1017,46 +995,33 @@ export async function cancelExecution(
 ): Promise<{ success: boolean; error?: string }> {
   try {
     const execution = await db.workflowExecution.findFirst({
-      where: { id: executionId },
-      include: { workflow: { select: { userId: true } } },
+      where: { id: executionId, workflow: { userId } },
+      select: { id: true, status: true },
     });
-
-    if (!execution) {
-      return { success: false, error: 'Execution not found' };
-    }
-
-    if (execution.workflow.userId !== userId) {
-      return { success: false, error: 'Not authorized' };
-    }
-
-    // 'discovering' runs (the missing-niche discovery bridge) are also
-    // cancellable: the background continuation polls the execution status
-    // before charging or creating lead items, so a cancelled run stops
-    // before any step executes (and costs nothing).
+    if (!execution) return { success: false, error: 'Execution not found' };
     if (!['running', 'paused', 'discovering'].includes(execution.status)) {
       return { success: false, error: `Cannot cancel execution in '${execution.status}' status` };
     }
 
-    await db.workflowExecution.update({
-      where: { id: executionId },
+    const changed = await db.workflowExecution.updateMany({
+      where: {
+        id: executionId,
+        workflow: { userId },
+        status: { in: ['running', 'paused', 'discovering'] },
+      },
       data: { status: 'cancelled', completedAt: new Date() },
     });
+    if (changed.count !== 1) {
+      return { success: false, error: 'Execution not found or state changed; reload and retry' };
+    }
 
     await logWorkflowEvent(userId, 'workflow_cancelled', { executionId });
-
-    // Emit realtime event
     await emitWorkflowEvent('workflow_cancelled', userId, { executionId });
-
     return { success: true };
   } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to cancel execution',
-    };
+    return { success: false, error: error instanceof Error ? error.message : 'Failed to cancel execution' };
   }
 }
-
-// ===== RETRY EXECUTION =====
 
 export async function retryExecution(
   executionId: string,
@@ -1064,30 +1029,13 @@ export async function retryExecution(
 ): Promise<{ success: boolean; executionId?: string; error?: string }> {
   try {
     const execution = await db.workflowExecution.findFirst({
-      where: { id: executionId },
-      include: { workflow: { select: { userId: true, id: true } } },
+      where: { id: executionId, workflow: { userId } },
     });
-
-    if (!execution) {
-      return { success: false, error: 'Execution not found' };
-    }
-
-    if (execution.workflow.userId !== userId) {
-      return { success: false, error: 'Not authorized' };
-    }
-
+    if (!execution) return { success: false, error: 'Execution not found' };
     if (!['failed', 'cancelled', 'exhausted'].includes(execution.status)) {
       return { success: false, error: `Cannot retry execution in '${execution.status}' status` };
     }
 
-    // ── Part 2 §21 (amended) — never-started fee reconciliation ──
-    // If THIS execution's fee was refunded because the original run never
-    // started (zero steps completed), a retry that ACTUALLY starts re-incurs
-    // the flat fee — charged the moment its first step completes, exactly
-    // once per execution (`wfexec-started:<executionId>`), never per attempt.
-    // Until execution actually starts, the retry stays free (test rule 3).
-    // Batch members reconcile through their shared run batch id (the batch
-    // refund row references it), so any sibling execution finds it too.
     let rechargeOnStart = false;
     if (execution.currentStep === 0) {
       const refundRefs: string[] = [execution.id];
@@ -1097,14 +1045,11 @@ export async function retryExecution(
         if (typeof target.runBatchId === 'string') refundRefs.push(target.runBatchId);
         if (typeof parsed.runBatchId === 'string') refundRefs.push(parsed.runBatchId);
       } catch {
-        // Unparseable triggerData never blocks a retry — the execution id
-        // reference above still covers sole-scope refunds.
+        // The execution id reference still covers sole-scope refunds.
       }
       if (await wasNeverStartedFeeRefunded(userId, refundRefs)) {
         const feeCheck = await checkWorkflowExecutionFeeSufficiency(userId);
         if (!feeCheck.sufficient) {
-          // Same Part 2 §11 honesty as the execute route: reject the retry
-          // BEFORE anything re-runs — nothing is charged, nothing executed.
           return {
             success: false,
             error:
@@ -1116,36 +1061,27 @@ export async function retryExecution(
       }
     }
 
-    // Re-execute from the failed step — resolved through the SAME shared
-    // loader the engine uses so nodes-based definitions retry correctly.
-    const workflow = await db.workflowDefinition.findUnique({
-      where: { id: execution.workflowId },
+    const workflow = await db.workflowDefinition.findFirst({
+      where: { id: execution.workflowId, userId },
       include: { workflowSteps: { orderBy: { order: 'asc' } } },
     });
-
-    if (!workflow) {
-      return { success: false, error: 'Workflow not found' };
-    }
+    if (!workflow) return { success: false, error: 'Workflow not found' };
 
     const stepLoad = loadStepsForExecution(workflow.workflowSteps, workflow.nodes);
     if (!stepLoad.ok) {
-      // The definition became invalid — the retry fails honestly instead of
-      // re-running a broken payload.
-      await db.workflowExecution.update({
-        where: { id: executionId },
+      await db.workflowExecution.updateMany({
+        where: { id: executionId, workflow: { userId }, status: execution.status },
         data: { status: 'failed', error: stepLoad.error, completedAt: new Date() },
       });
       return { success: false, error: stepLoad.error };
     }
 
-    // Reset execution state — atomic status claim.
-    // The updateMany filter (`status in retryable`) guarantees only ONE
-    // concurrent retry call wins the claim: the first call flips status to
-    // 'running', so the second call's filter no longer matches and its
-    // count is 0. This prevents duplicate runSteps invocations from
-    // concurrent retry requests.
     const claim = await db.workflowExecution.updateMany({
-      where: { id: executionId, status: { in: ['failed', 'cancelled', 'exhausted'] } },
+      where: {
+        id: executionId,
+        workflow: { userId },
+        status: { in: ['failed', 'cancelled', 'exhausted'] },
+      },
       data: {
         status: 'running',
         error: null,
@@ -1154,11 +1090,8 @@ export async function retryExecution(
       },
     });
     if (claim.count === 0) {
-      // Another concurrent retry already claimed this execution, or the
-      // status changed between our initial read and the claim. Report the
-      // current status precisely instead of double-running.
-      const fresh = await db.workflowExecution.findUnique({
-        where: { id: executionId },
+      const fresh = await db.workflowExecution.findFirst({
+        where: { id: executionId, workflow: { userId } },
         select: { status: true },
       });
       return {
@@ -1171,18 +1104,10 @@ export async function retryExecution(
 
     const triggerData = execution.triggerData ? JSON.parse(execution.triggerData) : undefined;
     const remainingSteps = stepLoad.steps.slice(execution.currentStep);
-
     await runSteps(executionId, remainingSteps, userId, execution.workflowId, triggerData, {
       timeoutMs: execution.timeoutMs ?? defaultTimeoutMs(),
       maxRetries: execution.maxRetries ?? defaultMaxRetries(),
-      // Retry restarts the timeout budget for the re-run work.
       startedAtMs: Date.now(),
-      // The re-run starts at the execution's current step. If the retry
-      // itself fails before ANY step of the whole execution completes, the
-      // never-started release below fires again — the ledger idempotency
-      // key (`wfexec-neverstarted:<executionId>`) makes it a no-op when the
-      // refund was already applied, so repeated pre-start failures stay at
-      // a NET 0 cost, and an actual start re-charges exactly once.
       startStepIndex: execution.currentStep,
       neverStartedAutoRefund: true,
       rechargeOnStart,
@@ -1192,8 +1117,6 @@ export async function retryExecution(
       executionId,
       workflowId: execution.workflowId,
     });
-
-    // Emit realtime event
     await emitWorkflowEvent('workflow_retried', userId, {
       executionId,
       workflowId: execution.workflowId,
@@ -1201,14 +1124,9 @@ export async function retryExecution(
 
     return { success: true, executionId };
   } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to retry execution',
-    };
+    return { success: false, error: error instanceof Error ? error.message : 'Failed to retry execution' };
   }
 }
-
-// ===== EXECUTION HISTORY =====
 
 export async function getExecutionHistory(
   userId: string,
@@ -1267,7 +1185,8 @@ export async function getExecutionHistory(
     // One extra grouped query attaches the per-run lead summary (batch
     // executions) without N+1 — legacy single-lead rows simply omit it.
     const leadCounts = await getLeadCountsForExecutions(
-      executions.map((e) => e.id)
+      executions.map((e) => e.id),
+      userId
     );
 
     return {
@@ -1314,18 +1233,15 @@ export async function getExecutionDetail(
 ): Promise<Record<string, unknown> | null> {
   try {
     const execution = await db.workflowExecution.findFirst({
-      where: { id: executionId },
+      where: { id: executionId, workflow: { userId } },
       include: {
-        workflow: { select: { name: true, triggerType: true, userId: true } },
+        workflow: { select: { name: true, triggerType: true } },
         stepLogs: { orderBy: { createdAt: 'asc' } },
         leadItems: { orderBy: { createdAt: 'asc' } },
       },
     });
 
     if (!execution) return null;
-
-    // Check ownership
-    if (execution.workflow.userId !== userId) return null;
 
     return {
       id: execution.id,

@@ -44,7 +44,7 @@ import { toast } from 'sonner';
 import {
   CheckCircle2, XCircle, Loader2, Key, Trash2, RefreshCw, Plus,
   ExternalLink, AlertTriangle, Eye, Brain, Wrench, Image as ImageIcon,
-  ListChecks, Sparkles,
+  ListChecks, Sparkles, History,
 } from 'lucide-react';
 
 interface AIProvider {
@@ -91,6 +91,21 @@ interface ValidationResponse {
   models: DiscoveredModel[];
   message: string;
   error?: string;
+  exercisedCredential?: boolean;
+}
+
+interface ModelExecutionHistoryItem {
+  id: string;
+  provider: string;
+  model: string;
+  role: string | null;
+  status: string;
+  actionType: string;
+  attempt: number;
+  durationMs: number | null;
+  tokensUsed: number | null;
+  createdAt: string;
+  finishedAt: string | null;
 }
 
 // ─── UX state machine ───────────────────────────────────────────────
@@ -105,6 +120,7 @@ type UXState =
   | 'not_connected'
   | 'connecting'
   | 'connected'
+  | 'not_validated'
   | 'validation_failed'
   | 'credential_expired'
   | 'rate_limited'
@@ -122,6 +138,9 @@ function deriveUXState(
   if (p.userConnected) {
     if (validating) return { state: 'connected' }; // keep showing connected while revalidating
     if (p.userStatus === 'active') return { state: 'connected' };
+    if (p.userStatus === 'inactive') {
+      return { state: 'not_validated', reason: 'This key is stored securely but has not passed provider validation yet.' };
+    }
     if (p.userStatus === 'invalid') {
       const err = (p.userLastError || '').toLowerCase();
       if (/429|rate limit/.test(err)) return { state: 'rate_limited', reason: p.userLastError || undefined };
@@ -146,9 +165,16 @@ export function AIProvidersPanel() {
   const [loading, setLoading] = useState(true);
   const [connectingProvider, setConnectingProvider] = useState<string | null>(null);
   const [apiKeyInput, setApiKeyInput] = useState<Record<string, string>>({});
+  const [modelInput, setModelInput] = useState<Record<string, string>>({});
+  const [executionHistory, setExecutionHistory] = useState<ModelExecutionHistoryItem[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [validating, setValidating] = useState<Set<string>>(new Set());
   const [discoveredModels, setDiscoveredModels] = useState<Record<string, DiscoveredModel[]>>({});
   const [validatingModels, setValidatingModels] = useState<Set<string>>(new Set());
+  const [routingMode, setRoutingMode] = useState<'managed' | 'byok'>('managed');
+  const [routingDefaultProvider, setRoutingDefaultProvider] = useState('');
+  const [routingDefaultModel, setRoutingDefaultModel] = useState('');
+  const [routingSaving, setRoutingSaving] = useState(false);
 
   const loadProviders = useCallback(async () => {
     try {
@@ -156,7 +182,21 @@ export function AIProvidersPanel() {
       const res = await fetch('/api/integrations/ai-providers', { credentials: 'include' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      setProviders(data.providers || []);
+      const providerList: AIProvider[] = data.providers || [];
+      setProviders(providerList);
+      const routing = data.routingPreferences || {};
+      setRoutingMode(routing.mode === 'byok' ? 'byok' : 'managed');
+      setRoutingDefaultProvider(typeof routing.defaultProvider === 'string' ? routing.defaultProvider : '');
+      setRoutingDefaultModel(typeof routing.defaultModel === 'string' ? routing.defaultModel : '');
+      setModelInput(prev => {
+        const next = { ...prev };
+        for (const provider of providerList) {
+          if (provider.userModelPreferences?.defaultModel) {
+            next[provider.id] = provider.userModelPreferences.defaultModel;
+          }
+        }
+        return next;
+      });
     } catch (err) {
       toast.error('Failed to load AI providers', {
         description: err instanceof Error ? err.message : String(err),
@@ -200,6 +240,63 @@ export function AIProvidersPanel() {
     }
   }, [loading, providers, loadCachedModelsForAll]);
 
+  const loadExecutionHistory = useCallback(async () => {
+    setHistoryLoading(true);
+    try {
+      const res = await fetch('/api/integrations/ai-providers/executions?limit=20', {
+        credentials: 'include',
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      setExecutionHistory(Array.isArray(data.executions) ? data.executions : []);
+    } catch (err) {
+      toast.error('Failed to load model execution history', {
+        description: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadExecutionHistory();
+  }, [loadExecutionHistory]);
+
+  const activePersonalProviders = providers.filter(
+    (provider) => provider.kind === 'api-key' && provider.userConnected && provider.userStatus === 'active'
+  );
+
+  const handleSaveRoutingPreferences = async () => {
+    if (routingMode === 'byok' && !activePersonalProviders.some((provider) => provider.id === routingDefaultProvider)) {
+      toast.error('Choose a connected and validated personal API key before enabling BYOK mode.');
+      return;
+    }
+    setRoutingSaving(true);
+    try {
+      const response = await fetch('/api/integrations/ai-providers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          action: 'update-routing-preferences',
+          mode: routingMode,
+          defaultProvider: routingDefaultProvider || null,
+          defaultModel: routingDefaultModel.trim() || null,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+      toast.success('AI routing preferences saved');
+      await loadProviders();
+    } catch (error) {
+      toast.error('Could not save AI routing preferences', {
+        description: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      setRoutingSaving(false);
+    }
+  };
+
   const handleConnect = async (providerId: string) => {
     const apiKey = apiKeyInput[providerId]?.trim();
     if (!apiKey || apiKey.length < 8) {
@@ -212,7 +309,14 @@ export function AIProvidersPanel() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ action: 'connect', provider: providerId, apiKey }),
+        body: JSON.stringify({
+          action: 'connect',
+          provider: providerId,
+          apiKey,
+          ...(modelInput[providerId]?.trim()
+            ? { modelPreferences: { defaultModel: modelInput[providerId].trim() } }
+            : {}),
+        }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -231,6 +335,34 @@ export function AIProvidersPanel() {
       });
     } finally {
       setConnectingProvider(null);
+    }
+  };
+
+  const handleSaveModelPreference = async (providerId: string) => {
+    const defaultModel = modelInput[providerId]?.trim();
+    if (!defaultModel || defaultModel.length > 160) {
+      toast.error('Enter a model ID between 1 and 160 characters');
+      return;
+    }
+    try {
+      const res = await fetch('/api/integrations/ai-providers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          action: 'update-model-preferences',
+          provider: providerId,
+          modelPreferences: { defaultModel },
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      toast.success(`${providerId} model preference saved`);
+      await loadProviders();
+    } catch (err) {
+      toast.error('Failed to save model preference', {
+        description: err instanceof Error ? err.message : String(err),
+      });
     }
   };
 
@@ -267,7 +399,7 @@ export function AIProvidersPanel() {
       const data: ValidationResponse = await res.json();
       if (data.valid) {
         if (!silent) toast.success(`${providerId} credential valid`, {
-          description: data.message || 'Credential accepted by provider',
+          description: data.message || (data.exercisedCredential ? 'Credential exercised successfully.' : 'Credential was not exercised by a provider request.'),
         });
         // Persist discovered models in UI state
         if (data.models.length > 0) {
@@ -311,6 +443,82 @@ export function AIProvidersPanel() {
         </div>
       </div>
 
+      <Card>
+        <CardContent className="pt-5 pb-5 space-y-4">
+          <div>
+            <h4 className="text-sm font-semibold">Default AI execution</h4>
+            <p className="text-xs text-muted-foreground mt-1">
+              AcquisitionOS-managed AI is the default. You can choose a validated personal key; your provider bills that usage directly to your account.
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label className="text-xs font-medium">Execution source</Label>
+              <select
+                aria-label="Default AI execution source"
+                className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+                value={routingMode}
+                onChange={(event) => setRoutingMode(event.target.value === 'byok' ? 'byok' : 'managed')}
+              >
+                <option value="managed">AcquisitionOS managed AI</option>
+                <option value="byok">My personal API key</option>
+              </select>
+            </div>
+            {routingMode === 'byok' && (
+              <>
+                <div className="space-y-2">
+                  <Label className="text-xs font-medium">Default personal provider</Label>
+                  <select
+                    aria-label="Default personal AI provider"
+                    className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+                    value={routingDefaultProvider}
+                    onChange={(event) => {
+                      const providerId = event.target.value;
+                      const selected = activePersonalProviders.find((provider) => provider.id === providerId);
+                      setRoutingDefaultProvider(providerId);
+                      setRoutingDefaultModel(selected?.userModelPreferences?.defaultModel || selected?.defaultModel || '');
+                    }}
+                  >
+                    <option value="">Choose a validated key</option>
+                    {activePersonalProviders.map((provider) => (
+                      <option key={provider.id} value={provider.id}>{provider.label}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-2 sm:col-span-2">
+                  <Label className="text-xs font-medium">Default model (optional)</Label>
+                  <Input
+                    value={routingDefaultModel}
+                    onChange={(event) => setRoutingDefaultModel(event.target.value)}
+                    placeholder="Uses this provider's saved default model when blank"
+                    maxLength={160}
+                    className="h-9"
+                  />
+                </div>
+              </>
+            )}
+          </div>
+          {routingMode === 'byok' && activePersonalProviders.length === 0 && (
+            <p className="text-xs text-amber-700 dark:text-amber-300">
+              No validated personal keys are available. Connect and validate a provider below before enabling BYOK.
+            </p>
+          )}
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-xs text-muted-foreground">
+              BYOK changes AI inference routing only. Plan entitlements, product-action credits, and external service costs still apply.
+            </p>
+            <Button
+              size="sm"
+              onClick={handleSaveRoutingPreferences}
+              disabled={routingSaving || (routingMode === 'byok' && !activePersonalProviders.some((provider) => provider.id === routingDefaultProvider))}
+            >
+              {routingSaving ? <Loader2 className="mr-2 h-3 w-3 animate-spin" /> : null}
+              Save AI preferences
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
       {providers.map(p => {
         const { state, reason } = deriveUXState(
           p,
@@ -334,7 +542,22 @@ export function AIProvidersPanel() {
                   {/* consumerNote — surfaces OpenAI API vs ChatGPT distinction (Workstream B §3) */}
                   <div className="text-xs text-muted-foreground space-y-0.5">
                     <div className="text-amber-700 dark:text-amber-300 italic">{p.consumerNote}</div>
-                    <div>Default model: <code className="text-foreground">{p.defaultModel}</code></div>
+                    <div>Default model: <code className="text-foreground">{p.userModelPreferences?.defaultModel || p.defaultModel}</code></div>
+                    {p.id === 'local' && (
+                      <div className="mt-2 flex items-center gap-2">
+                        <Input
+                          type="text"
+                          placeholder="Local model ID (e.g. qwen2.5:3b)"
+                          value={modelInput[p.id] || ''}
+                          onChange={(e) => setModelInput(prev => ({ ...prev, [p.id]: e.target.value }))}
+                        />
+                        {p.userConnected && (
+                          <Button size="sm" variant="outline" onClick={() => handleSaveModelPreference(p.id)}>
+                            Save model
+                          </Button>
+                        )}
+                      </div>
+                    )}
                     {p.userConnected && p.userCredentialHint && (
                       <div>Connected key: <code className="text-foreground">{p.userCredentialHint}</code></div>
                     )}
@@ -396,8 +619,8 @@ export function AIProvidersPanel() {
                       </div>
                       <div className="w-56">
                         <Input
-                          type="password"
-                          placeholder="Update API key (optional)"
+                          type={p.id === 'local' ? 'url' : 'password'}
+                          placeholder={p.id === 'local' ? 'Update Ollama-compatible endpoint URL' : 'Update API key (optional)'}
                           value={apiKeyInput[p.id] || ''}
                           onChange={(e) => setApiKeyInput(prev => ({ ...prev, [p.id]: e.target.value }))}
                         />
@@ -426,8 +649,10 @@ export function AIProvidersPanel() {
                   ) : (
                     <div className="w-56">
                       <Input
-                        type="password"
-                        placeholder={`${p.id} API key`}
+                        type={p.id === 'local' ? 'url' : 'password'}
+                        placeholder={p.id === 'local'
+                          ? 'http://localhost:11434/v1/chat/completions'
+                          : `${p.id} API key`}
                         value={apiKeyInput[p.id] || ''}
                         onChange={(e) => setApiKeyInput(prev => ({ ...prev, [p.id]: e.target.value }))}
                       />
@@ -451,6 +676,48 @@ export function AIProvidersPanel() {
           </Card>
         );
       })}
+
+      <Card>
+        <CardContent className="pt-5 pb-5">
+          <div className="flex items-center justify-between gap-3 mb-3">
+            <div>
+              <h4 className="text-sm font-semibold flex items-center gap-2">
+                <History className="h-4 w-4" /> Recent model executions
+              </h4>
+              <p className="text-xs text-muted-foreground mt-1">
+                Provider, model, status, token and timing metadata only. Prompts and generated content are never shown here.
+              </p>
+            </div>
+            <Button size="sm" variant="outline" disabled={historyLoading} onClick={() => void loadExecutionHistory()}>
+              {historyLoading
+                ? <><Loader2 className="h-3 w-3 mr-1 animate-spin" /> Loading</>
+                : <><RefreshCw className="h-3 w-3 mr-1" /> Refresh</>}
+            </Button>
+          </div>
+          {executionHistory.length === 0 && !historyLoading ? (
+            <p className="text-xs text-muted-foreground">No model executions recorded yet.</p>
+          ) : (
+            <div className="space-y-2 max-h-72 overflow-y-auto">
+              {executionHistory.map(run => (
+                <div key={run.id} className="rounded-md border px-3 py-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium truncate">{run.provider} · {run.model}</span>
+                    <Badge variant={run.status === 'COMPLETED' ? 'default' : run.status === 'FAILED' ? 'destructive' : 'secondary'}>
+                      {run.status}
+                    </Badge>
+                  </div>
+                  <div className="text-muted-foreground mt-1">
+                    {(run.role || run.actionType)} · {new Date(run.createdAt).toLocaleString()}
+                  </div>
+                  <div className="text-muted-foreground mt-0.5">
+                    {run.tokensUsed ?? 0} tokens · {run.durationMs ?? 0} ms · attempt {run.attempt}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }
@@ -461,6 +728,8 @@ function UXStateBadge({ state, reason }: { state: UXState; reason?: string }) {
   switch (state) {
     case 'connected':
       return <Badge variant="default" className="text-xs bg-green-600"><CheckCircle2 className="h-3 w-3 mr-1" /> Connected</Badge>;
+    case 'not_validated':
+      return <Badge variant="outline" className="text-xs" title={reason}>Validation required</Badge>;
     case 'connecting':
       return <Badge variant="secondary" className="text-xs"><Loader2 className="h-3 w-3 mr-1 animate-spin" /> Connecting</Badge>;
     case 'validation_failed':
@@ -515,5 +784,5 @@ function CapabilityIcon({ icon, title }: { icon: 'vision' | 'tools' | 'structure
     : icon === 'tools' ? Wrench
     : icon === 'structured' ? ListChecks
     : Brain;
-  return <Icon className="h-3 w-3 text-cyan-600 dark:text-cyan-400" title={title} />;
+  return <span title={title}><Icon className="h-3 w-3 text-cyan-600 dark:text-cyan-400" /></span>;
 }

@@ -70,24 +70,42 @@ async function deliverImmediate(payload: OpsAlertPayload): Promise<void> {
   let whatsappResult: DeliveryAuditEntry['whatsapp'] = null;
 
   if (sendTelegram) {
-    const r = await sendOpsAlertToTelegram(payload);
-    telegramResult = { ok: r.ok, error: r.error, attempt: r.attempt };
-    if (!r.ok) {
-      logger.error('Ops alert delivery to Telegram failed', undefined, {
-        alertName: payload.alertName,
-        error: r.error,
-      });
+    const configured = Boolean(process.env.ALERT_TELEGRAM_BOT_TOKEN && process.env.ALERT_TELEGRAM_CHAT_ID);
+    if (!configured) {
+      // Optional channel: keep the delivery audit state but don't emit one
+      // error per alert when an operator intentionally hasn't configured it.
+      telegramResult = { ok: false, error: 'not configured', attempt: 0 };
+    } else {
+      const r = await sendOpsAlertToTelegram(payload);
+      telegramResult = { ok: r.ok, error: r.error, attempt: r.attempt };
+      if (!r.ok) {
+        logger.error('Ops alert delivery to Telegram failed', undefined, {
+          alertName: payload.alertName,
+          attempt: r.attempt,
+          error: r.error?.slice(0, 240),
+        });
+      }
     }
   }
 
   if (sendWhatsApp) {
-    const r = await sendOpsAlertToWhatsApp(payload);
-    whatsappResult = { ok: r.ok, error: r.error, attempt: r.attempt };
-    if (!r.ok) {
-      logger.warn('Ops alert delivery to WhatsApp failed', undefined, {
-        alertName: payload.alertName,
-        error: r.error,
-      });
+    const configured = Boolean(
+      process.env.ALERT_WHATSAPP_TOKEN &&
+      process.env.ALERT_WHATSAPP_PHONE_ID &&
+      process.env.ALERT_WHATSAPP_RECIPIENT
+    );
+    if (!configured) {
+      whatsappResult = { ok: false, error: 'not configured', attempt: 0 };
+    } else {
+      const r = await sendOpsAlertToWhatsApp(payload);
+      whatsappResult = { ok: r.ok, error: r.error, attempt: r.attempt };
+      if (!r.ok) {
+        logger.warn('Ops alert delivery to WhatsApp failed', undefined, {
+          alertName: payload.alertName,
+          attempt: r.attempt,
+          error: r.error?.slice(0, 240),
+        });
+      }
     }
   }
 

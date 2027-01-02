@@ -30,7 +30,7 @@ import {
   validateToolInput,
   generateToolInvocationId,
 } from './types';
-import { getUserEntitlements } from '@/lib/entitlement-service';
+import { getUserEntitlements, getEntitlements, type FeatureKey } from '@/lib/entitlement-service';
 
 // ─── In-memory idempotency cache ────────────────────────────────────
 //
@@ -272,7 +272,7 @@ export async function invokeTool(
   if (tool.requiredFeature) {
     try {
       const entitlements = await getUserEntitlements(context.userId);
-      const feature = entitlements.entitlements?.[tool.requiredFeature as keyof typeof entitlements.entitlements];
+      const feature = getEntitlements(entitlements.plan)[tool.requiredFeature as FeatureKey];
       if (!feature || !feature.enabled) {
         const result: ToolResult = {
           status: 'unauthorized',

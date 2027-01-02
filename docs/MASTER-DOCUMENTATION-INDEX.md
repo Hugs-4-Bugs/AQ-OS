@@ -1,9 +1,9 @@
 # AcquisitionOS — Master Documentation Index
 
 **Branch:** `develop`
-**Verified SHA:** `bd7e0f12383f1f588338f908f7515457f9d9654d`
-**Last Updated:** 2026-11-06
-**Status:** PRODUCTION READINESS AUDIT — IN PROGRESS
+**Audit baseline SHA:** b4fa0f17cda7ee626e3cc93342adc4b9bf955a19 (selected product/AI files reviewed; not a full repository or local-workspace verification)
+**Last Updated:** 2026-12-10 (post-PR #147 merge)
+**Status:** CANONICAL PRODUCT + AI REQUIREMENTS CONSOLIDATION — IN PROGRESS
 
 ---
 
@@ -122,18 +122,18 @@
 
 | Artifact | Path | Status |
 |---|---|---|
-| Graphify report | `graphify-out/GRAPH_REPORT.md` | ⚠️ UNVERIFIED — may be stale |
+| Graphify report | `graphify-out/GRAPH_REPORT.md` | ❌ STALE — generated 2026-10-19 from b1eb92e0; audited develop baseline is b4fa0f17cda7ee626e3cc93342adc4b9bf955a19 |
 | Graph JSON | `graphify-out/graph.json` | ⚠️ UNVERIFIED |
 | Graph HTML | `graphify-out/graph.html` | ⚠️ UNVERIFIED |
 | Agent context files | `agent-ctx/` (10+ files) | 📜 HISTORICAL — session-specific |
 | ACQUISITIONOS_CONTROL_CENTER | `ACQUISITIONOS_CONTROL_CENTER/` | 📜 HISTORICAL |
 | Worklog | `worklog.md` (445KB) | 📜 HISTORICAL — development log |
 
-**No formal, verified knowledge graph exists.** The `graphify-out/` directory contains generated artifacts of unknown age and accuracy. A proper traceability index should be established.
+**Graphify assets exist but the committed graph is stale.** The report identifies source commit b1eb92e0 (2026-10-19), not the audited develop baseline. Rebuild in the verified local workspace and verify the report SHA before using it for code navigation. See docs/ai/CONTEXT-MEMORY-KNOWLEDGE-GRAPH.md.
 
 ---
 
-## Current System Summary (Verified from Source)
+## Previously documented system summary (from 2026-11-06; NOT re-verified in the 2026-12-10 audit)
 
 | Property | Value |
 |---|---|
@@ -148,3 +148,24 @@
 | Region | `sin1` (Singapore) |
 | Total tracked files | 5,189 |
 | Total docs/ files | 230+ |
+
+## 11. Canonical Product and AI Requirements (added 2026-12-10)
+
+| Document | Path | Status |
+|---|---|---|
+| Master Product Requirements | docs/product/MASTER-REQUIREMENTS.md | Canonical intent baseline; implementation status is in traceability |
+| AI Platform Requirements | docs/ai/AI-PLATFORM-REQUIREMENTS.md | Canonical AI architecture and verification requirements |
+| Context, Memory and Knowledge Graph | docs/ai/CONTEXT-MEMORY-KNOWLEDGE-GRAPH.md | Defines application memory vs Graphify boundaries and known gaps |
+| AI Agent Operating Contract | docs/ai/AGENT-OPERATING-CONTRACT.md | Mandatory companion to AGENTS.md |
+| Requirements Traceability | docs/product/REQUIREMENTS-TRACEABILITY.md | Initial map to sources, tests, issues and PRs |
+
+## 12. Audit limitations and live blockers (2026-12-10)
+
+- This audit inspected selected GitHub source/docs and metadata on develop. It did not inspect the user's local Mac working tree, database or local Graphify executable.
+- PR #140 merged into develop at 684339e3; live provider/graph/browser verification remains pending.
+- PR #143's original branch was closed as superseded; its observability work was merged through PR #146 at 96719caff4659074d84fd5eaa6feb7a7313c2b35.
+- PR #145 merged into develop at 017e7d45; canonical product/AI requirements are present.
+- PR #147 merged at 686db330; post-merge status, requirements traceability and GitHub audit manifest were refreshed. Exact-head CI run 48472136962 passed; local workspace parity remains unverified.
+- Graphify report remains stale; freshness check now rejects dirty worktrees.
+- GitHub Discussions are disabled for this repository; use issue and PR conversation comments.
+- The October 4 root current-state and manifest content is retained as historical workspace evidence. A GitHub-only audit addendum must not be interpreted as local workspace parity.

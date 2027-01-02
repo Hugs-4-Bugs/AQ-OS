@@ -39,6 +39,16 @@ export interface PipelineResearch {
   };
   confidence: 'high' | 'medium' | 'low';
   summary: string; // 2-3 sentence plain-language company summary
+  industry?: string;
+  subIndustry?: string;
+  businessModel?: { type: string; confidence: 'high' | 'medium' | 'low' };
+  companySummary?: { whatTheySell: string; whoTheyServe: string; howTheyMakeMoney: string };
+  /** Measured evidence entries (Mandate §12 traceability): claim + source
+   *  attribution + URL/timestamp when available. Populated by the research
+   *  step from MEASURED inputs only — never from AI output. */
+  evidence?: Array<{ kind: string; claim: string; source: string; url?: string; observedAt?: string }>;
+  /** ISO timestamp when this research was captured (data freshness). */
+  capturedAt?: string;
 }
 
 export type PipelineGapCategory =
@@ -116,6 +126,8 @@ export interface PipelineState {
   research: PipelineResearch | null;
   gaps: PipelineGaps | null;
   match: PipelineMatch | null;
+  /** STEP 3b — "How We Can Help" strategy report (NEW-01). Null on rows predating the step. */
+  strategy: PipelineStrategy | null;
   pitch: PipelinePitch | null;
   email: PipelineEmail | null;
   overallScore: number | null;
@@ -150,3 +162,72 @@ export const PIPELINE_CREDIT_COSTS: Record<ResearchDepth, number> = {
   quick: 5,
   deep: 7,
 };
+
+
+export type OpportunityCategory = 'website' | 'software' | 'ai' | 'automation' | 'growth';
+export type OutreachAngleType = 'efficiency' | 'productivity' | 'revenue' | 'customer_experience' | 'automation' | 'technology';
+export type OpportunityConfidence = 'high' | 'medium' | 'low';
+
+export interface LeadOpportunity {
+  title: string;
+  category: OpportunityCategory;
+  observed: string[];
+  inferred: string[];
+  potentialSolution: string;
+  expectedImpact: string[];
+  relevantService: string;
+  confidence: OpportunityConfidence;
+  outreachSuitability: OpportunityConfidence;
+}
+
+export interface ServiceMapping {
+  primaryService: string;
+  secondaryServices: string[];
+  reason: string;
+  confidence: OpportunityConfidence;
+}
+
+export interface OpportunityPrioritization {
+  primary: string;
+  whyPrimary: string;
+  secondary: string[];
+  doNotPitch: string[];
+}
+
+export interface OutreachAngles {
+  primaryAngle: OutreachAngleType;
+  whyThisAngle: string;
+  angles: Array<{ type: OutreachAngleType; statement: string }>;
+}
+
+export interface DecisionMakerGuidance {
+  name: string;
+  role: string;
+  whyThisPerson: string;
+  relevanceToOpportunity: string;
+  recommendedConversation: string;
+}
+
+export interface Qualification {
+  outreachPotential: 'LOW' | 'MEDIUM' | 'HIGH';
+  disqualifiers: string[];
+  researchComplete: boolean;
+  insufficientData: boolean;
+}
+
+export interface PipelineStrategy {
+  howWeCanHelpSummary: string;
+  opportunities: LeadOpportunity[];
+  serviceMapping: ServiceMapping | null;
+  prioritization: OpportunityPrioritization | null;
+  decisionMaker: DecisionMakerGuidance;
+  angles: OutreachAngles | null;
+  qualification: Qualification;
+  strategyVersion: number;
+  /** Evidence-quality assessment (Mandate §12): five-section structure
+   *  (verified facts / source-derived observations / AI inferences /
+   *  recommendations / unknowns), unsupported-claim flags, data
+   *  freshness, and a quality verdict. Computed deterministically from
+   *  the measured research — regenerated with every run. */
+  reportQuality?: import('./report-quality').OpportunityReportQuality;
+}

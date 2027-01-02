@@ -1,3 +1,4 @@
+// @vitest-environment node
 // ═══════════════════════════════════════════════════════════════════
 // Gap 6: Complete Destructive-Operation Inventory + Tests
 //
@@ -57,9 +58,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import { NextRequest, NextResponse } from 'next/server';
 
-vi.hoisted(() => {
-  process.env.DATABASE_URL = 'file:./.test-db-isolated/destructive-inventory.db';
-});
 
 import { db } from '@/lib/db';
 import { generateAccessToken } from '@/lib/auth';

@@ -1,7 +1,7 @@
 # Terms of Service — AcquisitionOS
 
 > **Last updated:** 2026-09-09
-> **Operator:** QuantumFusion Solutions ("QuantumFusion," "we," "us," "our")
+> **Operator:** Paragonel Technologies Pvt. Ltd. ("Paragonel," "we," "us," "our")
 > **Product:** AcquisitionOS — an AI-powered B2B client acquisition platform (lead discovery, AI outreach, pipeline management, meetings)
 > **Service URL:** https://acquisition.space-z.ai (the "Service"; also referred to as "AcquisitionOS")
 > **Contact:** legal@acquisitionos.com · support@acquisitionos.com
@@ -43,11 +43,11 @@
 
 ## 1. About These Terms
 
-1.1. These Terms of Service ("Terms") govern your access to and use of AcquisitionOS, an AI-powered B2B client acquisition platform operated by **QuantumFusion Solutions**. By creating an account, accessing, or using the Service, you acknowledge that you have read, understood, and agree to be bound by these Terms, our [Privacy Policy](PRIVACY-POLICY.md), our [Acceptable Use Policy](ACCEPTABLE-USE-POLICY.md), and our [Cookie Policy](COOKIE-POLICY.md).
+1.1. These Terms of Service ("Terms") govern your access to and use of AcquisitionOS, an AI-powered B2B client acquisition platform operated by **Paragonel Technologies Pvt. Ltd.**. By creating an account, accessing, or using the Service, you acknowledge that you have read, understood, and agree to be bound by these Terms, our [Privacy Policy](PRIVACY-POLICY.md), our [Acceptable Use Policy](ACCEPTABLE-USE-POLICY.md), and our [Cookie Policy](COOKIE-POLICY.md).
 
 1.2. If you do not agree with any part of these Terms, you must not use the Service. If you are using the Service on behalf of an organization, you represent and warrant that you have the authority to bind that organization to these Terms, and references to "you" include that organization.
 
-1.3. These Terms are written in plain, professional language. They are not legal advice, and nothing in them creates a partnership, employment, or agency relationship between you and QuantumFusion Solutions.
+1.3. These Terms are written in plain, professional language. They are not legal advice, and nothing in them creates a partnership, employment, or agency relationship between you and Paragonel Technologies Pvt. Ltd..
 
 ## 2. Definitions
 
@@ -253,7 +253,7 @@ The full list of prohibited uses, detection methods, consequences, and the appea
 
 ## 16. Intellectual Property
 
-16.1. The Service — including its software, design, features, functionality, original content, prompts, scoring models, documentation, trademarks, and branding — is owned by QuantumFusion Solutions and protected by Indian and international copyright, trademark, patent, trade secret, and other intellectual property laws.
+16.1. The Service — including its software, design, features, functionality, original content, prompts, scoring models, documentation, trademarks, and branding — is owned by Paragonel Technologies Pvt. Ltd. and protected by Indian and international copyright, trademark, patent, trade secret, and other intellectual property laws.
 
 16.2. You may not: copy, modify, or distribute any part of the Service without our written consent; reverse engineer, decompile, or disassemble the Service (except to the extent permitted by applicable law); use our trademarks, logos, or branding without prior authorization; or create derivative works based on the Service.
 
@@ -299,7 +299,7 @@ TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW:
 
 ## 21. Indemnification
 
-You agree to indemnify, defend, and hold harmless QuantumFusion Solutions and its officers, directors, employees, agents, and affiliates from and against any and all claims, damages, losses, liabilities, costs, and expenses (including reasonable attorneys' fees) arising from:
+You agree to indemnify, defend, and hold harmless Paragonel Technologies Pvt. Ltd. and its officers, directors, employees, agents, and affiliates from and against any and all claims, damages, losses, liabilities, costs, and expenses (including reasonable attorneys' fees) arising from:
 
 - Your use of the Service in violation of these Terms or the [Acceptable Use Policy](ACCEPTABLE-USE-POLICY.md).
 - Your violation of any applicable law or regulation, including anti-spam laws and data protection laws.

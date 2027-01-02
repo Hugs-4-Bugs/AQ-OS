@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   LayoutDashboard,
   Users,
+  Building2,
   GitBranchPlus,
   Search,
   Send,
@@ -30,6 +31,12 @@ import {
   LogOut,
   ChevronDown,
   LifeBuoy,
+  Webhook,
+  ShieldCheck,
+  Plug,
+  Gauge,
+  CreditCard as CreditCardIcon,
+  Database,
 } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, DropdownMenuLabel, DropdownMenuShortcut } from '@/components/ui/dropdown-menu';
@@ -50,14 +57,24 @@ import { Sheet, SheetContent, SheetTrigger, SheetTitle, SheetDescription } from 
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
 import { cn } from '@/lib/utils';
+import { skipToContent } from '@/lib/accessibility/a11y-utils';
 import { ThemeToggle } from './theme-toggle';
 import NotificationCenter from './notification-center';
 const OverviewTab = React.lazy(() => import('./overview-tab'));
+const OnboardingTab = React.lazy(() => import('./onboarding-tab'));
 const LeadsTab = React.lazy(() => import('./leads-tab'));
+const CrmTab = React.lazy(() => import('./crm-tab'));
+const WebhooksTab = React.lazy(() => import('./webhooks-tab'));
+const ProviderConfigTab = React.lazy(() => import('./provider-config-tab'));
+const IntegrationsTab = React.lazy(() => import('./integrations-tab'));
+const AnalyticsMetricsTab = React.lazy(() => import('./analytics-metrics-tab'));
+const BillingTransparencyTab = React.lazy(() => import('./billing-transparency-tab'));
+const CustomObjectsTab = React.lazy(() => import('./custom-objects-tab'));
 const PipelineTab = React.lazy(() => import('./pipeline-tab'));
 const DiscoverTab = React.lazy(() => import('./discover-tab'));
 const OutreachTab = React.lazy(() => import('./outreach-tab'));
 const MessagingTab = React.lazy(() => import('./messaging-tab'));
+const SocialDraftsTab = React.lazy(() => import('./social-drafts-tab'));
 const AssistantTab = React.lazy(() => import('./assistant-tab'));
 const InsightsTab = React.lazy(() => import('./insights-tab'));
 const DealsTab = React.lazy(() => import('./deals-tab'));
@@ -104,18 +121,27 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard, shortLabel: 'Home' },
+  { id: 'onboarding', label: 'Get Started', icon: Sparkles, shortLabel: 'Start' },
   { id: 'discover', label: 'Discover', icon: Search },
   { id: 'leads', label: 'Leads', icon: Users },
+  { id: 'crm', label: 'CRM', icon: Building2, shortLabel: 'CRM' },
+  { id: 'objects', label: 'Custom Objects', icon: Database, shortLabel: 'Objects' },
   { id: 'pipeline', label: 'Pipeline', icon: LayoutGrid },
   { id: 'outreach', label: 'Outreach', icon: Send },
   { id: 'workflows', label: 'Workflows', icon: GitBranch, shortLabel: 'Flows' },
   { id: 'autopilot', label: 'Autopilot', icon: Rocket, shortLabel: 'Auto' },
   { id: 'agents', label: 'Agents', icon: Bot, shortLabel: 'Agents' },
   { id: 'messaging', label: 'Messaging', icon: MessageSquare, shortLabel: 'Msgs' },
+  { id: 'social', label: 'Social Drafts', icon: MessageSquare, shortLabel: 'Social' },
   { id: 'assistant', label: 'Assistant', icon: Bot, shortLabel: 'AI' },
   { id: 'insights', label: 'Insights', icon: BarChart3 },
   { id: 'deals', label: 'Deals', icon: HandshakeIcon },
   { id: 'competitors', label: 'Competitors', icon: Shield, shortLabel: 'Rivals' },
+  { id: 'metrics', label: 'Metrics', icon: Gauge, shortLabel: 'Stats' },
+  { id: 'webhooks', label: 'Webhooks', icon: Webhook, shortLabel: 'Hooks' },
+  { id: 'provider-config', label: 'Provider Config', icon: ShieldCheck, shortLabel: 'Providers' },
+  { id: 'integrations', label: 'Integrations', icon: Plug, shortLabel: 'Integ' },
+  { id: 'billing', label: 'Plans & Credits', icon: CreditCardIcon, shortLabel: 'Billing' },
   { id: 'settings', label: 'Settings', icon: Settings, shortLabel: 'Config' },
 ];
 
@@ -152,6 +178,7 @@ function SidebarNav({
             key={item.id}
             onClick={() => onTabChange(item.id)}
             aria-label={collapsed && orientation === 'vertical' ? item.label : undefined}
+            aria-current={isActive ? 'page' : undefined}
             className={cn(
               'relative flex items-center rounded-lg text-sm font-medium transition-all duration-200',
               'hover:bg-accent hover:text-accent-foreground',
@@ -256,6 +283,7 @@ function MobileNavItem({
   return (
     <button
       onClick={onClick}
+      aria-current={isActive ? 'page' : undefined}
       className={cn(
         'relative flex flex-col items-center justify-center gap-0.5 rounded-lg px-1 xs:px-2 py-1 text-[10px] xs:text-xs transition-all duration-200 active:scale-95 min-w-0 flex-1',
         isActive ? 'text-primary' : 'text-muted-foreground hover:text-foreground'
@@ -354,10 +382,7 @@ export default function DashboardLayout({
   const [onboardingChecked, setOnboardingChecked] = useState(false);
   useEffect(() => {
     if (onboardingChecked) return;
-    if (onboardingCompleted) {
-      setOnboardingChecked(true);
-      return;
-    }
+    if (onboardingCompleted) return;
     let cancelled = false;
     (async () => {
       try {
@@ -379,7 +404,7 @@ export default function DashboardLayout({
       } catch {
         // Network/DB unavailable — fall through to the legacy behavior below.
       }
-      if (!cancelled && !onboardingChecked) {
+      if (!cancelled && !onboardingResolved) {
         setOnboardingChecked(true);
         setOnboardingOpen(true);
       }
@@ -389,6 +414,7 @@ export default function DashboardLayout({
     };
   }, [onboardingChecked, onboardingCompleted]);
 
+  const onboardingResolved = onboardingChecked || onboardingCompleted;
   const reminderCheckInterval = useSettingsStore((s) => s.reminderCheckInterval);
 
   const handleShowShortcuts = useCallback(() => setShortcutsOpen(true), []);
@@ -476,7 +502,10 @@ export default function DashboardLayout({
         {(() => {
           switch (activeTab) {
             case 'overview': return <OverviewTab />;
+            case 'onboarding': return <OnboardingTab />;
             case 'leads': return <LeadsTab />;
+            case 'crm': return <CrmTab />;
+            case 'objects': return <CustomObjectsTab />;
             case 'pipeline': return <PipelineTab />;
             case 'discover': return <CreditGate action="lead_discovery" onUpgrade={() => setUpgradeModalOpen(true)}><DiscoverTab /></CreditGate>;
             case 'outreach': return <CreditGate action="outreach_message" onUpgrade={() => setUpgradeModalOpen(true)}><OutreachTab /></CreditGate>;
@@ -484,10 +513,16 @@ export default function DashboardLayout({
             case 'autopilot': return <PlanGate requiredPlan="pro" featureName="Autopilot" onUpgrade={() => setUpgradeModalOpen(true)}><AutopilotTab /></PlanGate>;
             case 'agents': return <PlanGate requiredPlan="pro" featureName="AI Agents" onUpgrade={() => setUpgradeModalOpen(true)}><AgentsTab /></PlanGate>;
             case 'messaging': return <MessagingTab />;
+            case 'social': return <SocialDraftsTab />;
             case 'assistant': return <CreditGate action="sales_coaching" onUpgrade={() => setUpgradeModalOpen(true)}><AssistantTab /></CreditGate>;
             case 'insights': return <InsightsTab />;
             case 'deals': return <DealsTab />;
             case 'competitors': return <PlanGate requiredPlan="pro" featureName="Competitor Analysis" onUpgrade={() => setUpgradeModalOpen(true)}><CompetitorTab /></PlanGate>;
+            case 'metrics': return <AnalyticsMetricsTab />;
+            case 'webhooks': return <WebhooksTab />;
+            case 'provider-config': return <ProviderConfigTab />;
+            case 'integrations': return <IntegrationsTab />;
+            case 'billing': return <BillingTransparencyTab />;
             case 'notifications': return <NotificationsTab />;
             case 'settings': return <SettingsShell />;
             default: return <OverviewTab />;
@@ -509,7 +544,17 @@ export default function DashboardLayout({
   // height made the footer overflow and get clipped below the fold.
   return (
     <div className="h-full flex flex-col bg-background overflow-hidden">
-      <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:z-[9999] focus:top-2 focus:left-2 focus:px-4 focus:py-2 focus:bg-primary focus:text-primary-foreground focus:rounded-md focus:text-sm focus:font-medium">
+      <a
+        href="#main-content"
+        onClick={(e) => {
+          // Fragment navigation alone scrolls but does not reliably MOVE
+          // FOCUS to a non-focusable <main>; skipToContent() focuses it so
+          // keyboard users continue tabbing from the main content.
+          e.preventDefault();
+          skipToContent('main-content');
+        }}
+        className="sr-only focus:not-sr-only focus:absolute focus:z-[9999] focus:top-2 focus:left-2 focus:px-4 focus:py-2 focus:bg-primary focus:text-primary-foreground focus:rounded-md focus:text-sm focus:font-medium"
+      >
         Skip to content
       </a>
       {/* ===== Mobile Header - Sticky at Top ===== */}
@@ -785,6 +830,9 @@ export default function DashboardLayout({
           {/* More Button for secondary tabs */}
           <button
             onClick={() => setMoreNavOpen(true)}
+            aria-current={isMoreActive ? 'page' : undefined}
+            aria-haspopup="dialog"
+            aria-expanded={moreNavOpen}
             className={cn(
               'relative flex flex-col items-center justify-center gap-0.5 rounded-lg px-1 xs:px-2 py-1 text-[10px] xs:text-xs transition-all duration-200 active:scale-95 min-w-0 flex-1',
               isMoreActive ? 'text-primary' : 'text-muted-foreground hover:text-foreground'
@@ -831,6 +879,7 @@ export default function DashboardLayout({
                           setActiveTab(item.id);
                           setMoreNavOpen(false);
                         }}
+                        aria-current={isActive ? 'page' : undefined}
                         className={cn(
                           'flex flex-col items-center gap-2 rounded-xl p-4 transition-all duration-200 active:scale-95',
                           'hover:bg-accent',
@@ -884,9 +933,6 @@ export default function DashboardLayout({
           <span className="text-muted-foreground/30 shrink-0 hidden xl:inline">·</span>
           <span className="hidden xl:block shrink-0">
             <LiveClock />
-          </span>
-          <span className="flex items-center gap-1 text-foreground shrink-0">
-            <span>AcquisitionOS — AI-Powered Client Acquisition</span>
           </span>
         </div>
       </footer>

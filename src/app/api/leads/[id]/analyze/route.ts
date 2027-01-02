@@ -3,6 +3,11 @@ import { db } from '@/lib/db';
 import ZAI from 'z-ai-web-dev-sdk';
 import { withAuth } from '@/lib/auth-middleware';
 import { canUserAccessLead } from '@/lib/lead-resolution';
+import { executeAICompletion } from '@/lib/ai/ai-provider';
+import {
+  AI_CONSENT_REQUIRED_CODE,
+  isAiConsentErrorMessage,
+} from '@/lib/ai/consent-gate';
 import { checkPlanEntitlement } from '@/lib/entitlement-middleware';
 import { loadPersonalContextForAi } from '@/lib/personal-context';
 
@@ -77,10 +82,10 @@ ${webContext}
       // context (Settings → My Context) is appended so opportunity framing
       // reflects what THIS user sells/goals; empty block → unchanged prompt.
       const { block: userContextBlock } = await loadPersonalContextForAi(user.id);
-      const completion = await zai.chat.completions.create({
+      const completion = await executeAICompletion({
         messages: [
           {
-            role: 'assistant',
+            role: 'system',
             content: `You are an expert business acquisition analyst specializing in identifying digital transformation opportunities. Analyze the business lead and provide a comprehensive assessment.
 
 Return a JSON object with EXACTLY these fields:
@@ -105,10 +110,21 @@ Be specific and analytical. Reference actual observations about the business. Re
             }`,
           },
         ],
-        thinking: { type: 'disabled' },
-      });
-
-      const responseText = completion.choices?.[0]?.message?.content || '';
+      }, user.id, 'lead_deep_analysis');
+      if (!completion.success) {
+        // Consent-blocked analysis is a client-actionable permission
+        // state — return 403 with a machine-readable code (and the real
+        // message) instead of a generic 500 so the UI can offer a
+        // one-click consent grant + retry.
+        if (completion.errorCode === AI_CONSENT_REQUIRED_CODE || isAiConsentErrorMessage(completion.error)) {
+          return NextResponse.json(
+            { error: completion.error, code: AI_CONSENT_REQUIRED_CODE },
+            { status: 403 }
+          );
+        }
+        throw new Error(completion.error || 'AI lead analysis failed');
+      }
+      const responseText = completion.content || '';
 
       let analysis: Record<string, unknown>;
       try {

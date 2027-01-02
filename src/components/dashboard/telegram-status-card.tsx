@@ -313,13 +313,13 @@ export default function TelegramStatusCard() {
           <div className="flex items-center gap-2 p-3 rounded-lg bg-muted/30 border border-border/50">
             <div className={cn(
               'h-8 w-8 rounded-lg flex items-center justify-center shrink-0',
-              status.reconnectAttempts > 0 ? 'bg-amber-500/10' : 'bg-muted/30'
+              (status.reconnectAttempts ?? 0) > 0 ? 'bg-amber-500/10' : 'bg-muted/30'
             )}>
-              <RefreshCw className={cn('h-4 w-4', status.reconnectAttempts > 0 ? 'text-amber-500' : 'text-muted-foreground')} />
+              <RefreshCw className={cn('h-4 w-4', (status.reconnectAttempts ?? 0) > 0 ? 'text-amber-500' : 'text-muted-foreground')} />
             </div>
             <div className="min-w-0">
               <p className="text-[10px] text-muted-foreground uppercase tracking-wide">Reconnects</p>
-              <p className="text-sm font-medium">{status.reconnectAttempts}</p>
+              <p className="text-sm font-medium">{status.reconnectAttempts ?? 0}</p>
             </div>
           </div>
         </div>

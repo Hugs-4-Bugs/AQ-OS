@@ -165,7 +165,6 @@ export default function RevenueForecastChart() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setLoading(true);
     fetch('/api/dashboard/revenue-forecast')
       .then((r) => {
         if (!r.ok) throw new Error('Failed to load');
@@ -319,7 +318,7 @@ export default function RevenueForecastChart() {
                   strokeDasharray="6 4"
                   strokeWidth={1}
                   strokeOpacity={0.4}
-                  dataKey="target"
+                  y={data[0]?.target ?? 0}
                 />
 
                 <XAxis

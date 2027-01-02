@@ -65,7 +65,7 @@ import { WorkflowAIStepConfig, type AIStepConfig } from './workflow-ai-step-conf
 
 type TriggerType = 'stage_entered' | 'lead_reply' | 'score_change' | 'scheduled' | 'manual';
 type NodeType = 'trigger' | 'condition' | 'action' | 'delay';
-type ActionType = 'send_whatsapp' | 'send_telegram' | 'send_email' | 'move_to_stage' | 'add_note' | 'generate_ai_message' | 'create_follow_up';
+type ActionType = 'send_whatsapp' | 'send_telegram' | 'send_email' | 'move_to_stage' | 'add_note' | 'generate_ai_message' | 'create_follow_up' | 'score_lead';
 
 interface WorkflowNode {
   id: string;
@@ -113,6 +113,7 @@ const ACTION_LABELS: Record<ActionType, string> = {
   add_note: 'Add Note',
   generate_ai_message: 'Generate AI Message',
   create_follow_up: 'Create Follow-up',
+  score_lead: 'Score Lead',
 };
 
 const ACTION_ICONS: Record<ActionType, React.ElementType> = {
@@ -123,6 +124,7 @@ const ACTION_ICONS: Record<ActionType, React.ElementType> = {
   add_note: Pencil,
   generate_ai_message: Bot,
   create_follow_up: Bell,
+  score_lead: Zap,
 };
 
 const NODE_COLORS: Record<NodeType, string> = {
@@ -329,7 +331,7 @@ function NodeConfigPanel({
         // JSON-stringified because WorkflowNode.config is Record<string,string>.
         // The orchestrator (src/lib/ai/orchestrator.ts) reads these fields via
         // buildModelCallSpecs + parseOrchestrationMode + parseConcurrencyLimit.
-        ...(actionType === 'generate_ai_message' || actionType.startsWith('ai_') || actionType === 'score_lead'
+        ...(actionType === 'generate_ai_message' || actionType.startsWith('ai_')
           ? { aiConfig: JSON.stringify(aiConfig) }
           : {}),
       };

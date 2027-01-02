@@ -1,0 +1,22 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "incremental": false
+  },
+  "include": [
+    "next-env.d.ts",
+    "src/lib/api-v1/middleware.ts",
+    "src/lib/webhooks/outbound-webhook-service.ts",
+    "src/lib/i18n/config.ts",
+    "src/lib/i18n/format.ts",
+    "src/lib/i18n/index.ts",
+    "src/lib/i18n/messages/en.ts",
+    "src/lib/i18n/messages/hi.ts",
+    "src/lib/postgres-readiness.ts",
+    "src/lib/accessibility/a11y-utils.ts",
+    "src/lib/accessibility/responsive-validator.ts",
+    "src/components/dashboard/dashboard-layout.tsx"
+  ],
+  "exclude": ["node_modules"]
+}

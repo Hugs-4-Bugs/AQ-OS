@@ -21,28 +21,19 @@ export async function listDeadLetter(
   const limit = filters?.limit || 20;
   const skip = (page - 1) * limit;
 
-  const userWorkflows = await db.workflowDefinition.findMany({
-    where: { userId },
-    select: { id: true },
-  });
-  const userWorkflowIds = userWorkflows.map((w) => w.id);
+  const where = {
+    isDeadLetter: true,
+    workflow: { userId },
+  };
 
   const [executions, total] = await Promise.all([
     db.workflowExecution.findMany({
-      where: {
-        isDeadLetter: true,
-        workflowId: { in: userWorkflowIds },
-      },
+      where,
       orderBy: { createdAt: 'desc' },
       skip,
       take: limit,
     }),
-    db.workflowExecution.count({
-      where: {
-        isDeadLetter: true,
-        workflowId: { in: userWorkflowIds },
-      },
-    }),
+    db.workflowExecution.count({ where }),
   ]);
 
   return { executions, total, page, limit };
@@ -50,88 +41,87 @@ export async function listDeadLetter(
 
 /** Retry a dead letter execution */
 export async function retryDeadLetter(executionId: string, userId: string) {
-  // ACCOUNT ISOLATION: verify ownership via the execution's workflow —
-  // previously any execution id could be re-run cross-tenant.
-  const execution = await db.workflowExecution.findUnique({
-    where: { id: executionId },
+  // The owner predicate is part of the read and the state transition.
+  const execution = await db.workflowExecution.findFirst({
+    where: { id: executionId, isDeadLetter: true, workflow: { userId } },
     select: {
       id: true,
       status: true,
-      isDeadLetter: true,
       retryCount: true,
       workflowId: true,
-      workflow: { select: { userId: true } },
     },
   });
 
-  if (!execution || execution.workflow.userId !== userId) {
-    throw new Error('Execution not found');
-  }
-  if (!execution.isDeadLetter) throw new Error('Execution is not in dead letter queue');
+  if (!execution) throw new Error('Execution not found');
 
-  await db.workflowExecution.update({
-    where: { id: executionId },
-    data: {
-      // 'failed' (not 'queued') so the MAIN workflow engine's retryExecution
-      // accepts the re-run request — Phase 4 consolidates DLQ retry onto the
-      // same engine that created the execution.
-      status: 'failed',
-      isDeadLetter: false,
-      deadLetterReason: null,
-      currentStep: 0,
-      error: null,
-      retryCount: execution.retryCount + 1,
-      lastRetryAt: new Date(),
-    },
+  await db.$transaction(async (tx) => {
+    const changed = await tx.workflowExecution.updateMany({
+      where: {
+        id: executionId,
+        isDeadLetter: true,
+        status: execution.status,
+        workflow: { userId },
+      },
+      data: {
+        // 'failed' is the state accepted by the main engine retryExecution.
+        status: 'failed',
+        isDeadLetter: false,
+        deadLetterReason: null,
+        currentStep: 0,
+        error: null,
+        retryCount: execution.retryCount + 1,
+        lastRetryAt: new Date(),
+      },
+    });
+    if (changed.count !== 1) {
+      throw new Error('Execution not found or no longer in dead letter queue');
+    }
+
+    await tx.workflowLog.deleteMany({
+      where: {
+        executionId,
+        execution: { workflow: { userId } },
+      },
+    });
   });
-
-  // Clear old step logs
-  await db.workflowLog.deleteMany({ where: { executionId } });
 
   await auditLog(userId, 'workflow_retried', execution.workflowId, {
     executionId,
     fromDeadLetter: true,
   });
 
-  // NOTE: The caller (API route) must call retryExecution() from
-  // workflow-engine after this function returns, to actually re-run the
-  // execution through the main engine (full reliability semantics:
-  // ordering, retries, timeout, cancellation, honest statuses).
-
   return { id: executionId, status: 'failed' };
 }
 
 /** Purge all dead letter executions for a user */
 export async function purgeDeadLetter(userId: string) {
-  const userWorkflows = await db.workflowDefinition.findMany({
-    where: { userId },
-    select: { id: true },
-  });
-  const userWorkflowIds = userWorkflows.map((w) => w.id);
-
-  // Delete step logs first (cascade)
-  const deadExecutions = await db.workflowExecution.findMany({
-    where: {
-      isDeadLetter: true,
-      workflowId: { in: userWorkflowIds },
-    },
-    select: { id: true },
-  });
-
-  const deadIds = deadExecutions.map((e) => e.id);
-
-  if (deadIds.length > 0) {
-    await db.workflowLog.deleteMany({
-      where: { executionId: { in: deadIds } },
+  const purged = await db.$transaction(async (tx) => {
+    const deadExecutions = await tx.workflowExecution.findMany({
+      where: { isDeadLetter: true, workflow: { userId } },
+      select: { id: true },
     });
-    await db.workflowExecution.deleteMany({
-      where: { id: { in: deadIds } },
+    const deadIds = deadExecutions.map((execution) => execution.id);
+    if (deadIds.length === 0) return 0;
+
+    await tx.workflowLog.deleteMany({
+      where: {
+        executionId: { in: deadIds },
+        execution: { workflow: { userId } },
+      },
     });
-  }
+    const deleted = await tx.workflowExecution.deleteMany({
+      where: {
+        id: { in: deadIds },
+        isDeadLetter: true,
+        workflow: { userId },
+      },
+    });
+    return deleted.count;
+  });
 
   await auditLog(userId, 'workflow_dead_letter_purged', 'dead_letter', {
-    count: deadIds.length,
+    count: purged,
   });
 
-  return { purged: deadIds.length };
+  return { purged };
 }

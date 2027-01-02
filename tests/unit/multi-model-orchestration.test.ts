@@ -19,6 +19,13 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+vi.mock('@/lib/ai/user-ai-provider-service', () => ({
+  resolveProviderApiKey: vi.fn(async (userId: string, provider: string) => ({
+    apiKey: `test-secret-${userId}-${provider}`,
+    source: 'user',
+  })),
+}));
+
 // ── Mock DB (Prisma-shaped subset) ──
 const mockPrisma = vi.hoisted(() => ({
   modelInvocation: {
@@ -250,6 +257,72 @@ describe('model routing', () => {
     expect(req.messages[0].content).toBe('analyze');
   });
 
+  it('isolates two concurrent users across orchestration credential resolution', async () => {
+    const observed: Array<{ userId: string; provider: string; credential?: string }> = [];
+    mockExecuteAICompletion.mockImplementation(async (
+      req: { config?: { provider?: string; model?: string } },
+      userId: string,
+      _actionType: string,
+      options?: { credential?: string }
+    ) => {
+      observed.push({
+        userId,
+        provider: req.config?.provider || 'unspecified',
+        credential: options?.credential,
+      });
+      await new Promise(resolve => setTimeout(resolve, 5));
+      return completionFromSpec(req);
+    });
+
+    const [resultA, resultB] = await Promise.all([
+      orchestrateModelCalls({
+        specs: [{ provider: 'openai', model: 'gpt-test' }],
+        mode: 'PARALLEL',
+        basePrompt: 'concurrent tenant isolation',
+        context: { ...CTX, userId: 'user-A', executionId: 'exec-A', workflowId: 'wf-A' },
+      }),
+      orchestrateModelCalls({
+        specs: [{ provider: 'openai', model: 'gpt-test' }],
+        mode: 'PARALLEL',
+        basePrompt: 'concurrent tenant isolation',
+        context: { ...CTX, userId: 'user-B', executionId: 'exec-B', workflowId: 'wf-B' },
+      }),
+    ]);
+
+    expect(resultA.success).toBe(true);
+    expect(resultB.success).toBe(true);
+    expect(observed).toHaveLength(2);
+    expect(observed).toEqual(expect.arrayContaining([
+      { userId: 'user-A', provider: 'openai', credential: 'test-secret-user-A-openai' },
+      { userId: 'user-B', provider: 'openai', credential: 'test-secret-user-B-openai' },
+    ]));
+    expect(process.env.OPENAI_API_KEY).toBeUndefined();
+  });
+
+  it('resolves a separate request-scoped credential for every configured provider slot', async () => {
+    await orchestrateModelCalls({
+      specs: [
+        { provider: 'openai', model: 'gpt-test' },
+        { provider: 'anthropic', model: 'claude-test' },
+      ],
+      mode: 'PARALLEL',
+      basePrompt: 'credential isolation',
+      context: CTX,
+    });
+    const routed = mockExecuteAICompletion.mock.calls.map(
+      (call: unknown[]) => ({
+        config: (call[0] as { config: { provider: string } }).config,
+        options: call[3] as { credential?: string } | undefined,
+      })
+    );
+    expect(routed).toEqual(expect.arrayContaining([
+      expect.objectContaining({ config: { provider: 'openai', model: 'gpt-test' }, options: { credential: 'test-secret-user-1-openai' } }),
+      expect.objectContaining({ config: { provider: 'anthropic', model: 'claude-test' }, options: { credential: 'test-secret-user-1-anthropic' } }),
+    ]));
+    expect(process.env.OPENAI_API_KEY).toBeUndefined();
+    expect(process.env.ANTHROPIC_API_KEY).toBeUndefined();
+  });
+
   it('no configured provider → undefined (env default chain decides)', async () => {
     await orchestrateModelCalls({
       specs: [{}],
@@ -272,14 +345,16 @@ describe('model routing', () => {
     });
 
     const routed = mockExecuteAICompletion.mock.calls.map(
-      (c: unknown[]) => (c[0] as { config: { provider?: string; model?: string } }).config
+      (call: unknown[]) => ({
+        config: (call[0] as { config: { provider?: string; model?: string } }).config,
+        options: call[3] as { credential?: string } | undefined,
+      })
     );
-    expect(routed).toEqual(
-      expect.arrayContaining([
-        { provider: 'openai', model: 'gpt-4o' },
-        { provider: 'anthropic', model: 'claude-sonnet-4' },
-      ])
-    );
+    expect(routed).toEqual(expect.arrayContaining([
+      expect.objectContaining({ config: { provider: 'openai', model: 'gpt-4o' } }),
+      expect.objectContaining({ config: { provider: 'anthropic', model: 'claude-sonnet-4' } }),
+    ]));
+    expect(routed.every(r => r.options?.credential)).toBe(true);
   });
 });
 
@@ -714,13 +789,13 @@ describe('model-level tracking', () => {
       .map((c: unknown[]) => c[0] as { data?: Record<string, unknown> })
       .find((c) => c.data?.status === 'FAILED');
     expect(failUpdate).toBeDefined();
-    expect(failUpdate!.data!.error).toContain('rate limited hard');
+    expect(failUpdate!.data!.error).toBe('provider_rate_limited');
 
     const failEvent = mockPrisma.executionActivity.create.mock.calls
       .map((c: unknown[]) => (c[0] as { data: { eventType: string; detail?: string } }).data)
       .find((d) => d.eventType === 'MODEL_FAILED');
     expect(failEvent).toBeDefined();
-    expect(failEvent!.detail).toContain('rate limited hard');
+    expect(failEvent!.detail).toBe('rate_limited');
   });
 });
 
@@ -759,7 +834,7 @@ describe('billing invariants (no double billing)', () => {
     // at run acceptance by the engine, untouched here.
     const touched = Object.keys(mockPrisma).filter(
       (k) => Object.values((mockPrisma as Record<string, Record<string, unknown>>)[k] ?? {}).some(
-        (fn) => (fn as { mock?: { calls: unknown[] } }).mock?.calls?.length > 0
+        (fn) => Boolean((fn as { mock?: { calls?: unknown[] } }).mock?.calls?.length)
       )
     );
     expect(touched).toEqual(

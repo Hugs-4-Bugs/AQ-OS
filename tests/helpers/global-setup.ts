@@ -1,34 +1,25 @@
-// ═══════════════════════════════════════════════════════════════════
-// Vitest Global Setup — Prisma Client Regeneration
-//
-// Runs ONCE before all test workers start. Regenerates the Prisma client
-// from the develop schema so every worker loads a client with the correct
-// DMMF (including fields like profileMappings that the main repo's schema
-// lacks when node_modules is shared between worktrees).
-//
-// This is a test infrastructure fix — it does NOT modify production code,
-// the database, or any application behavior. It only ensures the Prisma
-// client TypeScript/runtime artifacts match the current schema.
-// ═══════════════════════════════════════════════════════════════════
+// Vitest global setup: create a clean SQLite schema fixture.
+// Prisma client generation is performed by package scripts/CI before Vitest starts.
+// The fixture is local test infrastructure only; no configured/live database is used.
 
 import { execSync } from 'child_process';
-import { existsSync } from 'fs';
+import { existsSync, rmSync } from 'fs';
 import { join } from 'path';
 
 export default function setup() {
   const schemaPath = join(process.cwd(), 'prisma', 'schema.prisma');
+  const fixturePath = join(process.cwd(), 'test-schema.db');
   if (!existsSync(schemaPath)) {
-    console.warn('[global-setup] schema.prisma not found — skipping prisma generate');
-    return;
+    throw new Error('[global-setup] prisma/schema.prisma is required for tests');
   }
 
-  try {
-    execSync(`npx prisma generate --schema="${schemaPath}"`, {
-      stdio: 'pipe',
-      timeout: 60000,
-    });
-    console.log('[global-setup] Prisma client regenerated from develop schema');
-  } catch (err) {
-    console.warn('[global-setup] prisma generate failed — tests may use a stale client:', err);
-  }
+  const baseEnv = { ...process.env, NODE_ENV: 'test' };
+  // Always rebuild this disposable fixture to prevent stale or empty schemas.
+  if (existsSync(fixturePath)) rmSync(fixturePath);
+  execSync(`npx prisma db push --schema="${schemaPath}" --skip-generate`, {
+    stdio: 'inherit',
+    timeout: 120000,
+    env: { ...baseEnv, DATABASE_URL: `file:${fixturePath}` } as NodeJS.ProcessEnv,
+  });
+  console.log('[global-setup] Isolated SQLite schema fixture is ready');
 }

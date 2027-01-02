@@ -27,9 +27,11 @@
 import { execSync } from 'child_process';
 import { readFileSync, appendFileSync, existsSync } from 'fs';
 import { randomBytes } from 'crypto';
+import { dirname, join } from 'path';
+import { fileURLToPath } from 'url';
 
-const ROOT = '/home/z/my-project';
-const ENV_FILE = `${ROOT}/.env`;
+const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+const ENV_FILE = join(ROOT, '.env');
 const COMMITS = ['9a178ee', '5a02aa5']; // preference order (newest first)
 
 // ── Keys to recover (user/provider-configured REAL credentials) ──

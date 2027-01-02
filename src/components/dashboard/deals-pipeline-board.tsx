@@ -141,7 +141,7 @@ function DealCardComponent({ deal, index }: { deal: DealCard; index: number }) {
 export default function DealsPipelineBoard() {
   const { data: deals, isLoading } = useQuery({
     queryKey: ['deals'],
-    queryFn: fetchDeals,
+    queryFn: () => fetchDeals(),
   });
 
   // Generate mock deal cards from real data or fallback

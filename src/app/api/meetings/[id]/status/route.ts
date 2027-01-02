@@ -8,6 +8,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@/lib/auth-middleware';
+import { assertMeetingLinkedResourcesAccessible } from '@/lib/meeting-orchestration-service';
 import { withApiLogging } from '@/lib/observability/api-logger';
 import { db } from '@/lib/db';
 import {
@@ -50,6 +51,18 @@ export const PATCH = withApiLogging(async (request: NextRequest) => {
       });
 
       if (!meeting) {
+        return NextResponse.json(
+          { error: 'Meeting not found' },
+          { status: 404 }
+        );
+      }
+
+      try {
+        await assertMeetingLinkedResourcesAccessible(user.id, {
+          leadId: meeting.leadId,
+          dealId: meeting.dealId,
+        });
+      } catch {
         return NextResponse.json(
           { error: 'Meeting not found' },
           { status: 404 }

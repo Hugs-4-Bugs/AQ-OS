@@ -146,7 +146,7 @@ vi.mock('@/lib/admin-operations-service', () => ({
     }
     return null;
   }),
-  executeRealRetry: vi.fn().mockImplementation(async (opts: { operationType: string; targetId?: string }) => {
+  executeRealRetry: vi.fn().mockImplementation(async (opts: { operationType: string; targetId?: string; idempotencyKey?: string }) => {
     // Mock REAL behavior: workflow_reexecute with valid targetId → executed
     if (opts.operationType === 'workflow_reexecute' && opts.targetId) {
       return {

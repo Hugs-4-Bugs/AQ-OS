@@ -42,6 +42,7 @@ import {
   failInvocation,
 } from '@/lib/model-invocation';
 import { db } from '@/lib/db';
+import { resolveProviderApiKey } from '@/lib/ai/user-ai-provider-service';
 
 // ===== TYPES =====
 
@@ -560,6 +561,18 @@ async function executeOneModelCall(
   // ── Routed invocation through the canonical provider abstraction ──
   const slotStart = Date.now();
   try {
+    // Resolve a credential independently for each model slot. Secrets remain
+    // request-scoped and are never written into process.env.
+    let slotCredential: string | undefined;
+    if (spec.provider && spec.provider !== 'z-ai') {
+      try {
+        slotCredential = (await resolveProviderApiKey(context.userId, spec.provider)).apiKey;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(`Credential unavailable for configured model slot ${spec.provider}/${spec.model || 'default'}: ${message}`);
+      }
+    }
+
     const completion = await withAiRateLimitRetry(() =>
       executeAICompletion(
         {
@@ -570,7 +583,8 @@ async function executeOneModelCall(
           },
         },
         context.userId,
-        context.actionType
+        context.actionType,
+        slotCredential ? { credential: slotCredential } : undefined
       )
     );
 

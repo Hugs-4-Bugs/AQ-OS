@@ -1,11 +1,19 @@
 // ═══════════════════════════════════════════════════════════════════
 // AcquisitionOS — Settings: Team Accept Invitation API Route
 // POST /api/settings/team/accept — Accept team invitation
+//
+// W1-D (integrated onto the mega-swarm base): acceptance logic is
+// centralized in the invite lifecycle service — token hash lookup
+// (legacy raw fallback), expiry, EMAIL MATCH with the accepting
+// account, seat limit, and an ATOMIC claim (conditional updateMany)
+// so two parallel accepts of the same token produce exactly one
+// membership. Typed InvitationErrors map onto their HTTP statuses.
 // ═══════════════════════════════════════════════════════════════════
 
 import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
-import { requireAuth, logAuthEvent, getClientIp, getUserAgent } from '@/lib/auth';
+import { requireAuth, getClientIp, getUserAgent } from '@/lib/auth';
+import { acceptInvitation, InvitationError } from '@/lib/invite-lifecycle-service';
+import { getInvitationAcceptanceHttpError } from '@/lib/invitation-http-error';
 
 // POST /api/settings/team/accept - Accept team invitation
 export async function POST(request: NextRequest) {
@@ -17,101 +25,46 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const { token } = body;
 
-    if (!token) {
+    if (typeof token !== 'string' || !token.trim()) {
       return NextResponse.json({ error: 'Invitation token is required' }, { status: 400 });
     }
 
-    // Find the invitation
-    const invitation = await db.orgInvitation.findUnique({
-      where: { token },
-      include: { organization: true },
-    });
-
-    if (!invitation) {
-      return NextResponse.json({ error: 'Invitation not found' }, { status: 404 });
-    }
-
-    // Check if already accepted
-    if (invitation.acceptedAt) {
-      return NextResponse.json({ error: 'Invitation has already been accepted' }, { status: 400 });
-    }
-
-    // Check if expired
-    if (invitation.expiresAt < new Date()) {
-      return NextResponse.json({ error: 'Invitation has expired' }, { status: 400 });
-    }
-
-    // Verify the user's email matches the invitation
-    if (user.email.toLowerCase() !== invitation.email.toLowerCase()) {
-      return NextResponse.json(
-        { error: 'This invitation is not for your email address' },
-        { status: 403 }
-      );
-    }
-
-    // Check if user already in an org
-    const existingMembership = await db.orgMember.findFirst({
-      where: { userId: user.id },
-    });
-
-    if (existingMembership) {
-      return NextResponse.json(
-        { error: 'You already belong to an organization. Leave your current org first.' },
-        { status: 400 }
-      );
-    }
-
-    // Accept invitation in a transaction
-    const result = await db.$transaction(async (tx) => {
-      // Mark invitation as accepted
-      await tx.orgInvitation.update({
-        where: { id: invitation.id },
-        data: { acceptedAt: new Date() },
-      });
-
-      // Add user to org
-      await tx.orgMember.create({
-        data: {
-          orgId: invitation.orgId,
-          userId: user.id,
-          role: invitation.role,
-        },
-      });
-
-      // Update user's orgId
-      await tx.user.update({
-        where: { id: user.id },
-        data: { orgId: invitation.orgId },
-      });
-
-      return invitation.organization;
-    });
-
-    // Audit log
-    await logAuthEvent({
-      userId: user.id,
-      action: 'invite_accepted',
-      details: JSON.stringify({ orgId: invitation.orgId, orgName: result.name, role: invitation.role }),
+    const result = await acceptInvitation(token, user.id, {
       ipAddress: ip,
       userAgent: ua,
-      resource: 'org_invitation',
-      resourceId: invitation.id,
     });
 
     return NextResponse.json({
       success: true,
-      organization: {
-        id: result.id,
-        name: result.name,
-        logo: result.logo,
-      },
-      role: invitation.role,
+      message: 'You have successfully joined the workspace',
+      organization: result.organization,
+      role: result.role,
     });
   } catch (error) {
-    if (error instanceof Error && 'statusCode' in error) {
-      return NextResponse.json({ error: error.message }, { status: (error as { statusCode: number }).statusCode });
+    // Typed invitation errors carry their HTTP status (403 email
+    // mismatch, 409 duplicate, 410 expired, 429 seat limit, 404 token).
+    if (error instanceof InvitationError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code },
+        { status: error.statusCode }
+      );
     }
-    console.error('Error accepting invitation:', error);
+    // Legacy message-based mapping for errors raised outside the typed
+    // invitation contract.
+    const mapped = getInvitationAcceptanceHttpError(error);
+    if (mapped) {
+      return NextResponse.json(
+        { error: mapped.message },
+        { status: mapped.status }
+      );
+    }
+    if (error instanceof Error && 'statusCode' in error) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: (error as { statusCode: number }).statusCode }
+      );
+    }
+    console.error('Accept workspace invitation error:', error);
     return NextResponse.json({ error: 'Failed to accept invitation' }, { status: 500 });
   }
 }

@@ -8,6 +8,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { db } from '@/lib/db';
+import { resolveLeadForExecution } from '@/lib/lead-resolution';
 import { chunkDocument, type DocumentChunk } from '@/lib/rag-service';
 import { generateEmbedding } from '@/lib/vector-search-service';
 
@@ -222,6 +223,7 @@ function flattenObject(obj: Record<string, unknown>, prefix = ''): string {
 export async function chunkAndIndex(
   content: string,
   documentId: string,
+  userId: string,
   metadata?: Record<string, unknown>
 ): Promise<{
   chunks: DocumentChunk[];
@@ -231,7 +233,7 @@ export async function chunkAndIndex(
   const chunks = chunkDocument(content, documentId, { metadata });
 
   // Generate document-level embedding
-  const documentEmbedding = await generateEmbedding(content.substring(0, 2000));
+  const documentEmbedding = await generateEmbedding(content.substring(0, 2000), userId);
 
   // Generate embeddings for each chunk (in batches of 5)
   const batchSize = 5;
@@ -240,7 +242,7 @@ export async function chunkAndIndex(
 
     await Promise.all(
       batch.map(async (chunk) => {
-        chunk.embedding = await generateEmbedding(chunk.content.substring(0, 1000));
+        chunk.embedding = await generateEmbedding(chunk.content.substring(0, 1000), userId);
         return chunk;
       })
     );
@@ -270,6 +272,13 @@ export async function ingestFile(params: {
   const { userId, fileName, fileContent, mimeType, leadId, metadata } = params;
 
   try {
+    // FileContext rows are user-owned. Do not attach a user's document to a
+    // lead owned by another account, even when the caller supplies its ID.
+    if (leadId) {
+      const lead = await resolveLeadForExecution(userId, leadId);
+      if (!lead.ok) throw new Error('LEAD_ACCESS_DENIED');
+    }
+
     // Detect file type
     const fileType = detectFileType(fileName, mimeType);
 
@@ -302,7 +311,7 @@ export async function ingestFile(params: {
 
     // Chunk and index
     const fileId = `file_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
-    const { chunks, documentEmbedding } = await chunkAndIndex(textContent, fileId, metadata);
+    const { chunks, documentEmbedding } = await chunkAndIndex(textContent, fileId, userId, metadata);
 
     // Store in database
     const fileContext = await db.fileContext.create({
@@ -350,6 +359,9 @@ export async function getFileContext(
   userId: string
 ): Promise<FileContextData[]> {
   try {
+    const lead = await resolveLeadForExecution(userId, leadId);
+    if (!lead.ok) return [];
+
     const contexts = await db.fileContext.findMany({
       where: {
         leadId,
@@ -380,14 +392,18 @@ export async function getFileContext(
  */
 export async function associateFileWithContext(
   fileContextId: string,
-  leadId: string
+  leadId: string,
+  userId: string
 ): Promise<boolean> {
   try {
-    await db.fileContext.update({
-      where: { id: fileContextId },
+    const lead = await resolveLeadForExecution(userId, leadId);
+    if (!lead.ok) return false;
+
+    const updated = await db.fileContext.updateMany({
+      where: { id: fileContextId, userId },
       data: { leadId },
     });
-    return true;
+    return updated.count === 1;
   } catch (error) {
     console.error('[FileContext] Failed to associate file with context:', error);
     return false;

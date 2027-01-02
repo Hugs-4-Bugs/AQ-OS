@@ -17,21 +17,19 @@ export async function PATCH(
     const user = await requireAuth(request);
     const { id } = await params;
 
-    const notification = await db.notification.findFirst({
+    // Keep ownership in the write predicate itself. A prior owner check
+    // followed by an ID-only update is vulnerable to an ownership race.
+    const updateResult = await db.notification.updateMany({
       where: { id, userId: user.id },
+      data: { read: true },
     });
 
-    if (!notification) {
+    if (updateResult.count !== 1) {
       return NextResponse.json(
         { error: 'Notification not found' },
         { status: 404 },
       );
     }
-
-    await db.notification.update({
-      where: { id },
-      data: { read: true },
-    });
 
     const unreadCount = await db.notification.count({
       where: { userId: user.id, read: false },
@@ -56,20 +54,17 @@ export async function DELETE(
     const user = await requireAuth(request);
     const { id } = await params;
 
-    const notification = await db.notification.findFirst({
+    // Delete only while the notification is still owned by this user.
+    const deleteResult = await db.notification.deleteMany({
       where: { id, userId: user.id },
     });
 
-    if (!notification) {
+    if (deleteResult.count !== 1) {
       return NextResponse.json(
         { error: 'Notification not found' },
         { status: 404 },
       );
     }
-
-    await db.notification.delete({
-      where: { id },
-    });
 
     const unreadCount = await db.notification.count({
       where: { userId: user.id, read: false },

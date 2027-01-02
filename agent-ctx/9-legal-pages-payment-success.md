@@ -30,7 +30,7 @@ Create Terms of Service, Privacy Policy, and Payment Success pages for Acquisiti
 - All files pass ESLint with zero new errors
 
 ## Terms of Service Key Provisions
-- QuantumFusion Solutions as the company
+- Paragonel Technologies Pvt. Ltd. as the company
 - Monthly = 365/12 days, yearly = 365 days
 - Free credits reset on 1st of month
 - 18% GST for India

@@ -27,13 +27,13 @@ function AnimatedNumber({ value, format }: { value: number; format: CrmKpi['valu
   });
 
   useEffect(() => {
-    if (reduced) { setDisplay(value); return; }
+    if (reduced) return;
     spring.set(value);
     const unsub = rounded.on('change', (v) => setDisplay(v));
     return () => unsub();
   }, [value, spring, rounded, reduced]);
 
-  return <>{fmtValue(display, format)}</>;
+  return <>{fmtValue(reduced ? value : display, format)}</>;
 }
 
 export function CrmKpiCard({ kpi, index }: { kpi: CrmKpi; index: number }) {

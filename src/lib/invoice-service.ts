@@ -457,48 +457,33 @@ export async function getInvoicesForUser(
   userId: string,
   options?: { limit?: number; offset?: number }
 ): Promise<{ invoices: Array<{
-  id: string;
-  invoiceNumber: string;
-  total: number;
-  currency: string;
-  status: string;
-  plan: string;
-  billingCycle: string;
-  createdAt: Date;
+  id: string; invoiceNumber: string; total: number; currency: string;
+  subtotal: number; taxRate: number; taxAmount: number; pdfUrl: string | null;
+  status: string; plan: string; billingCycle: string; createdAt: Date;
+  paymentOrder: { plan: string; billingCycle: string; status: string; couponCode: string | null; discountAmount: number };
 }>; total: number }> {
   try {
     const limit = options?.limit || 20;
     const offset = options?.offset || 0;
-
     const [invoices, total] = await Promise.all([
       db.invoice.findMany({
-        where: { userId },
-        orderBy: { createdAt: 'desc' },
-        take: limit,
-        skip: offset,
-        include: {
-          paymentOrder: {
-            select: {
-              plan: true,
-              billingCycle: true,
-              status: true,
-            },
-          },
-        },
+        where: { userId }, orderBy: { createdAt: 'desc' }, take: limit, skip: offset,
+        include: { paymentOrder: { select: { plan: true, billingCycle: true, status: true, couponCode: true, discountAmount: true } } },
       }),
       db.invoice.count({ where: { userId } }),
     ]);
-
     return {
       invoices: invoices.map((inv) => ({
-        id: inv.id,
-        invoiceNumber: inv.invoiceNumber,
-        total: inv.total,
-        currency: inv.currency,
-        status: inv.paymentOrder?.status || 'unknown',
-        plan: inv.paymentOrder?.plan || 'unknown',
-        billingCycle: inv.paymentOrder?.billingCycle || 'monthly',
+        id: inv.id, invoiceNumber: inv.invoiceNumber, total: inv.total, currency: inv.currency,
+        subtotal: inv.subtotal, taxRate: inv.taxRate, taxAmount: inv.taxAmount, pdfUrl: inv.pdfUrl,
+        status: inv.status || inv.paymentOrder?.status || 'unknown',
+        plan: inv.paymentOrder?.plan || 'unknown', billingCycle: inv.paymentOrder?.billingCycle || 'monthly',
         createdAt: inv.createdAt,
+        paymentOrder: {
+          plan: inv.paymentOrder?.plan || 'unknown', billingCycle: inv.paymentOrder?.billingCycle || 'monthly',
+          status: inv.paymentOrder?.status || inv.status || 'unknown',
+          couponCode: inv.paymentOrder?.couponCode ?? null, discountAmount: inv.paymentOrder?.discountAmount ?? 0,
+        },
       })),
       total,
     };

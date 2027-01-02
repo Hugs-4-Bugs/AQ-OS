@@ -42,18 +42,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import { NextRequest, NextResponse } from 'next/server';
 
-vi.hoisted(() => {
-  const { copyFileSync, existsSync, mkdirSync } = require('fs');
-  const { join } = require('path');
-  const isolatedDir = join(process.cwd(), '.test-db-isolated');
-  if (!existsSync(isolatedDir)) mkdirSync(isolatedDir, { recursive: true });
-  const dbPath = join(isolatedDir, 'acquisition-lifecycle.db');
-  const schemaSource = join(process.cwd(), 'test-schema.db');
-  if (existsSync(schemaSource)) copyFileSync(schemaSource, dbPath);
-  process.env.DATABASE_URL = `file:${dbPath}`;
-});
-
 import { db } from '@/lib/db';
+
+// Route handlers are invoked directly in this Vitest worker, so they use
+// the shared db singleton imported by the handler. Use the same per-worker
+// disposable database for setup, route execution, and assertions.
+const lifecycleDb = db;
 
 // ═══════════════════════════════════════════════════════════════════
 // Test tenant fixture — unique email per run, cleaned up after.
@@ -94,13 +88,19 @@ let stageRecords: {
 // ───────────────────────────────────────────────────────────────────
 // Helpers
 // ───────────────────────────────────────────────────────────────────
+let testRequestSequence = 1;
+
 function buildRequest(
   url: string,
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   body: unknown | null,
   cookies: Record<string, string> = {},
 ): NextRequest {
-  const headers: Record<string, string> = {};
+  // Unique test-only client IPs prevent unrelated auth rate limits from
+  // making the multi-stage lifecycle fixture order-dependent.
+  const headers: Record<string, string> = {
+    'x-real-ip': `198.51.100.${((testRequestSequence++ - 1) % 250) + 1}`,
+  };
   if (Object.keys(cookies).length > 0) {
     headers.cookie = Object.entries(cookies)
       .map(([k, v]) => `${k}=${v}`)
@@ -125,79 +125,95 @@ function extractCookies(response: NextResponse): Record<string, string> {
 }
 
 async function ensureAdminUser() {
-  // Ensure a super_admin user exists for the admin stage.
-  // Upsert by email — if it already exists from a prior run, reuse it.
-  const existing = await db.user.findUnique({ where: { email: ADMIN_EMAIL } });
+  const existing = await lifecycleDb.user.findUnique({ where: { email: ADMIN_EMAIL } });
+  let adminId: string;
+
   if (existing) {
-    if (existing.role !== 'super_admin') {
-      await db.user.update({ where: { id: existing.id }, data: { role: 'super_admin', plan: 'elite', credits: 10000, isActive: true, deletedAt: null, emailVerified: true } });
-    }
-    return existing.id;
+    await lifecycleDb.user.update({
+      where: { id: existing.id },
+      data: { role: 'super_admin', plan: 'elite', credits: 10000, isActive: true, deletedAt: null, emailVerified: true },
+    });
+    adminId = existing.id;
+  } else {
+    const admin = await lifecycleDb.user.create({
+      data: {
+        email: ADMIN_EMAIL,
+        name: 'Phase35 Admin',
+        role: 'super_admin',
+        plan: 'elite',
+        credits: 10000,
+        creditsMonthly: 10000,
+        passwordHash: '$2b$12$placeholderhashforadminonlytestfixturexxxxxxxxxxxxxxxxxxxxxx',
+        emailVerified: true,
+        isActive: true,
+        authProvider: 'email',
+      },
+    });
+    adminId = admin.id;
   }
-  const admin = await db.user.create({
-    data: {
-      email: ADMIN_EMAIL,
-      name: 'Phase35 Admin',
-      role: 'super_admin',
-      plan: 'elite',
-      credits: 10000,
-      creditsMonthly: 10000,
-      passwordHash: '$2b$12$placeholderhashforadminonlytestfixturexxxxxxxxxxxxxxxxxxxxxx',
-      emailVerified: true,
-      isActive: true,
-      authProvider: 'email',
-    },
+
+  await lifecycleDb.mfaConfig.upsert({
+    where: { userId: adminId },
+    create: { userId: adminId, secret: 'test', backupCodes: '[]', isEnabled: true, verifiedAt: new Date() },
+    update: { isEnabled: true, verifiedAt: new Date() },
   });
-  return admin.id;
+  return adminId;
 }
 
 async function cleanupTestTenant() {
   if (!stageRecords.userId) return;
   const uid = stageRecords.userId;
   // Delete in FK-safe order
-  await db.auditLog.deleteMany({ where: { userId: uid } }).catch(() => {});
-  await db.leadActivity.deleteMany({ where: { userId: uid } }).catch(() => {});
-  await db.leadNote.deleteMany({ where: { userId: uid } }).catch(() => {});
-  await db.workflowLog.deleteMany({ where: { userId: uid } }).catch(() => {});
-  await db.workflowExecutionLead.deleteMany({ where: { execution: { userId: uid } } }).catch(() => {});
-  await db.workflowExecution.deleteMany({ where: { userId: uid } }).catch(() => {});
-  await db.workflowStep.deleteMany({ where: { workflow: { userId: uid } } }).catch(() => {});
-  await db.workflowDefinition.deleteMany({ where: { userId: uid } }).catch(() => {});
-  await db.autopilotLead.deleteMany({ where: { userId: uid } }).catch(() => {});
-  await db.autopilotRun.deleteMany({ where: { userId: uid } }).catch(() => {});
-  await db.autopilotWorkflow.deleteMany({ where: { userId: uid } }).catch(() => {});
-  await db.outreachMessage.deleteMany({ where: { lead: { userId: uid } } }).catch(() => {});
-  await db.outreachSequence.deleteMany({ where: { userId: uid } }).catch(() => {});
-  await db.discoveryJob.deleteMany({ where: { userId: uid } }).catch(() => {});
-  await db.lead.deleteMany({ where: { userId: uid } }).catch(() => {});
-  await db.businessProfile.deleteMany({ where: { userId: uid } }).catch(() => {});
-  await db.userSettings.deleteMany({ where: { userId: uid } }).catch(() => {});
-  await db.userSession.deleteMany({ where: { userId: uid } }).catch(() => {});
-  await db.loginHistory.deleteMany({ where: { userId: uid } }).catch(() => {});
-  await db.creditsLedger.deleteMany({ where: { userId: uid } }).catch(() => {});
-  await db.subscription.deleteMany({ where: { userId: uid } }).catch(() => {});
-  await db.user.deleteMany({ where: { id: uid } }).catch(() => {});
+  await lifecycleDb.auditLog.deleteMany({ where: { userId: uid } }).catch(() => {});
+  await lifecycleDb.leadActivity.deleteMany({ where: { userId: uid } }).catch(() => {});
+  await lifecycleDb.leadNote.deleteMany({ where: { userId: uid } }).catch(() => {});
+  await lifecycleDb.workflowLog.deleteMany({ where: { userId: uid } }).catch(() => {});
+  await lifecycleDb.workflowExecutionLead.deleteMany({ where: { execution: { userId: uid } } }).catch(() => {});
+  await lifecycleDb.workflowExecution.deleteMany({ where: { userId: uid } }).catch(() => {});
+  await lifecycleDb.workflowStep.deleteMany({ where: { workflow: { userId: uid } } }).catch(() => {});
+  await lifecycleDb.workflowDefinition.deleteMany({ where: { userId: uid } }).catch(() => {});
+  await lifecycleDb.autopilotLead.deleteMany({ where: { userId: uid } }).catch(() => {});
+  await lifecycleDb.autopilotRun.deleteMany({ where: { userId: uid } }).catch(() => {});
+  await lifecycleDb.autopilotWorkflow.deleteMany({ where: { userId: uid } }).catch(() => {});
+  await lifecycleDb.outreachMessage.deleteMany({ where: { lead: { userId: uid } } }).catch(() => {});
+  await lifecycleDb.outreachSequence.deleteMany({ where: { userId: uid } }).catch(() => {});
+  await lifecycleDb.discoveryJob.deleteMany({ where: { userId: uid } }).catch(() => {});
+  await lifecycleDb.lead.deleteMany({ where: { userId: uid } }).catch(() => {});
+  await lifecycleDb.businessProfile.deleteMany({ where: { userId: uid } }).catch(() => {});
+  await lifecycleDb.userSettings.deleteMany({ where: { userId: uid } }).catch(() => {});
+  await lifecycleDb.userSession.deleteMany({ where: { userId: uid } }).catch(() => {});
+  await lifecycleDb.loginHistory.deleteMany({ where: { userId: uid } }).catch(() => {});
+  await lifecycleDb.creditsLedger.deleteMany({ where: { userId: uid } }).catch(() => {});
+  await lifecycleDb.subscription.deleteMany({ where: { userId: uid } }).catch(() => {});
+  await lifecycleDb.user.deleteMany({ where: { id: uid } }).catch(() => {});
 }
 
 // ═══════════════════════════════════════════════════════════════════
 // THE INTEGRATED FLOW
 // ═══════════════════════════════════════════════════════════════════
 describe('Integrated acquisition lifecycle — Signup to Admin', () => {
-  beforeEach(async () => {
+  // This is one continuous end-to-end lifecycle split into stages.
+  // Preserve the tenant, OTP, cookies and stage records between tests;
+  // clean the fixture once after the complete flow.
+  beforeEach(() => {
     vi.clearAllMocks();
-    await cleanupTestTenant();
-    stageRecords = {};
+    // The integration flow must never send mail to an external provider.
+    vi.stubEnv('SMTP_USER', '');
+    vi.stubEnv('SMTP_PASSWORD', '');
+    vi.stubEnv('RESEND_API_KEY', '');
+    vi.stubEnv('AUTH_DEV_MODE', 'true');
+    vi.stubEnv('NODE_ENV', 'test');
   });
 
-  afterEach(async () => {
+  afterAll(async () => {
     await cleanupTestTenant();
   });
 
   afterAll(async () => {
     await cleanupTestTenant();
     // Clean up the admin fixture user (created by ensureAdminUser).
-    await db.auditLog.deleteMany({ where: { userId: ADMIN_EMAIL } }).catch(() => {});
-    await db.user.deleteMany({ where: { email: ADMIN_EMAIL } }).catch(() => {});
+    await lifecycleDb.auditLog.deleteMany({ where: { userId: ADMIN_EMAIL } }).catch(() => {});
+    await lifecycleDb.user.deleteMany({ where: { email: ADMIN_EMAIL } }).catch(() => {});
   });
 
   // ───────────────────────────────────────────────────────────────
@@ -227,7 +243,7 @@ describe('Integrated acquisition lifecycle — Signup to Admin', () => {
     }
 
     // Verify the user row was persisted.
-    const user = await db.user.findUnique({ where: { email: TENANT_A.email } });
+    const user = await lifecycleDb.user.findUnique({ where: { email: TENANT_A.email } });
     expect(user).not.toBeNull();
     expect(user!.emailVerified).toBe(false);
     expect(user!.role).toBe('owner');
@@ -241,16 +257,16 @@ describe('Integrated acquisition lifecycle — Signup to Admin', () => {
     stageRecords.initialCredits = user!.credits;
 
     // Verify the UserSettings row was auto-created (nested create in signup).
-    const settings = await db.userSettings.findUnique({ where: { userId: user!.id } });
+    const settings = await lifecycleDb.userSettings.findUnique({ where: { userId: user!.id } });
     expect(settings).not.toBeNull();
 
     // Verify the trial subscription was auto-created (nested create).
-    const subs = await db.subscription.findMany({ where: { userId: user!.id } });
+    const subs = await lifecycleDb.subscription.findMany({ where: { userId: user!.id } });
     expect(subs.length).toBeGreaterThanOrEqual(1);
     expect(subs.some(s => s.status === 'trial' && s.isTrial === true)).toBe(true);
 
     // Verify the signup_reward ledger entry was written.
-    const reward = await db.creditsLedger.findFirst({
+    const reward = await lifecycleDb.creditsLedger.findFirst({
       where: { userId: user!.id, action: 'signup_reward' },
     });
     expect(reward).not.toBeNull();
@@ -262,14 +278,11 @@ describe('Integrated acquisition lifecycle — Signup to Admin', () => {
   // STAGE 1b — VERIFY EMAIL (real HTTP route, OTP read from DB)
   // ───────────────────────────────────────────────────────────────
   it('STAGE 1b — Verify email via POST /api/auth/verify-email with the OTP from the DB', async () => {
-    // First run signup to create the user.
-    const signupRoute = (await import('@/app/api/auth/signup/route')).POST;
-    let signupReq = buildRequest('http://localhost/api/auth/signup', 'POST', {
-      name: TENANT_A.name, email: TENANT_A.email, password: TENANT_A.password,
-    });
-    await signupRoute(signupReq) as NextResponse;
-
-    const user = await db.user.findUnique({ where: { email: TENANT_A.email } });
+    // Reuse the tenant created in Stage 1. Re-signing up here would
+    // correctly hit duplicate-account protection and break the lifecycle.
+    const user = stageRecords.userId
+      ? await lifecycleDb.user.findUnique({ where: { id: stageRecords.userId } })
+      : null;
     expect(user).not.toBeNull();
     stageRecords.userId = user!.id;
     const otp = user!.emailVerificationOtp!;
@@ -284,7 +297,7 @@ describe('Integrated acquisition lifecycle — Signup to Admin', () => {
     expect(res.status).toBe(200);
 
     // Verify the user is now emailVerified=true in the DB.
-    const verifiedUser = await db.user.findUnique({ where: { email: TENANT_A.email } });
+    const verifiedUser = await lifecycleDb.user.findUnique({ where: { email: TENANT_A.email } });
     expect(verifiedUser!.emailVerified).toBe(true);
     expect(verifiedUser!.emailVerificationOtp).toBeNull(); // cleared after success
   }, 30000);
@@ -293,17 +306,11 @@ describe('Integrated acquisition lifecycle — Signup to Admin', () => {
   // STAGE 2 — LOGIN (real HTTP route, real JWT cookies)
   // ───────────────────────────────────────────────────────────────
   it('STAGE 2 — Login via POST /api/auth/signin issues real access+refresh JWT cookies', async () => {
-    // Setup: signup + verify
-    const signupRoute = (await import('@/app/api/auth/signup/route')).POST;
-    await signupRoute(buildRequest('http://localhost/api/auth/signup', 'POST', {
-      name: TENANT_A.name, email: TENANT_A.email, password: TENANT_A.password,
-    })) as NextResponse;
-    const userBefore = await db.user.findUnique({ where: { email: TENANT_A.email } });
-    stageRecords.userId = userBefore!.id;
-    const verifyRoute = (await import('@/app/api/auth/verify-email/route')).POST;
-    await verifyRoute(buildRequest('http://localhost/api/auth/verify-email', 'POST', {
-      email: TENANT_A.email, otp: userBefore!.emailVerificationOtp!,
-    })) as NextResponse;
+    // Reuse the already-verified tenant created and verified in Stages 1–1b.
+    const userBefore = stageRecords.userId
+      ? await lifecycleDb.user.findUnique({ where: { id: stageRecords.userId } })
+      : null;
+    expect(userBefore?.emailVerified).toBe(true);
 
     // Login.
     const signinRoute = (await import('@/app/api/auth/signin/route')).POST;
@@ -323,7 +330,7 @@ describe('Integrated acquisition lifecycle — Signup to Admin', () => {
     stageRecords.refreshToken = cookies.refresh_token;
 
     // Verify session row was persisted.
-    const session = await db.userSession.findFirst({
+    const session = await lifecycleDb.userSession.findFirst({
       where: { refreshToken: cookies.refresh_token },
     });
     expect(session).not.toBeNull();
@@ -335,19 +342,13 @@ describe('Integrated acquisition lifecycle — Signup to Admin', () => {
   // STAGES 3-5 — PROFILE + CONTEXT + OFFER (chained real HTTP)
   // ───────────────────────────────────────────────────────────────
   it('STAGES 3-5 — Create business profile + personal context + offer via real HTTP; verify downstream-readable', async () => {
-    // Auth setup: signup + verify + login.
-    const signupRoute = (await import('@/app/api/auth/signup/route')).POST;
-    await signupRoute(buildRequest('http://localhost/api/auth/signup', 'POST', {
-      name: TENANT_A.name, email: TENANT_A.email, password: TENANT_A.password,
-    })) as NextResponse;
-    const u = await db.user.findUnique({ where: { email: TENANT_A.email } });
-    stageRecords.userId = u!.id;
-    // Elevate plan to pro so workflow_access + autopilot_access work later.
-    await db.user.update({ where: { id: u!.id }, data: { plan: 'pro', creditsMonthly: 750, isTrial: false, trialEndsAt: null } });
-    const verifyRoute = (await import('@/app/api/auth/verify-email/route')).POST;
-    await verifyRoute(buildRequest('http://localhost/api/auth/verify-email', 'POST', {
-      email: TENANT_A.email, otp: u!.emailVerificationOtp!,
-    })) as NextResponse;
+    // Continue with the same verified tenant; only elevate its plan for
+    // the later workflow/autopilot stages.
+    const u = stageRecords.userId
+      ? await lifecycleDb.user.findUnique({ where: { id: stageRecords.userId } })
+      : null;
+    expect(u).not.toBeNull();
+    await lifecycleDb.user.update({ where: { id: u!.id }, data: { plan: 'pro', creditsMonthly: 750, isTrial: false, trialEndsAt: null } });
     const signinRoute = (await import('@/app/api/auth/signin/route')).POST;
     const signinRes = (await signinRoute(buildRequest('http://localhost/api/auth/signin', 'POST', {
       email: TENANT_A.email, password: TENANT_A.password,
@@ -422,7 +423,7 @@ describe('Integrated acquisition lifecycle — Signup to Admin', () => {
     stageRecords.offerMarker = offerMarker;
 
     // ── Downstream check: profile is linked to user, ready for workflow ──
-    const profileRow = await db.businessProfile.findUnique({ where: { id: stageRecords.profileId } });
+    const profileRow = await lifecycleDb.businessProfile.findUnique({ where: { id: stageRecords.profileId } });
     expect(profileRow?.userId).toBe(stageRecords.userId);
   }, 60000);
 
@@ -443,24 +444,16 @@ describe('Integrated acquisition lifecycle — Signup to Admin', () => {
   // ───────────────────────────────────────────────────────────────
   it('STAGES 6-16 — Continuous integrated flow: Lead → Workflow → Execution → Autopilot → Outreach → Activity → Billing → Admin → Persistence', async () => {
     // ═══════════════════════════════════════════════════════════════
-    // SETUP: signup + verify + login + plan elevation (ONE TIME)
+    // Reuse the same verified tenant and elevate its plan/credits for
+    // workflow and autopilot entitlement checks.
     // ═══════════════════════════════════════════════════════════════
-    const signupRoute = (await import('@/app/api/auth/signup/route')).POST;
-    await signupRoute(buildRequest('http://localhost/api/auth/signup', 'POST', {
-      name: TENANT_A.name, email: TENANT_A.email, password: TENANT_A.password,
-    })) as NextResponse;
-    const u = await db.user.findUnique({ where: { email: TENANT_A.email } });
+    const u = stageRecords.userId
+      ? await lifecycleDb.user.findUnique({ where: { id: stageRecords.userId } })
+      : null;
     expect(u).not.toBeNull();
-    stageRecords.userId = u!.id;
     stageRecords.initialCredits = u!.credits;
-    // Elevate plan to pro so workflow_access + autopilot_access work.
-    await db.user.update({ where: { id: u!.id }, data: { plan: 'pro', creditsMonthly: 750, isTrial: false, trialEndsAt: null, credits: 500 } });
+    await lifecycleDb.user.update({ where: { id: u!.id }, data: { plan: 'pro', creditsMonthly: 750, isTrial: false, trialEndsAt: null, credits: 500 } });
     stageRecords.initialCredits = 500;
-
-    const verifyRoute = (await import('@/app/api/auth/verify-email/route')).POST;
-    await verifyRoute(buildRequest('http://localhost/api/auth/verify-email', 'POST', {
-      email: TENANT_A.email, otp: u!.emailVerificationOtp!,
-    })) as NextResponse;
 
     const signinRoute = (await import('@/app/api/auth/signin/route')).POST;
     const signinRes = (await signinRoute(buildRequest('http://localhost/api/auth/signin', 'POST', {
@@ -496,7 +489,7 @@ describe('Integrated acquisition lifecycle — Signup to Admin', () => {
     expect(stageRecords.leadId).toBeTruthy();
 
     // Verify the lead is owned by Tenant A.
-    const leadRow = await db.lead.findUnique({ where: { id: stageRecords.leadId } });
+    const leadRow = await lifecycleDb.lead.findUnique({ where: { id: stageRecords.leadId } });
     expect(leadRow?.userId).toBe(stageRecords.userId);
     expect(leadRow?.businessName).toBe(`LEAD_${RUN_ID}`);
 
@@ -523,7 +516,7 @@ describe('Integrated acquisition lifecycle — Signup to Admin', () => {
     expect(stageRecords.workflowId).toBeTruthy();
 
     // Verify the workflow is owned by Tenant A.
-    const wfRow = await db.workflowDefinition.findUnique({ where: { id: stageRecords.workflowId } });
+    const wfRow = await lifecycleDb.workflowDefinition.findUnique({ where: { id: stageRecords.workflowId } });
     expect(wfRow?.userId).toBe(stageRecords.userId);
     expect(wfRow?.status).toBe('active');
 
@@ -547,7 +540,7 @@ describe('Integrated acquisition lifecycle — Signup to Admin', () => {
     expect(stageRecords.executionId).toBeTruthy();
 
     // Verify the execution references the correct workflow + user.
-    const execRow = await db.workflowExecution.findUnique({
+    const execRow = await lifecycleDb.workflowExecution.findUnique({
       where: { id: stageRecords.executionId },
       select: { workflowId: true, userId: true, status: true, idempotencyKey: true },
     });
@@ -555,7 +548,7 @@ describe('Integrated acquisition lifecycle — Signup to Admin', () => {
     expect(execRow?.userId).toBe(stageRecords.userId);
 
     // Verify the WorkflowExecutionLead child row references the lead.
-    const execLeads = await db.workflowExecutionLead.findMany({
+    const execLeads = await lifecycleDb.workflowExecutionLead.findMany({
       where: { executionId: stageRecords.executionId },
     });
     expect(execLeads.length).toBeGreaterThanOrEqual(1);
@@ -564,13 +557,13 @@ describe('Integrated acquisition lifecycle — Signup to Admin', () => {
     // ═══════════════════════════════════════════════════════════════
     // STAGE 9: Credits after workflow execution
     // ═══════════════════════════════════════════════════════════════
-    const userAfterWf = await db.user.findUnique({ where: { id: stageRecords.userId } });
+    const userAfterWf = await lifecycleDb.user.findUnique({ where: { id: stageRecords.userId } });
     stageRecords.creditsAfterWorkflow = userAfterWf!.credits;
     // Workflow execution fee is 5 credits (WORKFLOW_EXECUTION_FEE_CREDITS).
     expect(userAfterWf!.credits).toBeLessThanOrEqual(stageRecords.initialCredits! - 5 + 1);
 
     // Verify the workflow_execution ledger entry.
-    const wfLedger = await db.creditsLedger.findFirst({
+    const wfLedger = await lifecycleDb.creditsLedger.findFirst({
       where: { userId: stageRecords.userId, action: { startsWith: 'workflow_execution' } },
     });
     expect(wfLedger).not.toBeNull();
@@ -596,7 +589,7 @@ describe('Integrated acquisition lifecycle — Signup to Admin', () => {
     expect(stageRecords.autopilotId).toBeTruthy();
 
     // Verify the autopilot is owned by Tenant A + references Tenant A's workflow.
-    const apRow = await db.autopilotWorkflow.findUnique({
+    const apRow = await lifecycleDb.autopilotWorkflow.findUnique({
       where: { id: stageRecords.autopilotId },
       select: { userId: true, name: true, workflowId: true },
     });
@@ -625,7 +618,7 @@ describe('Integrated acquisition lifecycle — Signup to Admin', () => {
     expect(stageRecords.outreachMessageId).toBeTruthy();
 
     // Verify the outreach message references the correct lead + channel.
-    const outreachRow = await db.outreachMessage.findUnique({
+    const outreachRow = await lifecycleDb.outreachMessage.findUnique({
       where: { id: stageRecords.outreachMessageId },
       select: { leadId: true, userId: true, channel: true, status: true, subject: true },
     });
@@ -653,14 +646,14 @@ describe('Integrated acquisition lifecycle — Signup to Admin', () => {
     // Verify the activity references the correct lead. (The POST activities
     // route does not set userId directly — LeadActivity.userId is nullable
     // in schema.prisma; ownership is inferred through leadId → Lead.userId.)
-    const activityRow = await db.leadActivity.findUnique({
+    const activityRow = await lifecycleDb.leadActivity.findUnique({
       where: { id: stageRecords.activityId },
       select: { leadId: true, userId: true, type: true, description: true },
     });
     expect(activityRow?.leadId).toBe(stageRecords.leadId);
     // Verify ownership transitively: the lead this activity belongs to
     // must be owned by Tenant A.
-    const activityLead = await db.lead.findUnique({
+    const activityLead = await lifecycleDb.lead.findUnique({
       where: { id: activityRow?.leadId },
       select: { userId: true },
     });
@@ -691,7 +684,7 @@ describe('Integrated acquisition lifecycle — Signup to Admin', () => {
     expect(creditsBody.plan).toBe('pro');
 
     // Verify the ledger reflects the workflow execution charge.
-    const ledgerEntries = await db.creditsLedger.findMany({
+    const ledgerEntries = await lifecycleDb.creditsLedger.findMany({
       where: { userId: stageRecords.userId },
       orderBy: { createdAt: 'desc' },
     });
@@ -707,7 +700,7 @@ describe('Integrated acquisition lifecycle — Signup to Admin', () => {
     // ═══════════════════════════════════════════════════════════════
     const adminId = await ensureAdminUser();
     const { generateAccessToken } = await import('@/lib/auth');
-    const adminUser = await db.user.findUnique({ where: { id: adminId } });
+    const adminUser = await lifecycleDb.user.findUnique({ where: { id: adminId } });
     const adminToken = generateAccessToken({
       id: adminUser!.id, email: adminUser!.email, role: adminUser!.role,
       plan: adminUser!.plan, orgId: adminUser!.orgId, isTrial: false, trialEndsAt: null,
@@ -748,18 +741,18 @@ describe('Integrated acquisition lifecycle — Signup to Admin', () => {
     // STAGE 16: Persistence (DB reconnect simulation)
     // ═══════════════════════════════════════════════════════════════
     // Snapshot the records created earlier in this test.
-    const beforeLead = await db.lead.findUnique({ where: { id: stageRecords.leadId } });
-    const beforeWf = await db.workflowDefinition.findUnique({ where: { id: stageRecords.workflowId } });
-    const beforeExec = await db.workflowExecution.findUnique({ where: { id: stageRecords.executionId } });
+    const beforeLead = await lifecycleDb.lead.findUnique({ where: { id: stageRecords.leadId } });
+    const beforeWf = await lifecycleDb.workflowDefinition.findUnique({ where: { id: stageRecords.workflowId } });
+    const beforeExec = await lifecycleDb.workflowExecution.findUnique({ where: { id: stageRecords.executionId } });
 
     // Simulate restart: disconnect + reconnect.
-    await db.$disconnect();
+    await lifecycleDb.$disconnect();
     // Prisma auto-reconnects on next query.
 
     // Re-read after reconnect — all records must survive.
-    const afterLead = await db.lead.findUnique({ where: { id: stageRecords.leadId } });
-    const afterWf = await db.workflowDefinition.findUnique({ where: { id: stageRecords.workflowId } });
-    const afterExec = await db.workflowExecution.findUnique({ where: { id: stageRecords.executionId } });
+    const afterLead = await lifecycleDb.lead.findUnique({ where: { id: stageRecords.leadId } });
+    const afterWf = await lifecycleDb.workflowDefinition.findUnique({ where: { id: stageRecords.workflowId } });
+    const afterExec = await lifecycleDb.workflowExecution.findUnique({ where: { id: stageRecords.executionId } });
 
     expect(afterLead?.businessName).toBe(beforeLead?.businessName);
     expect(afterLead?.userId).toBe(beforeLead?.userId);

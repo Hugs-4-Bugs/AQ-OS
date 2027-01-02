@@ -19,6 +19,7 @@ import {
   CreditCard,
   Smartphone,
   Clock,
+  Settings,
 } from 'lucide-react';
 import {
   Dialog,
@@ -253,7 +254,7 @@ const PLAN_ORDER: PlanType[] = ['free', 'starter', 'pro', 'elite'];
 
 // Payment state type. 'select_gateway' is the intermediate step where the
 // user picks between the available payment gateways (Stripe / Razorpay).
-type PaymentState = 'idle' | 'select_gateway' | 'creating_order' | 'checkout' | 'verifying' | 'success' | 'failed';
+type PaymentState = 'idle' | 'select_gateway' | 'creating_order' | 'checkout' | 'verifying' | 'success' | 'failed' | 'gateway_not_configured';
 
 // ─── Payment gateway types ───────────────────────────────────────
 // NOTE: intentionally declared locally (NOT imported from '@/lib/payments')
@@ -775,9 +776,12 @@ export default function UpgradeModal({ open, onOpenChange }: UpgradeModalProps) 
       const razorpayOk = providerStatus?.razorpay.available ?? false;
 
       if (!stripeOk && !razorpayOk) {
-        toast.error(
-          'No payment method is available right now. The site administrator needs to configure a payment gateway (Stripe or Razorpay).'
-        );
+        // NO dead checkout: instead of only a transient toast, move to a
+        // dedicated honest state that explains what is missing and offers
+        // the REAL support-ticket flow. See renderGatewayNotConfiguredState.
+        setPendingPurchase(purchase);
+        setPaymentError('');
+        setPaymentState('gateway_not_configured');
         return;
       }
       if (stripeOk && !razorpayOk) {
@@ -1064,6 +1068,57 @@ export default function UpgradeModal({ open, onOpenChange }: UpgradeModalProps) 
     </div>
   );
 
+  // Render the gateway-not-configured state: shown when NEITHER payment
+  // gateway is configured. Requirement: never leave users with a dead
+  // checkout button — the CTA leads here instead, with an honest
+  // explanation and the REAL support-ticket flow as the action path.
+  const renderGatewayNotConfiguredState = () => {
+    const purchase = pendingPurchase;
+    const isCredits = purchase?.kind === 'credits';
+    const planName = isCredits
+      ? `${purchase?.addon?.label ?? 'Credit'} add-on`
+      : PLAN_DETAILS[purchase?.plan ?? 'free']?.name ?? 'Plan';
+    return (
+      <div className="flex flex-col items-center justify-center py-10 space-y-4">
+        <div className="h-14 w-14 rounded-full bg-amber-500/10 flex items-center justify-center">
+          <Settings className="h-7 w-7 text-amber-500" />
+        </div>
+        <h3 className="text-lg font-bold text-foreground">Checkout Is Not Available Yet</h3>
+        <p className="text-sm text-muted-foreground text-center max-w-md">
+          The <span className="font-medium text-foreground">{planName}</span> plan is active in the
+          application, but no payment gateway (Stripe or Razorpay) is configured on this server
+          yet, so checkout cannot be completed right now. No charge was made.
+        </p>
+        <div className="rounded-md border border-border bg-muted/30 px-4 py-3 max-w-md text-xs text-muted-foreground space-y-1">
+          <p className="font-medium text-foreground">What happens next</p>
+          <p>
+            The site administrator needs to connect Stripe or Razorpay under
+            Settings → Billing (admin) / environment configuration. Once a
+            gateway is connected, this checkout opens immediately.
+          </p>
+        </div>
+        <div className="flex gap-3">
+          <Button
+            variant="default"
+            onClick={() => {
+              if (purchase?.kind === 'subscription' && purchase.plan) {
+                setSupportRequest({ open: true, requestedPlan: purchase.plan });
+              } else {
+                setSupportRequest({ open: true, requestedPlan: null });
+              }
+            }}
+            className="gap-2"
+          >
+            Contact Support about this plan
+          </Button>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            Close
+          </Button>
+        </div>
+      </div>
+    );
+  };
+
   // Render verifying state
   const renderVerifyingState = () => (
     <div className="flex flex-col items-center justify-center py-12 space-y-4">
@@ -1300,6 +1355,8 @@ export default function UpgradeModal({ open, onOpenChange }: UpgradeModalProps) 
                 renderSuccessState()
               ) : paymentState === 'failed' ? (
                 renderFailedState()
+              ) : paymentState === 'gateway_not_configured' ? (
+                renderGatewayNotConfiguredState()
               ) : paymentState === 'verifying' ? (
                 renderVerifyingState()
               ) : paymentState === 'select_gateway' ? (

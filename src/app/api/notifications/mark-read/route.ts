@@ -20,21 +20,19 @@ export async function POST(request: NextRequest) {
 
     if (notificationId) {
       // Mark a single notification as read
-      const notification = await db.notification.findFirst({
+      // Keep the authenticated owner in the mutation predicate. Do not
+      // rely on a prior read followed by an ID-only update.
+      const updateResult = await db.notification.updateMany({
         where: { id: notificationId, userId: user.id },
+        data: { read: true },
       });
 
-      if (!notification) {
+      if (updateResult.count !== 1) {
         return NextResponse.json(
           { error: 'Notification not found' },
           { status: 404 },
         );
       }
-
-      await db.notification.update({
-        where: { id: notificationId },
-        data: { read: true },
-      });
 
       const unreadCount = await db.notification.count({
         where: { userId: user.id, read: false },

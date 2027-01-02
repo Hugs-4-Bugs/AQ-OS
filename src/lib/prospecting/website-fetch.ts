@@ -55,6 +55,7 @@ export function normalizeUrl(raw: string | null | undefined): string | null {
 }
 
 import { shouldRespectRobotsTxt } from '@/lib/anti-bot-service';
+import { safeCheerioLoad, HtmlParseDepthError } from '@/lib/security/html-parse-guard';
 
 const ROBOTS_UA = BOT_UA.split('/')[0]; // product token, e.g. 'AcquisitionOS-Bot'
 
@@ -123,8 +124,7 @@ export async function fetchPageText(url: string): Promise<FetchedPage> {
       buf.slice(0, MAX_HTML_SIZE)
     );
 
-    const cheerio = await import('cheerio');
-    const $ = cheerio.load(html);
+    const $ = await safeCheerioLoad(html);
 
     // Remove noise before text extraction
     $('script, style, noscript, svg, iframe, nav, footer, header form').remove();
@@ -172,6 +172,13 @@ export async function fetchPageText(url: string): Promise<FetchedPage> {
 
     return { url, ok: true, status: res.status, title, metaDescription, text: bodyText, headings, links };
   } catch (err) {
+    if (err instanceof HtmlParseDepthError) {
+      return {
+        url,
+        ok: false,
+        error: `Refused adversarially nested HTML (depth ${err.depth} > ${err.cap}) — parse guard`,
+      };
+    }
     const message = err instanceof Error ? err.message : String(err);
     const isTimeout = message.includes('abort') || message.includes('timeout');
     return {

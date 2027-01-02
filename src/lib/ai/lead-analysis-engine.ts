@@ -12,7 +12,7 @@ import { resolveLeadForExecution } from '@/lib/lead-resolution';
 import { executeAICompletion, type AICompletionRequest, AI_CONFIG } from './ai-provider';
 import { getPrompt, sanitizePromptInput } from './prompt-manager';
 import { logAnalysisGenerated, logAIAudit } from './ai-audit';
-import { deductCredits, checkCreditSufficiency, type CreditAction } from '@/lib/credit-service';
+import { deductCredits, refundCredits, checkCreditSufficiency, type CreditAction } from '@/lib/credit-service';
 
 // ===== TYPES =====
 
@@ -145,7 +145,15 @@ export async function analyzeLead(input: LeadAnalysisInput): Promise<LeadAnalysi
   const { leadId, userId, force } = input;
 
   try {
-    // 1. Check for existing recent analysis (unless forced)
+    // 1. Authorize the lead before reading its cached analysis or doing any work.
+    // Analysis execution is owner-scoped; a cache hit must not bypass that boundary.
+    const resolution = await resolveLeadForExecution(userId, leadId);
+    if (!resolution.ok) {
+      return { success: false, error: resolution.userMessage };
+    }
+    const lead = resolution.lead;
+
+    // 2. Check for existing recent analysis only after owner authorization.
     if (!force) {
       const existing = await db.leadAnalysis.findUnique({
         where: { leadId },
@@ -188,13 +196,6 @@ export async function analyzeLead(input: LeadAnalysisInput): Promise<LeadAnalysi
         }
       }
     }
-
-    // 2. Get lead data — single reliable owner-scoped resolution path
-    const resolution = await resolveLeadForExecution(userId, leadId);
-    if (!resolution.ok) {
-      return { success: false, error: resolution.userMessage };
-    }
-    const lead = resolution.lead;
 
     // 3. Check credit sufficiency
     const sufficiency = await checkCreditSufficiency(userId, ANALYSIS_CREDIT_COST);
@@ -249,7 +250,11 @@ export async function analyzeLead(input: LeadAnalysisInput): Promise<LeadAnalysi
 
     if (!result.success || !result.content) {
       // Refund credits on failure
-      await deductCredits({ userId, action: `${ANALYSIS_ACTION}_refund` as CreditAction, cost: -ANALYSIS_CREDIT_COST, referenceId: leadId });
+      // NEW-01 billing-integrity fix: deductCredits REJECTS cost <= 0, so the
+      // previous negative-cost 'refund' call never executed — failed or
+      // consent-blocked analyses kept the 5-credit charge. Use the real
+      // refundCredits API instead (idempotent, positive amount).
+      await refundCredits({ userId, amount: ANALYSIS_CREDIT_COST, originalAction: ANALYSIS_ACTION, referenceId: leadId });
       return { success: false, error: result.error || 'AI analysis failed' };
     }
 
@@ -280,7 +285,11 @@ export async function analyzeLead(input: LeadAnalysisInput): Promise<LeadAnalysi
     } catch (parseError) {
       console.error('[LeadAnalysis] Failed to parse AI response:', parseError);
       // Refund credits
-      await deductCredits({ userId, action: `${ANALYSIS_ACTION}_refund` as CreditAction, cost: -ANALYSIS_CREDIT_COST, referenceId: leadId });
+      // NEW-01 billing-integrity fix: deductCredits REJECTS cost <= 0, so the
+      // previous negative-cost 'refund' call never executed — failed or
+      // consent-blocked analyses kept the 5-credit charge. Use the real
+      // refundCredits API instead (idempotent, positive amount).
+      await refundCredits({ userId, amount: ANALYSIS_CREDIT_COST, originalAction: ANALYSIS_ACTION, referenceId: leadId });
       return { success: false, error: 'Failed to parse AI analysis' };
     }
 

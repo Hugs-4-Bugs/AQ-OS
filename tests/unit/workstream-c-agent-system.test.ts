@@ -151,7 +151,7 @@ describe('system-agents catalog (no DB access)', () => {
     const { getSystemAgentDefinition } = await import('@/lib/ai/system-agents');
     const def = getSystemAgentDefinition('LEAD_SCORING');
     expect(def).not.toBeNull();
-    expect(def!.modelStrategy.strategy).toBe('parallel');
+    if (def!.modelStrategy.strategy !== 'parallel') throw new Error('Expected parallel model strategy');
     expect(def!.modelStrategy.concurrency).toBeGreaterThanOrEqual(1);
     expect(def!.modelStrategy.concurrency).toBeLessThanOrEqual(4);
     expect(def!.modelStrategy.models.length).toBeGreaterThanOrEqual(2);
@@ -161,7 +161,7 @@ describe('system-agents catalog (no DB access)', () => {
     const { getSystemAgentDefinition } = await import('@/lib/ai/system-agents');
     const def = getSystemAgentDefinition('RESEARCH');
     expect(def).not.toBeNull();
-    expect(def!.modelStrategy.strategy).toBe('sequential');
+    if (def!.modelStrategy.strategy !== 'sequential') throw new Error('Expected sequential model strategy');
     expect(def!.modelStrategy.models.length).toBeGreaterThanOrEqual(2);
   });
 
@@ -359,6 +359,25 @@ describe('agent-memory-service — scope + provenance + isolation', () => {
     expect(item.version).toBe(1);
     expect(mockDb.agentMemory.create.mock.calls[0][0].data.scope).toBe('lead');
     expect(mockDb.agentMemory.create.mock.calls[0][0].data.source).toBe('tool:lead.lookup');
+  });
+
+  it('caps persisted memory items by UTF-8 bytes', async () => {
+    const { appendMemoryScoped } = await import('@/lib/ai/agent-memory-service');
+    await appendMemoryScoped({
+      agentId: 'agent-large',
+      role: 'tool_result',
+      content: '😀'.repeat(10000),
+    });
+
+    const stored = mockDb.agentMemory.create.mock.calls[0][0].data.content as string;
+    expect(Buffer.byteLength(stored, 'utf8')).toBeLessThanOrEqual(8 * 1024);
+    expect(stored).toContain('[TRUNCATED: memory item byte limit]');
+  });
+
+  it('caps memory query limits to prevent unbounded reads', async () => {
+    const { readMemoryScoped } = await import('@/lib/ai/agent-memory-service');
+    await readMemoryScoped({ agentId: 'agent-large', limit: 100000 });
+    expect(mockDb.agentMemory.findMany.mock.calls[0][0].take).toBe(100);
   });
 
   it('confidence out of range throws', async () => {

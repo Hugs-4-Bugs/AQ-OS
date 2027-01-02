@@ -49,7 +49,7 @@
 
 ### Changed
 - **Settings gear** now navigates to the full-page SettingsShell (was a mini-panel).
-- **Footer** text → "A Product of QuantumFusion Solutions".
+- **Footer** text → "A Product of Paragonel Technologies Pvt. Ltd.".
 - **Default theme** → light (was dark).
 - **Lead detail panel** Sheet now `modal={false}` so the navbar stays interactive.
 - **Pipeline tab** columns now scroll internally (`max-height: calc(100vh - 200px)`).

@@ -70,7 +70,7 @@ export async function POST(request: NextRequest) {
 
       // Without leadId: just classify without credit deduction or DB writes
       // This is the lightweight version for ad-hoc classification
-      const classification = await classifyReplyIntent(messageContent.trim(), {});
+      const classification = await classifyReplyIntent(messageContent.trim(), {}, user.id);
 
       return NextResponse.json({
         success: true,

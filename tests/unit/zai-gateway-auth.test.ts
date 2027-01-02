@@ -26,7 +26,13 @@ vi.mock('@/lib/db', () => ({
   },
 }));
 
+// Consent is tested independently; this suite isolates gateway authentication behavior.
+vi.mock('@/lib/compliance/consent-enforcement', () => ({
+  hasConsent: vi.fn().mockResolvedValue(true),
+}));
+
 import { readZaiGatewayConfigStatus } from '@/lib/ai/zai-gateway-config';
+import { resetBreaker } from '@/lib/resilience/circuit-breaker';
 import { executeAICompletion } from '@/lib/ai/ai-provider';
 
 // Fake fixture credentials — these are NOT real secrets.
@@ -36,7 +42,7 @@ const FAKE = {
   token: 'test-fake-token-not-a-secret',
 };
 
-const TMP_ROOT = '/home/z/my-project/.test-tmp/zai-gateway-auth';
+const TMP_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'aqos-zai-gateway-auth-'));
 let originalCwd = '';
 
 function writeConfig(dir: string, cfg: Record<string, string> | null): string {
@@ -95,6 +101,7 @@ afterAll(() => {
 });
 
 beforeEach(() => {
+  resetBreaker('ai:z-ai');
   vi.stubEnv('HOME', TMP_ROOT);
   vi.stubEnv('OPENAI_API_KEY', '');
   vi.stubEnv('ANTHROPIC_API_KEY', '');
@@ -221,7 +228,7 @@ describe('callZAI X-Token authentication', () => {
     expect(result.error).not.toContain(FAKE.apiKey);
   });
 
-  it('translates gateway 401 into an actionable AUTH_ERROR while preserving retry behavior', async () => {
+  it('translates gateway 401 into an actionable AUTH_ERROR and fails fast', async () => {
     const dir = writeConfig('invalid-token', {
       baseUrl: FAKE.baseUrl,
       apiKey: FAKE.apiKey,
@@ -244,8 +251,8 @@ describe('callZAI X-Token authentication', () => {
     expect(result.error).toContain('401');
     expect(result.error).toContain(dir);
     expect(result.error).not.toContain(FAKE.token);
-    // Existing retry behavior preserved: maxRetries=2 → 3 outgoing attempts
-    expect(captured.length).toBe(3);
+    // A rejected token is deterministic; do not retry the same credential.
+    expect(captured.length).toBe(1);
   });
 });
 
@@ -261,8 +268,8 @@ describe('provider fallback integrity', () => {
     // Z-AI, hit 401, and silently retried on OpenAI — surprising the user
     // by routing their request to a different provider than they configured.
     // The new behaviour: respect the explicit `config.provider='z-ai'`
-    // choice, retry Z-AI up to `maxRetries+1` times, then return an
-    // explicit error so the user knows their configured provider failed.
+    // choice, fail fast on a deterministic 401, and return an explicit
+    // error so the user can fix the configured credential.
     // The orchestrator's env-driven fallback chain handles multi-provider
     // failover separately (when the user does NOT pin a specific provider).
     const dir = writeConfig('fallback-gateway', {
@@ -301,14 +308,14 @@ describe('provider fallback integrity', () => {
 
     const zaiCalls = captured.filter((c) => c.url.startsWith(FAKE.baseUrl));
     const openaiCalls = captured.filter((c) => c.url.startsWith('https://api.openai.com/v1'));
-    // Z-AI was retried 3 times (maxRetries=2 → 3 attempts) before giving up.
-    expect(zaiCalls.length).toBe(3);
+    // A deterministic 401 gets one request; retries cannot fix credentials.
+    expect(zaiCalls.length).toBe(1);
     // CRITICAL: OpenAI was NEVER called — no silent fallback .
     expect(openaiCalls.length).toBe(0);
     // The X-Token header was still attached on every Z-AI attempt (the
     // gateway MOCK returns 401 regardless — the header attachment is the
     // production contract being verified here).
     expect(zaiCalls[0].headers['X-Token']).toBe(FAKE.token);
-    expect(zaiCalls[2].headers['X-Token']).toBe(FAKE.token);
+
   });
 });

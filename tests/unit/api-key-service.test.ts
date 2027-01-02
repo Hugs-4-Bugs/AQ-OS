@@ -8,6 +8,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // Create mock DB with vi.hoisted for proper hoisting
 const { mockDb } = vi.hoisted(() => {
   const mockDb = {
+    orgMember: {
+      findFirst: vi.fn(),
+    },
     user: {
       findUnique: vi.fn(),
       findFirst: vi.fn(),
@@ -402,6 +405,64 @@ describe('Key Verification', () => {
       expect(result.code).toBe('rate_limited');
     }
   });
+  it('should reject a workspace-bound key when its owner no longer has active membership', async () => {
+    const { verifyApiKey } = await import('@/lib/api-key-service');
+    const key = generateRawKey('live');
+
+    mockDb.apiKey.findFirst.mockResolvedValue({
+      id: 'key_workspace_1',
+      userId: 'user_1',
+      orgId: 'workspace_1',
+      environment: 'live',
+      scopes: 'leads.read',
+      status: 'active',
+      isActive: true,
+      expiresAt: null,
+      rateLimitPerHour: 1000,
+    });
+    mockDb.orgMember.findFirst.mockResolvedValue(null);
+
+    const result = await verifyApiKey(key);
+    expect(result).toEqual({
+      valid: false,
+      error: 'Workspace membership is no longer active for this API key',
+      code: 'disabled',
+    });
+    expect(mockDb.orgMember.findFirst).toHaveBeenCalledWith({
+      where: { orgId: 'workspace_1', userId: 'user_1', status: 'active' },
+      select: { id: true },
+    });
+    expect(mockDb.apiKeyUsage.count).not.toHaveBeenCalled();
+    expect(mockDb.apiKey.update).not.toHaveBeenCalled();
+  });
+
+  it('should allow a workspace-bound key only when persisted active membership exists', async () => {
+    const { verifyApiKey } = await import('@/lib/api-key-service');
+    const key = generateRawKey('live');
+
+    mockDb.apiKey.findFirst.mockResolvedValue({
+      id: 'key_workspace_2',
+      userId: 'user_2',
+      orgId: 'workspace_2',
+      environment: 'live',
+      scopes: 'leads.read',
+      status: 'active',
+      isActive: true,
+      expiresAt: null,
+      rateLimitPerHour: 1000,
+    });
+    mockDb.orgMember.findFirst.mockResolvedValue({ id: 'membership_2' });
+    mockDb.apiKeyUsage.count.mockResolvedValue(0);
+    mockDb.apiKey.update.mockResolvedValue({});
+
+    const result = await verifyApiKey(key, 'leads.read');
+    expect(result.valid).toBe(true);
+    expect(mockDb.orgMember.findFirst).toHaveBeenCalledWith({
+      where: { orgId: 'workspace_2', userId: 'user_2', status: 'active' },
+      select: { id: true },
+    });
+  });
+
 });
 
 // ═══════════════════════════════════════════════════════════════════

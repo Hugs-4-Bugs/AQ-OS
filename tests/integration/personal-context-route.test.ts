@@ -6,6 +6,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { NextRequest } from 'next/server';
 
 let mockUser: Record<string, unknown> = { id: 'user_ctx_1', plan: 'pro' };
 
@@ -34,7 +35,7 @@ vi.mock('@/lib/observability/api-logger', () => ({
 import { GET, PUT } from '@/app/api/settings/personal-context/route';
 
 function makeRequest(method: 'GET' | 'PUT', body?: unknown) {
-  return new Request('http://localhost:3000/api/settings/personal-context', {
+  return new NextRequest('http://localhost:3000/api/settings/personal-context', {
     method,
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
     body: body ? JSON.stringify(body) : undefined,

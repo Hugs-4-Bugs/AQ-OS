@@ -2,6 +2,22 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@/lib/auth-middleware';
 import { db } from '@/lib/db';
 
+// ── Bounds (honesty contract: bounded scans, null instead of guesses) ──
+
+/** Max LeadActivity stage_change rows scanned for the time-per-stage math. */
+const TIME_TO_CLOSE_MAX_ACTIVITIES = 500;
+/** A stage needs at least this many dwell-time samples to report an average. */
+const TIME_TO_CLOSE_MIN_SAMPLES = 3;
+/** Stages reported in timeToClose (existing response shape — unchanged). */
+const TIME_TO_CLOSE_STAGES = ['discovered', 'contacted', 'discussion', 'negotiation'] as const;
+/** Deal statuses that count as won (matches the avgDealSize filter above). */
+const WON_DEAL_STATUSES: readonly string[] = ['accepted', 'won'];
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+function roundDays(value: number): number {
+  return Math.round((value / MS_PER_DAY) * 100) / 100;
+}
+
 export async function GET(request: NextRequest) {
   return withAuth(request, async (user) => {
     try {
@@ -9,7 +25,7 @@ export async function GET(request: NextRequest) {
 
       const leads = await db.lead.findMany({
         where: { userId, isActive: true },
-        select: { stage: true, createdAt: true },
+        select: { id: true, stage: true, createdAt: true },
       });
 
       const deals = await db.deal.findMany({
@@ -48,6 +64,11 @@ export async function GET(request: NextRequest) {
         });
         monthlyTrend.push({ month: monthStr, value: Math.round(leadsInMonth.length * avgDealSize) });
       }
+      // monthlyTrendNote: this series is a DERIVED PROJECTION (new
+      // leads per month x average deal size), NOT observed revenue —
+      // labeled so callers never read it as booked income (#240).
+      const monthlyTrendNote =
+        'Derived projection: new leads discovered per month × average deal size. Not observed revenue and not a forecast guarantee — no deal has necessarily closed in these months.';
 
       const stages = [
         { key: 'discovered', count: stageCounts['discovered'] ?? 0, value: (stageCounts['discovered'] ?? 0) * avgDealSize },
@@ -60,14 +81,107 @@ export async function GET(request: NextRequest) {
 
       const totalPipelineValue = stages.reduce((sum, s) => sum + s.value, 0);
 
+      // ── timeToClose: REAL average days per stage, computed from the
+      // recorded stage transitions (LeadActivity stage_change entries).
+      // For each lead the transitions are ordered by time; a stage's
+      // dwell time is (a) lead creation → first transition for the
+      // initial stage and (b) the gap between two consecutive coherent
+      // transitions. A stage with fewer than the minimum number of
+      // samples reports null — never a hardcoded "plausible" number.
+      const stageChangeActivities = await db.leadActivity.findMany({
+        where: { type: 'stage_change', lead: { userId, isActive: true } },
+        select: { leadId: true, metadata: true, createdAt: true },
+        orderBy: { createdAt: 'asc' },
+        take: TIME_TO_CLOSE_MAX_ACTIVITIES,
+      });
+
+      const leadCreatedAt = new Map(leads.map(l => [l.id, new Date(l.createdAt).getTime()]));
+      const transitionsByLead = new Map<string, Array<{ from: string; to: string; at: number }>>();
+      for (const activity of stageChangeActivities) {
+        let parsed: { fromStage?: unknown; toStage?: unknown };
+        try {
+          parsed = JSON.parse(activity.metadata ?? '') as { fromStage?: unknown; toStage?: unknown };
+        } catch {
+          continue;
+        }
+        if (typeof parsed.toStage !== 'string') continue;
+        const entry = {
+          from: typeof parsed.fromStage === 'string' ? parsed.fromStage : '',
+          to: parsed.toStage,
+          at: new Date(activity.createdAt).getTime(),
+        };
+        const list = transitionsByLead.get(activity.leadId) ?? [];
+        list.push(entry);
+        transitionsByLead.set(activity.leadId, list);
+      }
+
+      const samplesByStage = new Map<string, number[]>();
+      const pushSample = (stage: string, daysMs: number) => {
+        if (daysMs < 0) return;
+        const samples = samplesByStage.get(stage) ?? [];
+        samples.push(daysMs);
+        samplesByStage.set(stage, samples);
+      };
+      for (const [leadId, transitions] of transitionsByLead) {
+        transitions.sort((a, b) => a.at - b.at);
+        const created = leadCreatedAt.get(leadId);
+        const first = transitions[0];
+        if (created !== undefined && first.from && first.at > created) {
+          pushSample(first.from, first.at - created);
+        }
+        for (let i = 0; i + 1 < transitions.length; i++) {
+          if (transitions[i + 1].from !== transitions[i].to) continue; // incoherent gap — skip
+          pushSample(transitions[i].to, transitions[i + 1].at - transitions[i].at);
+        }
+      }
+
+      const timeToClose: Record<string, number | null> = {};
+      for (const stage of TIME_TO_CLOSE_STAGES) {
+        const samples = samplesByStage.get(stage) ?? [];
+        timeToClose[stage] =
+          samples.length >= TIME_TO_CLOSE_MIN_SAMPLES
+            ? roundDays(samples.reduce((sum, ms) => sum + ms, 0) / samples.length)
+            : null;
+      }
+
+      // ── avgDealTrend: month-over-month percent change of the average
+      // won-deal size (current calendar month vs the previous one).
+      // Null when either month has no won deals — no fabricated trend.
+      const monthStart = (year: number, month: number) => new Date(year, month, 1).getTime();
+      const currentMonthStart = monthStart(now.getFullYear(), now.getMonth());
+      const nextMonthStart = monthStart(now.getFullYear(), now.getMonth() + 1);
+      const previousMonthStart = monthStart(now.getFullYear(), now.getMonth() - 1);
+      const wonDeals = deals.filter(d => WON_DEAL_STATUSES.includes(d.status));
+      const dealValue = (d: { proposedPrice: number | null; finalPrice: number | null }) =>
+        d.finalPrice ?? d.proposedPrice ?? 0;
+      const averageValue = (rows: typeof wonDeals) =>
+        rows.length > 0 ? rows.reduce((s, d) => s + dealValue(d), 0) / rows.length : null;
+      const currentMonthDeals = wonDeals.filter(d => {
+        const created = new Date(d.createdAt).getTime();
+        return created >= currentMonthStart && created < nextMonthStart;
+      });
+      const previousMonthDeals = wonDeals.filter(d => {
+        const created = new Date(d.createdAt).getTime();
+        return created >= previousMonthStart && created < currentMonthStart;
+      });
+      const currentAvg = averageValue(currentMonthDeals);
+      const previousAvg = averageValue(previousMonthDeals);
+      const avgDealTrend =
+        currentAvg !== null && previousAvg !== null && previousAvg > 0
+          ? Math.round(((currentAvg - previousAvg) / previousAvg) * 1000) / 10
+          : null;
+
       return NextResponse.json({
         data: {
           stages,
           winRate,
           avgDealSize: Math.round(avgDealSize),
-          avgDealTrend: 0,
-          timeToClose: { discovered: 5, contacted: 8, discussion: 12, negotiation: 7 },
+          avgDealTrend,
+          timeToClose,
+          timeToCloseNote: 'computed from recorded stage transitions; stages with fewer than 3 transitions are null',
+          avgDealTrendNote: 'month-over-month change in average won-deal size; null when either month has no won deals',
           monthlyTrend,
+          monthlyTrendNote,
           totalPipelineValue,
         },
       });

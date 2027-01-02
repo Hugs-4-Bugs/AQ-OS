@@ -81,7 +81,7 @@ export function useCrmLiveUpdates(enabled: boolean = true): CrmLiveState {
     (async () => {
       try {
         const mod = await import('@/hooks/use-live-updates');
-        const useLiveUpdates = mod.useLiveUpdates || mod.default;
+        const useLiveUpdates = mod.useLiveUpdates;
         if (!useLiveUpdates || cancelled) return;
         // useLiveUpdates is a hook — we can't call it conditionally inside an
         // async IIFE. Instead we use the module-level event emitter pattern

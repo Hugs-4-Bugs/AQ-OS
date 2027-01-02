@@ -18,6 +18,7 @@ import { db } from '@/lib/db';
 import { sendNotification } from '@/lib/notification-engine';
 import { logAuditEvent } from '@/lib/lead-audit';
 import { deductCredits } from '@/lib/credit-service';
+import { checkPreSendEligibility } from '@/lib/email/pre-send-eligibility';
 
 // ═══════════════════════════════════════════════════════════════════
 // TYPES & INTERFACES
@@ -174,6 +175,7 @@ async function canSendToLead(
       whatsapp: true,
       emailStatus: true,
       isActive: true,
+      orgId: true,
     },
   });
 
@@ -210,6 +212,23 @@ async function canSendToLead(
     });
     if (hardBounce) {
       return { canSend: false, reason: 'Lead has a hard bounce recorded' };
+    }
+
+    // NEW-02: consolidated pre-send eligibility — verification status
+    // (invalid blocks; risky/catch-all/unknown surface as data, not a
+    // stop), unified workspace/personal suppression list and freshness.
+    // The legacy checks above are retained (defense in depth).
+    // Duplicate-recipient prevention is skipped here because a sequence
+    // manages its own scheduled cadence across steps.
+    const eligibility = await checkPreSendEligibility({
+      email: lead.email,
+      userId,
+      orgId: lead.orgId ?? null,
+      leadId,
+      skipDuplicateCheck: true,
+    });
+    if (!eligibility.eligible) {
+      return { canSend: false, reason: eligibility.blocks[0]?.message ?? 'Email pre-send check failed' };
     }
   }
 

@@ -12,6 +12,13 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { describe, it, expect, vi } from 'vitest';
+
+vi.mock('@/lib/ai/user-ai-provider-service', () => ({
+  resolveProviderApiKey: vi.fn(async (userId: string, provider: string) => ({
+    apiKey: `test-secret-${userId}-${provider}`,
+    source: 'user',
+  })),
+}));
 import {
   executeAgentGraph,
   computeWaves,
@@ -223,7 +230,8 @@ describe('[Part 2] Agent-Level Parallelism', () => {
       const mockFn = executeAICompletion as unknown as { mockReset: () => void; mockImplementation: (fn: (p: unknown) => Promise<unknown>) => void };
       let callCount = 0;
       mockFn.mockReset();
-      mockFn.mockImplementation(async (params: { messages: { content: string }[] }) => {
+      mockFn.mockImplementation(async (input: unknown) => {
+        const params = input as { messages: { content: string }[] };
         callCount++;
         // First call (agent A) fails; subsequent calls succeed.
         if (callCount === 1) {

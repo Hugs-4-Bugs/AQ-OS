@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import React, { startTransition, useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Bot,
@@ -379,14 +379,16 @@ export default function AssistantTab() {
   // WITHOUT re-sending anything.
   useEffect(() => {
     const list = listConversations(localStorage);
-    setConversations(list);
     const latest = list[0];
-    if (latest && latest.messages.length > 0) {
-      activeConversationIdRef.current = latest.id;
-      setActiveConversationId(latest.id);
-      setMessages(latest.messages.slice(-200));
-      setSalesCoachMode(latest.mode === 'sales_coach');
-    }
+    startTransition(() => {
+      setConversations(list);
+      if (latest && latest.messages.length > 0) {
+        activeConversationIdRef.current = latest.id;
+        setActiveConversationId(latest.id);
+        setMessages(latest.messages.slice(-200));
+        setSalesCoachMode(latest.mode === 'sales_coach');
+      }
+    });
   }, []);
 
   // ── Durable layer: persist completed exchanges whenever messages change ──
@@ -397,7 +399,7 @@ export default function AssistantTab() {
       if (!id) {
         id = `conv-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
         activeConversationIdRef.current = id;
-        setActiveConversationId(id);
+        startTransition(() => setActiveConversationId(id!));
       }
       const firstUser = messages.find((m) => m.role === 'user');
       saveConversation(localStorage, {
@@ -408,7 +410,7 @@ export default function AssistantTab() {
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       });
-      setConversations(listConversations(localStorage));
+      queueMicrotask(() => setConversations(listConversations(localStorage)));
     } catch {
       // Persistence is best-effort — never break the chat on storage errors.
     }
@@ -555,7 +557,7 @@ export default function AssistantTab() {
     };
     setMessages((prev) => [...prev, userMsg].slice(-200));
     assistantMutation.mutate();
-  }, [input, effectiveLeadId, assistantMutation]);
+  }, [input, effectiveLeadId, assistantMutation, regenerating]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {

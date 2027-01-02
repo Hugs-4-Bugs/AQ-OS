@@ -86,7 +86,7 @@ export async function chargeOperationCredits(params: {
   /** Stable logical identity (e.g. executionId:leadId:stepName:role). */
   logicalKey: string;
 }): Promise<ChargeResult> {
-  const cost = AI_CREDIT_COSTS[params.action] ?? 0;
+  const cost: number = AI_CREDIT_COSTS[params.action] ?? 0;
   const idempotencyKey = stableKey(params.action, params.logicalKey);
   if (cost === 0) {
     return {
@@ -141,7 +141,7 @@ export async function refundOperationCredits(params: {
   action: AICreditAction;
   logicalKey: string;
 }): Promise<RefundResult> {
-  const cost = AI_CREDIT_COSTS[params.action] ?? 0;
+  const cost: number = AI_CREDIT_COSTS[params.action] ?? 0;
   // The credit-service uses `${originalAction}_refund_idempotent_${key}`
   // as the ledger row's action label. We pass our stable key as the
   // idempotencyKey; the service handles the namespacing.
@@ -194,7 +194,7 @@ export async function checkOperationEntitlement(
   userId: string,
   action: AICreditAction
 ): Promise<EntitlementCheck> {
-  const cost = AI_CREDIT_COSTS[action] ?? 0;
+  const cost: number = AI_CREDIT_COSTS[action] ?? 0;
   if (cost === 0) {
     return {
       allowed: true,
