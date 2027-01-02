@@ -660,6 +660,35 @@ describe('/api/mcp route', () => {
     expect(res.status).toBe(401);
   });
 
+  it('POST with a REVOKED key → 401 INVALID_API_KEY (revocation is enforced at the MCP chain, fail-closed)', async () => {
+    // The /api/mcp chain shares verifyApiKey with the v1 REST API: a
+    // revoked key must be refused BEFORE any JSON-RPC handling — no
+    // tenant data, no tools/resources, no _meta usage row.
+    mockVerify.mockResolvedValue({
+      valid: false,
+      error: 'API key has been revoked',
+      code: 'revoked',
+    });
+    const res = await POST(
+      new NextRequest('http://localhost/api/mcp', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          authorization: `Bearer ${VALID_KEY}`,
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+      })
+    );
+    expect(res.status).toBe(401);
+    const body = await res.json();
+    expect(body.error.code).toBe('INVALID_API_KEY');
+    expect(body.error.message).toContain('revoked');
+    expect(mockDb.lead.findMany).not.toHaveBeenCalled();
+    // No usage row is recorded for a refused request.
+    const { recordApiKeyUsage } = await import('@/lib/api-key-service');
+    expect(recordApiKeyUsage).not.toHaveBeenCalled();
+  });
+
   it('POST with malformed JSON body → -32700 parse error', async () => {
     mockVerify.mockResolvedValue({
       valid: true,

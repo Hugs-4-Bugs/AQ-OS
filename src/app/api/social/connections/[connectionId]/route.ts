@@ -4,14 +4,18 @@
 //
 // GET: one tenant-scoped connection record.
 // PATCH action-based transitions:
-//   { action: 'mark_connected', authorizationEvidence } — THE HONEST
-//     GATE: always refuses (no platform API access exists; no real
-//     grant can be obtained today).
+//   { action: 'mark_connected', authorizationEvidence } — the governed
+//     gate (W4-A): with a real OAuth authorizationCode + a configured
+//     provider app it exchanges the code for tokens, binds the provider
+//     identity and encrypts the token (AES-256-GCM). Without either,
+//     it refuses honestly with the precise blocker — never a fake
+//     connection.
 //   { action: 'revoke', reason? }   — connected/pending → revoked
+//     (provider-side token revoke + local clear)
 //   { action: 'expire' }             — connected/pending → expired
-//   { action: 'check_health' }        — honest health: lastCheckedAt is
-//     updated and apiAccessAvailable is reported FALSE with the
-//     blocker text (never a faked success).
+//   { action: 'check_health' }        — honest health: a REAL provider
+//     identity check when configured (never a faked success); the
+//     precise blocker is reported when it is not.
 // ═══════════════════════════════════════════════════════════════════
 
 import { NextRequest, NextResponse } from 'next/server';

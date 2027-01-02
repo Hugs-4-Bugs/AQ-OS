@@ -64,6 +64,11 @@ export async function GET(request: NextRequest) {
         });
         monthlyTrend.push({ month: monthStr, value: Math.round(leadsInMonth.length * avgDealSize) });
       }
+      // monthlyTrendNote: this series is a DERIVED PROJECTION (new
+      // leads per month x average deal size), NOT observed revenue —
+      // labeled so callers never read it as booked income (#240).
+      const monthlyTrendNote =
+        'Derived projection: new leads discovered per month × average deal size. Not observed revenue and not a forecast guarantee — no deal has necessarily closed in these months.';
 
       const stages = [
         { key: 'discovered', count: stageCounts['discovered'] ?? 0, value: (stageCounts['discovered'] ?? 0) * avgDealSize },
@@ -176,6 +181,7 @@ export async function GET(request: NextRequest) {
           timeToCloseNote: 'computed from recorded stage transitions; stages with fewer than 3 transitions are null',
           avgDealTrendNote: 'month-over-month change in average won-deal size; null when either month has no won deals',
           monthlyTrend,
+          monthlyTrendNote,
           totalPipelineValue,
         },
       });

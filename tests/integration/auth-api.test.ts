@@ -257,17 +257,56 @@ describe('POST /api/auth/signin', () => {
     if (signupRes.status === 429) return; // Rate limited
 
     await delay(500);
-    // Sign in
-    const { status, data } = await apiRequest('/api/auth/signin', {
+    // Sign in. Signup ALWAYS creates unverified accounts, so the FIRST
+    // signin is the honest 403 emailNotVerified gate (never a session).
+    // When the dev delivery is active (no email provider configured —
+    // the documented sandbox/CI transport), the fresh OTP is surfaced
+    // in devDelivery and we complete the REAL verification flow:
+    // verify-email → sign in again → 200.
+    const first = await apiRequest('/api/auth/signin', {
       method: 'POST',
       body: { email, password },
     });
 
-    expect([200, 429]).toContain(status);
-    if (status === 200) {
-      expect(data?.user).toBeDefined();
-      expect(data?.user.email).toBe(email);
+    if (first.status === 429) return; // Rate limited
+
+    if (first.status === 403) {
+      expect(first.data?.emailNotVerified).toBe(true);
+      const code =
+        first.data?.devDelivery?.code ??
+        signupRes.data?.devDelivery?.code ??
+        null;
+      if (code) {
+        const verifyRes = await apiRequest('/api/auth/verify-email', {
+          method: 'POST',
+          body: { email, otp: code },
+        });
+        expect([200, 429]).toContain(verifyRes.status);
+        if (verifyRes.status === 200) {
+          await delay(300);
+          const second = await apiRequest('/api/auth/signin', {
+            method: 'POST',
+            body: { email, password },
+          });
+          expect([200, 429]).toContain(second.status);
+          if (second.status === 200) {
+            expect(second.data?.user).toBeDefined();
+            expect(second.data?.user.email).toBe(email);
+          }
+        }
+        return;
+      }
+      // No dev delivery surfaced (email provider configured): the 403
+      // is the correct, verified-gate-only outcome this environment
+      // can honestly produce.
+      expect(first.data?.emailNotVerified).toBe(true);
+      return;
     }
+
+    // Legacy tolerance: some environments pre-verify test accounts.
+    expect(first.status).toBe(200);
+    expect(first.data?.user).toBeDefined();
+    expect(first.data?.user.email).toBe(email);
   });
 });
 

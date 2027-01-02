@@ -35,7 +35,7 @@ honest, no fake success) · **Partially implemented by design** (documented prod
 | Organizations / Invitations | — | 0 routes<br>ex `—` | org- | Organization, OrgMember, OrgInvitation | — | 14 files | **Functional and verified**<br>workspace seats + invitations lifecycle |
 | Onboarding / Adoption (NEW-09) | src/components/dashboard/client-onboarding-tracker.tsx, src/components/dashboard/onboarding-checklist-card.tsx, src/components/dashboard/onboarding-flow.tsx | 4 routes<br>ex `/api/onboarding/adoption` | onboarding/ | OnboardingProgress, AdoptionEvent | — | 6 files | **Functional and verified**<br>12-step guide completes on real artifacts only |
 | Analytics / Reports (NEW-06) | src/components/dashboard/activity-analytics-widget.tsx, src/components/dashboard/analytics-metrics-tab.tsx, src/components/dashboard/deal-pipeline-analytics.tsx | 20 routes<br>ex `/api/analytics` | analytics/metrics/, analytics-engine | AnalyticsInsight, AnalyticsSnapshot, Report | — | 11 files | **Functional and verified**<br>31-definition metrics catalog; unavailable metrics honestly reported |
-| Social Workflow (NEW-03) | src/components/dashboard/social-drafts-tab.tsx | 8 routes<br>ex `/api/social/connections` | social/ | SocialDraft, SocialAccountConnection | draft-only by design; publishing intentionally unsupported | 2 files | **Partially implemented by design**<br>draft-only library; publishing intentionally unsupported (platform policy) |
+| Social Workflow (NEW-03) | src/components/dashboard/social-drafts-tab.tsx | 10 routes + cron<br>ex `/api/social/connections` | social/ | SocialDraft, SocialAccountConnection, SocialExternalAction, MessageDelivery | LinkedIn/Meta OAuth (env-gated) for OWN connected accounts | 4 files | **Functional and verified (live publish: provider-gated)**<br>draft library stays draft-only; publishing to OWN connected accounts via real OAuth + explicit owner approval (blockers honest until provider apps are approved) |
 | Competitor Intelligence | — | 15 routes<br>ex `/api/competitors` | competitor-intelligence-service | CompetitorData, CompetitorAnalysis, CompetitorSnapshot | — | 1 files | **Functional (AI provider-gated)**<br>competitor data + snapshots + analysis |
 | Gap Analysis | — | 3 routes<br>ex `/api/gap-analysis` | gap-analysis-service | Insight | — | 7 files | **Functional (AI provider-gated)**<br>six-dimension analysis |
 | Custom Objects (NEW-11) | src/components/dashboard/custom-objects-tab.tsx | 15 routes<br>ex `/api/custom-objects` | custom-objects/ | CustomObject, CustomObjectField, CustomObjectRecord, CustomObjectWorkflowRule, CustomObjectSegment | — | 5 files | **Functional foundation (S1-S5)**<br>relationships/marketing-automation/business-unit reporting remain spec-only (see ENTERPRISE-EXTENSIONS-SPEC.md) |
@@ -62,7 +62,10 @@ honest, no fake success) · **Partially implemented by design** (documented prod
 4. **Provider-gated features never fake activation** — every external-provider feature shows
    its exact missing credentials and setup instructions (Settings → Integrations for discovery
    sources; Admin → Billing → Gateway Setup for payments).
-5. **Intentional boundaries (documented, not defects):** social publishing is draft-only;
-   meeting recording/transcription disabled pending consent/legal gating; enterprise
-   relationships/marketing-automation/business-unit reporting remain spec-only pending
-   owner decisions; warmup has no authorized provider contract.
+5. **Intentional boundaries (documented, not defects):** the social DRAFT library stays
+   draft-only (never publishes); publishing to your OWN connected LinkedIn/Instagram accounts
+   exists behind real OAuth + explicit owner approval (refused with precise blockers until
+   provider apps are configured/approved); meeting recording/transcription disabled pending
+   consent/legal gating; enterprise relationships/marketing-automation/business-unit
+   reporting remain spec-only pending owner decisions; warmup has no authorized provider
+   contract.

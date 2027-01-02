@@ -3,18 +3,18 @@
 // ═══════════════════════════════════════════════════════════════════
 // AcquisitionOS — Social Drafts Tab (NEW-03)
 //
-// Draft-only by design. AcquisitionOS does NOT (and cannot) publish to
-// LinkedIn or Instagram: official outreach API access is not available
-// to this product. This panel offers the honest workflow: create →
+// Draft-only by design: nothing here is ever posted automatically.
+// This library offers the honest workflow: create →
 // edit (revision history kept server-side) → submit for HUMAN approval
 // → approve/reject → copy & hand off (you act on the platform
-// manually). The limitation banner states this plainly.
+// manually). Publishing to your OWN connected accounts is a separate,
+// explicitly-governed surface (Connections/External actions: real OAuth
+// connection + separate owner approval) — never from this library.
 // ═══════════════════════════════════════════════════════════════════
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
 
@@ -50,6 +50,19 @@ const STATUS_STYLES: Record<SocialDraft['status'], string> = {
   handed_off: 'bg-blue-500/15 text-blue-600 dark:text-blue-400',
 };
 
+const STATUS_OPTIONS = [
+  { id: 'draft', label: 'Draft' },
+  { id: 'pending_approval', label: 'Pending approval' },
+  { id: 'approved', label: 'Approved' },
+  { id: 'rejected', label: 'Rejected' },
+  { id: 'handed_off', label: 'Handed off' },
+] as const;
+
+interface QueueStats {
+  total: number;
+  byStatus: Array<{ platform: string; status: string; _count: { _all: number } }>;
+}
+
 function statusBadge(status: SocialDraft['status']) {
   return <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLES[status]}`}>{status.replace('_', ' ')}</span>;
 }
@@ -59,22 +72,29 @@ export default function SocialDraftsTab() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [platformFilter, setPlatformFilter] = useState<string>('');
+  const [statusFilter, setStatusFilter] = useState<string>('');
+  const [queueStats, setQueueStats] = useState<QueueStats | null>(null);
   const [newDraft, setNewDraft] = useState({ platform: 'linkedin', contentType: 'connection_note', content: '' });
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch(`/api/social/drafts${platformFilter ? `?platform=${platformFilter}` : ''}`);
+      const params = new URLSearchParams();
+      if (platformFilter) params.set('platform', platformFilter);
+      if (statusFilter) params.set('status', statusFilter);
+      const qs = params.toString();
+      const res = await fetch(`/api/social/drafts${qs ? `?${qs}` : ''}`);
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to load drafts.');
       setDrafts(data.drafts ?? []);
+      setQueueStats((data.queueStats as QueueStats | undefined) ?? null);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load drafts.');
     } finally {
       setLoading(false);
     }
-  }, [platformFilter]);
+  }, [platformFilter, statusFilter]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -144,9 +164,10 @@ export default function SocialDraftsTab() {
         <CardHeader className="pb-2">
           <CardTitle className="text-base">Social Draft Library</CardTitle>
           <p className="text-xs text-muted-foreground">
-            Draft-only: AcquisitionOS does not publish to LinkedIn or Instagram. Official platform
-            outreach APIs are not available to this product — approve drafts here, then copy and send
-            them yourself. Nothing is ever posted automatically.
+            Draft-only library: nothing here is ever posted automatically. Approve drafts here, then
+            copy and send them yourself — or, for your OWN connected accounts, use the separately
+            governed Connections/External-actions surface (real OAuth connection + explicit owner
+            approval required there, never from this library).
           </p>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -185,16 +206,49 @@ export default function SocialDraftsTab() {
               Save draft
             </Button>
             <div className="ml-auto flex items-center gap-2">
-              <span className="text-xs text-muted-foreground">Filter</span>
-              <Input
+              <span className="text-xs text-muted-foreground">Queue</span>
+              <select
+                aria-label="Filter by status"
+                className="h-8 rounded-md border bg-background text-sm"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+              >
+                <option value="">All statuses</option>
+                {STATUS_OPTIONS.map((s) => (
+                  <option key={s.id} value={s.id}>{s.label}</option>
+                ))}
+              </select>
+              <select
                 aria-label="Filter by platform"
-                className="h-8 w-32"
-                placeholder="platform…"
+                className="h-8 rounded-md border bg-background text-sm"
                 value={platformFilter}
-                onChange={(e) => setPlatformFilter(e.target.value.toLowerCase())}
-              />
+                onChange={(e) => setPlatformFilter(e.target.value)}
+              >
+                <option value="">All platforms</option>
+                {PLATFORMS.map((p) => (
+                  <option key={p.id} value={p.id}>{p.label}</option>
+                ))}
+              </select>
             </div>
           </div>
+          {queueStats && (
+            <p className="text-xs text-muted-foreground" aria-label="Draft queue summary">
+              {queueStats.total} draft{queueStats.total === 1 ? '' : 's'} in the library
+              {queueStats.byStatus.length > 0 && (
+                <>
+                  {' —'}
+                  {Object.entries(
+                    queueStats.byStatus.reduce<Record<string, number>>((acc, row) => {
+                      acc[row.status] = (acc[row.status] ?? 0) + row._count._all;
+                      return acc;
+                    }, {})
+                  )
+                    .map(([status, count]) => `${count} ${status.replace(/_/g, ' ')}`)
+                    .join(' · ')}
+                </>
+              )}
+            </p>
+          )}
         </CardContent>
       </Card>
 

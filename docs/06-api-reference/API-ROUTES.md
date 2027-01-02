@@ -1075,6 +1075,32 @@ All routes in this group require `Authorization: Bearer <CRON_SECRET>` header (v
 
 ---
 
+## 35. Social Workflow — `/api/social/*` (NEW-03 + W4-A)
+
+All routes are session-auth (`withAuth`) and tenant-scoped to the caller.
+The DRAFT library never publishes anything; publishing to your OWN connected
+LinkedIn/Instagram account requires a real OAuth connection + separate
+owner/admin approval of the external action (message/follow are refused —
+partner-only platform programs). See `docs/product/MEGA-SWARM-DELIVERY-2027-01-02.md` §7.
+
+| Route path | Method | Auth | Request body / query | What it does |
+|---|---|---|---|---|
+| `/api/social/drafts` | GET | yes | query: platform?, status?, leadId?, campaignId?, limit?, offset? | List the caller's drafts; unfiltered lists also return `queueStats` (total + by platform/status). |
+| `/api/social/drafts` | POST | yes | `platform`, `contentType`, `content`, `leadId?`, `campaignId?` | Create a platform-validated draft (char limits enforced server-side). |
+| `/api/social/drafts/[id]` | GET | yes | none | One draft (tenant-scoped, not_found for other tenants). |
+| `/api/social/drafts/[id]` | PATCH | yes | `action: submit / review / update / handoff`, `content?`, `approved?`, `note?` | Lifecycle transitions; handoff is refused without human approval. |
+| `/api/social/connections` | GET / POST | yes | POST: `platform`, `consent: true` | List / start account connections (consent required, acknowledged text). |
+| `/api/social/connections/[connectionId]` | GET / PATCH | yes | `action: mark_connected / revoke / expire / check_health`, `authorizationEvidence?` | Transitions; `mark_connected` accepts a real OAuth `authorizationCode` when the provider app is configured, otherwise refuses honestly with the precise blocker. |
+| `/api/social/connections/[connectionId]/authorize` | GET | yes | none | Build the provider OAuth consent redirect (signed state, 10-min TTL). |
+| `/api/social/connections/oauth/[platform]/callback` | GET | — (provider redirect) | query: code, state | OAuth callback: verifies state, exchanges code, binds provider identity, encrypts the token. |
+| `/api/social/external-actions` | GET / POST | yes | POST: `draftId`, `actionType: publish / message / follow`, `connectionId?`, `notes?`, `scheduledFor?` (ISO future), `mediaUrl?` (Instagram) | Request a governed external action for an APPROVED draft (records `pending_approval`; scheduling + Instagram media supported). |
+| `/api/social/external-actions/[actionId]` | GET | yes | none | One action record (tenant-scoped). |
+| `/api/social/external-actions/[actionId]/approve` | POST | yes | `notes?` | Owner/admin approval (approver taken from the session, never the body). |
+| `/api/social/external-actions/[actionId]/execute` | POST | yes | none | The execution choke point: real publish through the connected account or the honest refusal with the precise blocker. |
+| `/api/cron/social-publisher` | POST (cron secret) | cron auth | none | Fires due APPROVED scheduled actions (idempotent; see docs/operations/CRON-JOBS.md). |
+
+---
+
 ## Appendix A — RBAC Permission Matrix
 
 | Role | Permissions granted |

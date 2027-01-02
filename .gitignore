@@ -54,3 +54,5 @@ monitoring/secrets/*
 
 # Development email capture transport (.dev-emails/) — test emails written to disk
 .dev-emails/
+.deps-store/
+node_modules

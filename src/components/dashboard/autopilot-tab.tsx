@@ -294,6 +294,18 @@ export default function AutopilotTab() {
   const [schedTimezone, setSchedTimezone] = useState(DEFAULT_TIMEZONE);
   const [activateNow, setActivateNow] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  // NEW-10 (#253 create-flow closure) — pre-config estimate INSIDE the
+  // create dialog. Scheduled runs bill when they actually run, so the
+  // estimated per-run consumption for the configured niches/geography
+  // must be visible BEFORE "Create Autopilot" is clicked (no surprises).
+  // Same endpoint, PRE-CONFIG preview (POST { niches, geography }); an
+  // estimate failure never blocks creation — the runner's own
+  // pre-flight check remains authoritative at run time.
+  const [createEstimate, setCreateEstimate] = useState<AutopilotEstimate | null>(null);
+  const [createEstimateState, setCreateEstimateState] = useState<
+    'idle' | 'loading' | 'ready' | 'error'
+  >('idle');
+  const [createEstimateError, setCreateEstimateError] = useState<string | null>(null);
   // Phase 22 — per-autopilot schedule editor state (keyed by id) + saving flag.
   const [editSched, setEditSched] = useState<Record<string, ScheduleFormState>>({});
   const [schedSavingId, setSchedSavingId] = useState<string | null>(null);
@@ -522,6 +534,56 @@ export default function AutopilotTab() {
     setCustomInput('');
     setDuplicateWarning(null);
     setProfileMap({});
+    setCreateEstimate(null);
+    setCreateEstimateState('idle');
+    setCreateEstimateError(null);
+  };
+
+  // A fetched create-estimate describes the config AT FETCH TIME; any
+  // change to the niches/geography invalidates it (never show a stale
+  // estimate against edited inputs).
+  useEffect(() => {
+    setCreateEstimate(null);
+    setCreateEstimateState('idle');
+    setCreateEstimateError(null);
+  }, [selectedNiches, worldwide, selectedCountries, city]);
+
+  // NEW-10 (#253) — pre-config estimate for the create dialog (the
+  // niches/geography inputs are exactly what POST /api/autopilot will
+  // persist, so the preview answers "what will each run of THIS
+  // configuration cost" before the user commits).
+  const fetchCreateEstimate = async () => {
+    if (selectedNiches.length === 0) {
+      toast({ title: 'Select at least one niche first', variant: 'destructive' });
+      return;
+    }
+    setCreateEstimateState('loading');
+    setCreateEstimate(null);
+    setCreateEstimateError(null);
+    try {
+      const res = await fetch('/api/credits/autopilot-estimate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          niches: selectedNiches,
+          geography: {
+            ...(worldwide ? {} : { countries: selectedCountries }),
+            ...(city.trim() ? { city: city.trim() } : {}),
+          },
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Estimate unavailable (HTTP ${res.status})`);
+      }
+      setCreateEstimate(data as AutopilotEstimate);
+      setCreateEstimateState('ready');
+    } catch (e) {
+      setCreateEstimateState('error');
+      setCreateEstimateError(
+        e instanceof Error ? e.message : 'Estimate unavailable — the runner\'s pre-flight check stays authoritative.'
+      );
+    }
   };
 
   const handleCreate = async () => {
@@ -1916,6 +1978,65 @@ export default function AutopilotTab() {
               <Checkbox checked={activateNow} onCheckedChange={(v) => setActivateNow(v === true)} />
               Activate immediately (uses one active slot: {entitlement.used}/{entitlement.limit})
             </label>
+
+            {/* NEW-10 (#253 create-flow) — estimated per-run consumption
+                BEFORE the create/schedule commitment. The user sees the
+                exact same server-computed numbers the "Run now" panel
+                shows; an estimate failure never blocks creation. */}
+            <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-sm font-medium">Estimated credits per run (optional preview)</p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={fetchCreateEstimate}
+                  disabled={createEstimateState === 'loading'}
+                  aria-label="Estimate this configuration's credit consumption"
+                >
+                  {createEstimateState === 'loading' ? (
+                    <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Calculator className="h-3.5 w-3.5" />
+                  )}
+                  Estimate this configuration
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Scheduled runs bill when they actually run — preview the estimated per-run
+                consumption for the niches/geography above before creating. The runner&apos;s own
+                pre-flight check stays authoritative at run time.
+              </p>
+              {createEstimateState === 'error' && (
+                <p className="text-xs text-red-500" role="alert">
+                  {createEstimateError}
+                </p>
+              )}
+              {createEstimateState === 'ready' && createEstimate && (
+                <div className="space-y-1.5 text-xs" aria-live="polite">
+                  <p>
+                    Estimated credits per run:{' '}
+                    <strong>
+                      {createEstimate.totalEstimate.min === createEstimate.totalEstimate.max
+                        ? createEstimate.totalEstimate.max
+                        : `${createEstimate.totalEstimate.min}–${createEstimate.totalEstimate.max}`}
+                    </strong>{' '}
+                    (expected {createEstimate.totalEstimate.expected})
+                  </p>
+                  {createEstimate.lineItems.map((li) => (
+                    <p key={li.key} className="text-muted-foreground">
+                      {li.label}: {li.formula}
+                    </p>
+                  ))}
+                  <p className={createEstimate.sufficient ? 'text-emerald-500' : 'text-red-500'}>
+                    {createEstimate.sufficient
+                      ? `Credits sufficient — your balance covers the runner's pre-flight requirement of ${createEstimate.requiredForRunnerPreflight} credits.`
+                      : `Insufficient credits — shortfall ${createEstimate.shortfall}. The runner refuses to start a run without enough credits.`}
+                  </p>
+                  <p className="text-muted-foreground">{createEstimate.noAutoChargeStatement}</p>
+                </div>
+              )}
+            </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateOpen(false)} disabled={submitting}>Cancel</Button>

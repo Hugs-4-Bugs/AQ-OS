@@ -4,10 +4,12 @@
 // GET: list external action records (workspace members; filterable).
 // POST: REQUEST an external action for an APPROVED draft
 //   { draftId, actionType: publish|message|follow, connectionId?,
-//     notes? }
-// The request records 'pending_approval' only — approval and
-// execution are separate, governed steps. Executing refuses honestly
-// (no platform API access exists; see SOCIAL_PUBLISHING_BLOCKER).
+//     notes?, scheduledFor? (ISO future timestamp), mediaUrl? (http(s),
+//     Instagram publishing) }
+// The request records 'pending_approval' only — approval (owner/admin)
+// and execution are separate, governed steps. Execution publishes only
+// through a real, connected provider account with explicit approvals;
+// otherwise it refuses honestly (see SOCIAL_PUBLISHING_BLOCKER).
 // ═══════════════════════════════════════════════════════════════════
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -72,12 +74,20 @@ export async function POST(request: NextRequest) {
     if (body.connectionId !== undefined && typeof body.connectionId !== 'string') {
       return NextResponse.json({ error: 'connectionId must be a string.' }, { status: 400 });
     }
+    if (body.scheduledFor !== undefined && body.scheduledFor !== null && typeof body.scheduledFor !== 'string') {
+      return NextResponse.json({ error: 'scheduledFor must be an ISO timestamp string.' }, { status: 400 });
+    }
+    if (body.mediaUrl !== undefined && body.mediaUrl !== null && typeof body.mediaUrl !== 'string') {
+      return NextResponse.json({ error: 'mediaUrl must be a string.' }, { status: 400 });
+    }
     const result = await requestExternalAction({
       user: { id: user.id, orgId: user.orgId },
       draftId: body.draftId,
       actionType: body.actionType,
       connectionId: typeof body.connectionId === 'string' && body.connectionId ? body.connectionId : undefined,
       notes: typeof body.notes === 'string' ? body.notes : undefined,
+      scheduledFor: typeof body.scheduledFor === 'string' && body.scheduledFor ? body.scheduledFor : undefined,
+      mediaUrl: typeof body.mediaUrl === 'string' && body.mediaUrl ? body.mediaUrl : undefined,
     });
     if (!result.ok) {
       return NextResponse.json(

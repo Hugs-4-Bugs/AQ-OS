@@ -25,6 +25,7 @@ import { ACTIVATION_BLOCKER } from '@/lib/email/warmup/warmup-provider-registry'
 // Import chain ends at @/lib/db (already imported here); reading the
 // blocker constant triggers no queries.
 import { SOCIAL_PUBLISHING_BLOCKER } from '@/lib/social/social-account-service';
+import { isProviderConfigured } from '@/lib/social/publishing/provider-config';
 import packageJson from '../../../package.json';
 
 /**
@@ -145,7 +146,16 @@ export async function buildRedactedDiagnosticsBundle(params: {
     user: { userId: actor.id, role: actor.role, plan: actor.plan },
     featureAvailability: {
       mailboxWarmup: { available: false, note: ACTIVATION_BLOCKER },
-      socialPublishing: { available: false, note: SOCIAL_PUBLISHING_BLOCKER },
+      // Config-aware honesty (2027-01-02): with provider apps configured,
+      // the blocker is the external app-approval dependency — NOT the
+      // absence of API access. Never report availability=true here: live
+      // publishing still depends on LinkedIn/Meta approving the app.
+      socialPublishing: {
+        available: false,
+        note: isProviderConfigured('linkedin') || isProviderConfigured('instagram')
+          ? 'Social publishing is implemented for your OWN connected accounts; live publishing remains an external dependency (LinkedIn/Meta app approval) and no post is ever made without explicit approval.'
+          : SOCIAL_PUBLISHING_BLOCKER,
+      },
       whatsappAutomation: { available: false, note: WHATSAPP_AUTOMATION_BLOCKER },
     },
     counts: { leads, tasks, deals, failedWorkflowRunsLast7d },

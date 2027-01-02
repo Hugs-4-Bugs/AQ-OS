@@ -231,7 +231,7 @@ You may exercise any of the above rights by:
 11.2. For transfers of personal data out of the EEA/UK, we ensure adequate protection through:
 
 - **Standard Contractual Clauses (SCCs)** adopted by the European Commission (Decision 2021/914) for transfers to countries without an adequacy decision.
-- **Data Processing Agreements** with all sub-processors (including Z-AI, OpenAI, Anthropic, Stripe, Razorpay) with GDPR-compliant terms.
+- **Data Processing Agreements** and GDPR-compliant contractual terms with sub-processors where the provider offers them. We are transparent about the current state: a central subprocessor register with countersigned DPAs for every sub-processor is not yet maintained (tracked as a known gap in our security evidence pack, `docs/security/ENTERPRISE-EVIDENCE-PACK.md`). The current sub-processor list and the agreements we hold are available on request as described below.
 - **Adequacy decisions** where applicable.
 - **Supplementary technical and organizational measures** to ensure data protection equivalent to the GDPR.
 

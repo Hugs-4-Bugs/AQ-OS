@@ -4,8 +4,9 @@
 //
 // One tenant-scoped external action record. Read-only: approval and
 // execution live under /approve and /execute. An 'executed' status
-// cannot exist today — execution refuses honestly (no platform API
-// access; see SOCIAL_PUBLISHING_BLOCKER).
+// exists ONLY for actions that really published through a connected
+// provider account (W4-A); every refusal is recorded with its
+// precise blocker — never as a fake execution.
 // ═══════════════════════════════════════════════════════════════════
 
 import { NextRequest, NextResponse } from 'next/server';

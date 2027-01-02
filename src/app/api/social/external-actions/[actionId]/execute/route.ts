@@ -2,13 +2,15 @@
 // AcquisitionOS — POST /api/social/external-actions/[actionId]/execute
 // (NEW-03, issue #230)
 //
-// THE EXECUTION CHOKE POINT — and the HONEST REFUSAL: AcquisitionOS
-// has no LinkedIn/Instagram API access, so an approved action is
-// executed as status 'refused' with SOCIAL_PUBLISHING_BLOCKER as the
-// refusalReason, an honest outcome JSON { executed:false,
-// apiAccessAvailable:false, handoffPath }, and executedAt NULL.
-// A fake 'executed' is NEVER produced; the supported path remains
-// the draft library's manual hand-off.
+// THE EXECUTION CHOKE POINT (W4-A): an approved action publishes for
+// REAL through the user's OWN connected provider account (LinkedIn
+// Posts API / Instagram two-step media publish) with MessageDelivery
+// tracking, bounded retries, duplicate prevention and a full audit
+// chain. Without a connection — or when the provider app is not
+// configured/approved — execution refuses honestly with the precise
+// blocker (SOCIAL_PUBLISHING_BLOCKER / provider-config blocker) and
+// a fake 'executed' is NEVER produced; the draft library's manual
+// hand-off remains the documented fallback.
 // ═══════════════════════════════════════════════════════════════════
 
 import { NextRequest, NextResponse } from 'next/server';
