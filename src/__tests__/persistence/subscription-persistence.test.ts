@@ -315,8 +315,15 @@ describe('PART 8 — subscription/data persistence invariants (synthetic isolate
   });
 
   // ── Regression check: prove the test does NOT access production DB ──
-  it('SAFETY — test database path does NOT contain /home/z/my-project', () => {
-    expect(TEST_DB_PATH).not.toContain('/home/z/my-project');
-    expect(process.env.DATABASE_URL || '').not.toContain('/home/z/my-project');
+  // Portable safety guard (was: path must not contain '/home/z/my-project',
+  // which false-positives on any machine whose checkout legitimately lives
+  // under that directory). The real invariant: the test DB is an ISOLATED
+  // vitest worker fixture inside .test-db-isolated/, never the production
+  // db/custom.db file.
+  it('SAFETY — test database is an isolated fixture, never the production db', () => {
+    expect(TEST_DB_PATH).toContain('.test-db-isolated');
+    expect(TEST_DB_PATH).not.toMatch(/db[/\\]custom\.db$/);
+    expect(process.env.DATABASE_URL || '').toContain('.test-db-isolated');
+    expect(process.env.DATABASE_URL || '').not.toMatch(/db[/\\]custom\.db$/);
   });
 });

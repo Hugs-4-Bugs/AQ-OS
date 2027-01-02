@@ -35,7 +35,7 @@ node_modules/
 .next/
 *.log
 *.tsbuildinfo
-db/
+/db/
 db-backups/
 prisma/db/
 backend/test.db

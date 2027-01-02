@@ -14,7 +14,7 @@
 | PostgreSQL DDL generation | Generates cleanly for all 177 models via `prisma migrate diff --from-empty --to-schema-datamodel` (pure schema transform, no DB) | same test + `scripts/pg/validate-postgres-migration.mjs` Phase A |
 | SQLite-specific raw SQL in app code | 4 code sites (maintenance/health/diagnostics only) — inventory enforced by test | `SQLITE_SPECIFIC_CODE_SITES` in `src/lib/postgres-readiness.ts` |
 | Existing phase-L9 bash migration script | `scripts/migrate-to-postgresql.sh` (812 lines) — functional but **edits `prisma/schema.prisma` in place (step 3)**; requires owner approval before use | inventory + script |
-| Stale artifact | `prisma/schema.production.prisma` has ~6/177 models — **NOT deployable**; regenerate via the derived-schema flow | `STALE_PG_SCHEMA_ARTIFACT` (test-asserted) |
+| Production artifact | `prisma/schema.production.prisma` regenerated in full parity with the canonical schema (preamble + `derivePostgresSchemaText()` derivation) — safe for `prisma db push`; parity is test-enforced so it can never drift stale again | `PRODUCTION_SCHEMA_ARTIFACT` / `PRODUCTION_SCHEMA_PREAMBLE` in `src/lib/postgres-readiness.ts` (test-asserted byte-exact) |
 | Backup infrastructure | `scripts/backup/{backup,restore,retention,snapshot,migration-rollback}.sh` exist | repo |
 
 ## 2. Data-type mapping (SQLite → PostgreSQL)

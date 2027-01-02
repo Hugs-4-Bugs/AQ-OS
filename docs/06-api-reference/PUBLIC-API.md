@@ -72,8 +72,8 @@ Both 429 responses use the standard error contract (§6). Usage recording is fau
 - Format: 8–128 printable ASCII characters, no whitespace. Invalid format → `400 IDEMPOTENCY_KEY_INVALID`.
 - Same key + same method/path/body → the cached response is replayed with `X-Idempotent-Replay: true`; the handler does NOT execute again (no duplicate lead).
 - Same key + different body or path → `400 IDEMPOTENCY_KEY_REUSED`.
-- Cache scope: **in-process, 24h TTL, 1000 entries** — it protects retried POSTs within one server instance (the documented single-instance deployment model) and does not survive restarts or span replicas. 5xx responses are never cached, so a key may be retried after a server error.
-- **Honest limitation / needed schema change:** durable cross-instance idempotency requires a new `ApiRequestIdempotency` table (`id, apiKeyId, idempotencyKey, requestHash, endpoint, statusCode, responseBody, createdAt` with a unique `(apiKeyId, idempotencyKey)` index). `prisma/schema.prisma` is owner-controlled and has not been modified; this is the minimum change needed to remove the limitation.
+- Replay storage: **two layers** — an in-process cache (fast path; 24h TTL, 1000 entries) backed by the durable `ApiRequestIdempotency` table (`id, apiKeyId, idempotencyKey, requestHash, endpoint, statusCode, responseBody, createdAt`, unique on `(apiKeyId, idempotencyKey)`; additive migration `20270102070000_api_request_idempotency`). Replays therefore survive server restarts and span replicas. 5xx responses are never recorded, so a key may be retried after a server error.
+- **Degradation & concurrency:** if the durable store is unreachable, replay degrades to the in-process cache (fail-open, same policy as usage recording — never a 500). Concurrent retried POSTs are disambiguated by the unique `(apiKeyId, idempotencyKey)` index: the insert loser re-reads the winner's stored response and replays it instead of double-executing.
 
 ## 6. Error contract
 

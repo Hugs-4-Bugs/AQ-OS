@@ -1831,6 +1831,29 @@ model ApiKeyUsage {
   @@index([createdAt])
 }
 
+// Durable Idempotency-Key replay store for POST /api/v1 (NEW-07 /
+// mandate §18 / W4-D). Written by the api-v1 middleware AFTER a handler
+// returns a 2xx-4xx status; replayed when the same API key retries the
+// same key + method/path/body. requestHash = sha256(method + '\n' +
+// path + '\n' + bodyHash) — a retry with a DIFFERENT request is
+// rejected as key reuse. Deliberately relation-free and additive: the
+// ApiKey model is untouched, and apiKeyId is written/read exclusively
+// by the middleware (which has already verified the key), so a foreign
+// key would add no enforcement this table does not already have.
+model ApiRequestIdempotency {
+  id             String   @id @default(cuid())
+  apiKeyId       String
+  idempotencyKey String
+  requestHash    String?
+  endpoint       String
+  statusCode     Int
+  responseBody   String
+  createdAt      DateTime @default(now())
+
+  @@index([createdAt])
+  @@unique([apiKeyId, idempotencyKey])
+}
+
 // ═══════════════════════════════════════════════════════════════════
 // GDPR & DATA EXPORT TABLES
 // ═══════════════════════════════════════════════════════════════════

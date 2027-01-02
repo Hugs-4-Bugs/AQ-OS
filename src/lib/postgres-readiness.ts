@@ -207,14 +207,32 @@ export function findSqliteOnlySyntax(
 }
 
 /**
- * The stale production schema artifact. prisma/schema.production.prisma
- * has only a handful of models while the canonical schema has 177 —
- * it MUST be regenerated (or replaced by the derived temp-schema flow)
- * before any PG deployment. Described here because prisma/ files are
- * owner-controlled; this is the minimum required change.
+ * The production (PostgreSQL) schema artifact.
+ * prisma/schema.production.prisma is a GENERATED derivation of the
+ * canonical SQLite schema: PRODUCTION_SCHEMA_PREAMBLE +
+ * derivePostgresSchemaText(<prisma/schema.prisma>).text.
+ *
+ * Parity (every model, postgres provider, directUrl) is enforced by
+ * tests/unit/postgres-migration-readiness.test.ts — the artifact can
+ * never silently drift stale again. To regenerate after changing the
+ * canonical schema, re-run that derivation (see
+ * scripts/pg/validate-postgres-migration.mjs and the runbook).
  */
-export const STALE_PG_SCHEMA_ARTIFACT = {
+export const PRODUCTION_SCHEMA_ARTIFACT = {
   file: 'prisma/schema.production.prisma',
-  issue:
-    'Contains only ~6 models vs 177 in prisma/schema.prisma. Do NOT deploy from it. Regenerate from the canonical schema using derivePostgresSchemaText() (see scripts/pg/validate-postgres-migration.mjs) or the runbook.',
 } as const;
+
+/**
+ * Header prepended to the derived schema text when writing the
+ * production artifact. Single source of truth: the parity test
+ * asserts the artifact equals PREAMBLE + derivation, so editing the
+ * artifact by hand fails the gate.
+ */
+export const PRODUCTION_SCHEMA_PREAMBLE = `// Production Schema — PostgreSQL (Supabase)
+// GENERATED artifact — do NOT hand-edit. Derived from prisma/schema.prisma
+// via derivePostgresSchemaText() (src/lib/postgres-readiness.ts); parity with
+// the canonical schema (every model, postgres provider, directUrl) is enforced
+// by tests/unit/postgres-migration-readiness.test.ts.
+// To use: DATABASE_URL="postgresql://..." npx prisma db push --schema=prisma/schema.production.prisma
+
+`;

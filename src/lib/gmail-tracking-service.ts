@@ -65,7 +65,10 @@ const UNSUBSCRIBE_SECRET = process.env.GMAIL_UNSUBSCRIBE_SECRET || 'default-unsu
 export function generateTrackingPixel(messageId: string): string {
   // Generate a unique tracking ID that maps back to the message
   const trackingId = generateTrackingId(messageId, 'open');
-  return `${TRACKING_BASE_URL}/api/gmail/track/open?id=${trackingId}`;
+  // Repointed (W1-FIX follow-up): the open-tracking route is
+  // GET /api/gmail/tracking/pixel/[messageId] — the signed trackingId is
+  // the PATH PARAM (base64url is URL-safe), not an ?id= query parameter.
+  return `${TRACKING_BASE_URL}/api/gmail/tracking/pixel/${trackingId}`;
 }
 
 /**
@@ -137,7 +140,11 @@ export async function handleTrackingPixelHit(
 export function generateClickTrackingUrl(messageId: string, url: string): string {
   const trackingId = generateTrackingId(messageId, 'click');
   const encodedUrl = Buffer.from(url).toString('base64url');
-  return `${TRACKING_BASE_URL}/api/gmail/track/click?id=${trackingId}&url=${encodedUrl}`;
+  // Repointed (W1-FIX follow-up): the click-tracking route is
+  // GET /api/gmail/tracking/click?id=…&url=… (allowlisted redirect target,
+  // see src/app/api/gmail/tracking/click/route.ts). The legacy
+  // /api/gmail/track/* paths no longer exist.
+  return `${TRACKING_BASE_URL}/api/gmail/tracking/click?id=${trackingId}&url=${encodedUrl}`;
 }
 
 /**

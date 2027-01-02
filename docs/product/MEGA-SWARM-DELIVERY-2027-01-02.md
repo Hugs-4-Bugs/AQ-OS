@@ -71,3 +71,25 @@ Footer tagline fix intact (b2dbb154); reconciliation script hardening intact; `e
 4. `gmail-tracking-service.ts` generators still point at legacy paths (pre-existing, flagged).
 5. Invitation frontend accept-page (magic-link target) not yet present (API complete).
 6. Build gate could not complete on this sandbox (OOM) — see above.
+
+## Finishing pass (2027-01-02, later session) — limitations closed
+
+All five code limitations above are RESOLVED; #6 partially (repo-wide `tsc` now passes here; the webpack production build still needs a ≥8GB machine).
+
+| # | Fix | Evidence |
+|---|---|---|
+| 1 | Durable `ApiRequestIdempotency` table (additive migration `20270102070000_api_request_idempotency`), `src/lib/api-v1/idempotency-store.ts`, L2 replay wired into the middleware (L1 in-process kept), P2002 race recovery replays the winner's response, TTL 24h with opportunistic purge; PUBLIC-API.md §5 updated | `tests/unit/api-v1-idempotency.test.ts` 19/19 (restart replay, reuse, 5xx-not-recorded, P2002 loser, fail-open degradation); runtime probe vs generated client: findUnique/create/duplicate→P2002 |
+| 2 | `prisma/schema.production.prisma` regenerated via `derivePostgresSchemaText()` — 178/178 models, preamble-pinned; readiness gate flipped from "flag as stale" to **byte-exact parity** (`PRODUCTION_SCHEMA_ARTIFACT` / `PRODUCTION_SCHEMA_PREAMBLE`) so it can never drift again; runbook updated | `tests/unit/postgres-migration-readiness.test.ts` 15/15 (DDL generated for every model via `prisma migrate diff`) |
+| 3 | `.gitignore` `db/` → `/db/` (root-anchored; nested `db` dirs no longer shadowed — verified nothing unintended surfaced) | `git status` audit |
+| 4 | Tracking generators repointed to the real routes: pixel → `/api/gmail/tracking/pixel/[id]` (path param), click → `/api/gmail/tracking/click?id=…&url=…` | `tests/unit/gmail-tracking-generators.test.ts` 4/4 (shape + decode round-trip) + `tests/api/gmail-tracking-click-openredirect.test.ts` green |
+| 5 | Invitation magic-link accept page `/invite/accept` (token validation via public GET, session probe, `/?auth=signin|signup` deep links, typed error mapping for 401/403/409/410/429) | `tests/unit/invite-accept-page.test.tsx` 5/5; `tests/integration/invitation-lifecycle.test.ts` 43/43 |
+
+Gate results (this sandbox, finishing pass — 2 CPU / 3.9GB):
+- `tests/unit` + `src/__tests__`: **5,401 passed / 5 skipped / 0 failed** (includes the 15 new tests above; one machine-specific safety assertion made portable — the guard now proves the test DB is an isolated `.test-db-isolated` fixture rather than binding to a hardcoded checkout path).
+- `tests/api` + `tests/integration`: **363/363** (incl. live-server `auth-api` 18/18 against a booted dev server).
+- `tests/auth` + `tests/rbac` + `tests/security` + `tests/load`: **123/123**.
+- `tests/e2e` (live server): **144/144**.
+- **Total: 6,031 passing, 0 failures** (`tests/live` 1 skipped — real-AI-key gated, unchanged).
+- Lint: all finish-pass-touched files clean.
+- Typecheck: **repo-wide `tsc --noEmit` clean (0 errors)** on this sandbox with a solo 2.8GB heap. Production webpack build still requires the ≥8GB release machine (unchanged).
+- Runtime: dev server booted on the finishing-pass tree (`/api/health` 200; `POST /api/auth/signup` 201 in 1.6s; email dev-capture transport active — no real SMTP contact).

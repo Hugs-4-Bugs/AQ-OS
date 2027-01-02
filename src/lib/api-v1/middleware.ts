@@ -32,13 +32,14 @@
 //     new endpoints, new event types). Breaking changes ship ONLY in a
 //     new /api/v2 path; v1 keeps serving with deprecation notice.
 //
-// IDEMPOTENCY SCOPE: POST handlers may honor an Idempotency-Key header.
-// The replay cache below is IN-PROCESS (same deployment model as the
-// rate limiter above): it protects against retried POSTs hitting one
-// server instance and does NOT survive restarts or span replicas.
-// Durable, cross-instance idempotency requires an
-// ApiRequestIdempotency table — see PUBLIC-API.md "Needed schema
-// changes" (not yet added; schema.prisma is owner-controlled).
+// IDEMPOTENCY: POST handlers may honor an Idempotency-Key header.
+// Replay is two-layer: an in-process Map (fast L1, below) backed by
+// the durable ApiRequestIdempotency table (L2 — survives restarts
+// and spans replicas; see ./idempotency-store.ts and the additive
+// migration 20270102070000_api_request_idempotency). When the
+// durable store is unavailable, the middleware degrades to
+// in-process-only replay — the same fail-open policy as usage
+// recording. Contract documented in PUBLIC-API.md §5.
 // ═══════════════════════════════════════════════════════════════════
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -49,6 +50,13 @@ import {
   isValidKeyFormat,
   type ApiKeyScope,
 } from '@/lib/api-key-service';
+import {
+  computeRequestHash,
+  durableIdempotencyLookup,
+  durableIdempotencyRecord,
+  durableIdempotencyPurgeOlderThanTtl,
+  type DurableIdempotencyEntry,
+} from './idempotency-store';
 
 export type { ApiKeyScope } from '@/lib/api-key-service';
 
@@ -61,6 +69,8 @@ const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const IDEMPOTENCY_MAX_ENTRIES = 1000;
 /** Idempotency-Key charset: 8–128 printable ASCII chars, no whitespace. */
 const IDEMPOTENCY_KEY_PATTERN = /^[\x21-\x7E]{8,128}$/;
+/** Amortized TTL-purge probability per successful durable record. */
+const DURABLE_PURGE_PROBABILITY = 0.02;
 
 /** Context derived from the verified API key. Handlers MUST scope every
  *  query from these fields — this is the tenant boundary for v1. */
@@ -307,8 +317,8 @@ export async function withApiKey(
   };
 
   // 4. Idempotency-Key handling (POST only, opt-in via header).
-  //    See the IDEMPOTENCY SCOPE note at the top of this file for the
-  //    honest single-instance limitation of this cache.
+  //    L1: in-process map. L2: durable ApiRequestIdempotency table
+  //    (replays survive restarts and span replicas).
   const requestPath = new URL(request.url).pathname;
   const idempotencyKey = extractIdempotencyKey(request);
   if (idempotencyKey === 'INVALID') {
@@ -349,6 +359,36 @@ export async function withApiKey(
       });
       return replayed;
     }
+
+    // L1 miss — consult the durable store (cross-restart, cross-
+    // replica). A DB error degrades to in-process semantics rather
+    // than failing the request.
+    let durableEntry: DurableIdempotencyEntry | null = null;
+    try {
+      durableEntry = await durableIdempotencyLookup(apiKey.id, idempotencyKey);
+    } catch {
+      durableEntry = null;
+    }
+    if (durableEntry) {
+      const requestHash = computeRequestHash(request.method, requestPath, idempotencyBodyHash);
+      if (durableEntry.requestHash !== requestHash) {
+        return v1Error(
+          400,
+          'IDEMPOTENCY_KEY_REUSED',
+          'This Idempotency-Key was already used with a different request (method, path or body differs). Use a new key.',
+          requestId
+        );
+      }
+      const replayed = NextResponse.json(JSON.parse(durableEntry.responseBody) as unknown, {
+        status: durableEntry.statusCode,
+        headers: {
+          'X-Request-Id': requestId,
+          'X-API-Version': String(API_VERSION),
+          'X-Idempotent-Replay': 'true',
+        },
+      });
+      return replayed;
+    }
   }
 
   // 5. Run the handler.
@@ -360,23 +400,77 @@ export async function withApiKey(
     response = v1Error(500, 'INTERNAL_ERROR', 'Unexpected server error.', requestId);
   }
 
-  // 5b. Cache the response for idempotent replay. Only 2xx/4xx responses
-  //     are cached: a 5xx or a rate-limit/auth error must not poison the
-  //     key (the client may legitimately retry the same key).
+  // 5b. Cache the response for idempotent replay. Only 2xx/4xx
+  //     responses are cached: a 5xx or a rate-limit/auth error must
+  //     not poison the key (the client may legitimately retry the
+  //     same key). L1 = in-process Map; L2 = durable
+  //     ApiRequestIdempotency row (additive table, W4-D).
   if (idempotencyKey !== null && request.method === 'POST' && response.status >= 200 && response.status < 500) {
     try {
       const bodyText = await response.clone().text();
       const now = Date.now();
-      pruneIdempotencyCache(now);
-      idempotencyCache.delete(cacheKey(apiKey.id, idempotencyKey));
-      idempotencyCache.set(cacheKey(apiKey.id, idempotencyKey), {
-        cachedAt: now,
-        requestMethod: request.method,
-        requestPath,
-        requestBodyHash: idempotencyBodyHash,
-        status: response.status,
-        bodyJson: bodyText,
-      });
+      const requestHash = computeRequestHash(request.method, requestPath, idempotencyBodyHash);
+
+      let cacheStatus = response.status;
+      let cacheBodyJson = bodyText;
+      let cacheInL1 = true;
+
+      try {
+        const outcome = await durableIdempotencyRecord({
+          apiKeyId: apiKey.id,
+          idempotencyKey,
+          requestHash,
+          endpoint: requestPath,
+          statusCode: response.status,
+          responseBody: bodyText,
+        });
+        if (outcome === 'conflict') {
+          // A concurrent request with the same key won the unique
+          // index while this handler ran. Re-read the winner's row:
+          // same request → replay the winner's response; different
+          // request → the key was reused (400, nothing cached — the
+          // durable row already governs future retries).
+          const winner = await durableIdempotencyLookup(apiKey.id, idempotencyKey).catch(() => null);
+          if (winner && winner.requestHash === requestHash) {
+            response = NextResponse.json(JSON.parse(winner.responseBody) as unknown, {
+              status: winner.statusCode,
+              headers: {
+                'X-Request-Id': requestId,
+                'X-API-Version': String(API_VERSION),
+                'X-Idempotent-Replay': 'true',
+              },
+            });
+            cacheStatus = winner.statusCode;
+            cacheBodyJson = winner.responseBody;
+          } else {
+            response = v1Error(
+              400,
+              'IDEMPOTENCY_KEY_REUSED',
+              'This Idempotency-Key was already used with a different request (method, path or body differs). Use a new key.',
+              requestId
+            );
+            cacheInL1 = false;
+          }
+        } else if (Math.random() < DURABLE_PURGE_PROBABILITY) {
+          await durableIdempotencyPurgeOlderThanTtl().catch(() => {});
+        }
+      } catch {
+        // Durable store unavailable — L1 below still applies
+        // (documented degradation).
+      }
+
+      if (cacheInL1) {
+        pruneIdempotencyCache(now);
+        idempotencyCache.delete(cacheKey(apiKey.id, idempotencyKey));
+        idempotencyCache.set(cacheKey(apiKey.id, idempotencyKey), {
+          cachedAt: now,
+          requestMethod: request.method,
+          requestPath,
+          requestBodyHash: idempotencyBodyHash,
+          status: cacheStatus,
+          bodyJson: cacheBodyJson,
+        });
+      }
     } catch {
       // Caching is best-effort — never fail the response because of it.
     }

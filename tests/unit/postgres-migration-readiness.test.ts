@@ -30,7 +30,8 @@ import {
   findSqliteOnlySyntax,
   SQLITE_SPECIFIC_CODE_SITES,
   SQLITE_ONLY_SQL_TOKENS,
-  STALE_PG_SCHEMA_ARTIFACT,
+  PRODUCTION_SCHEMA_ARTIFACT,
+  PRODUCTION_SCHEMA_PREAMBLE,
 } from '@/lib/postgres-readiness';
 
 const PROJECT_ROOT = resolve(__dirname, '../..');
@@ -155,12 +156,20 @@ describe('SQLite-specific code inventory', () => {
     }
   });
 
-  it('the stale PG schema artifact is flagged (schema.production.prisma is NOT deployable)', () => {
-    expect(STALE_PG_SCHEMA_ARTIFACT.file).toBe('prisma/schema.production.prisma');
-    // Sanity: the artifact really is far behind the canonical schema.
-    const productionText = readFileSync(join(PROJECT_ROOT, STALE_PG_SCHEMA_ARTIFACT.file), 'utf8');
+  it('the production schema artifact is in FULL parity with the canonical schema (regenerated, never stale)', () => {
+    const productionText = readFileSync(
+      join(PROJECT_ROOT, PRODUCTION_SCHEMA_ARTIFACT.file),
+      'utf8'
+    );
+    // Byte-exact derivation: preamble + provider-swapped canonical text.
+    const expected = PRODUCTION_SCHEMA_PREAMBLE + derivePostgresSchemaText(schemaText).text;
+    expect(productionText).toBe(expected);
+    // Parity invariants (redundant with byte-exactness, but they make
+    // failures readable if the derivation ever changes shape):
     const productionModels = (productionText.match(/^model\s+\w+/gm) ?? []).length;
-    expect(productionModels).toBeLessThan(scan.modelCount);
+    expect(productionModels).toBe(scan.modelCount);
+    expect(productionText).toMatch(/provider\s*=\s*"postgresql"/);
+    expect(productionText).toMatch(/directUrl\s*=\s*env\("DIRECT_URL"\)/);
   });
 });
 
